@@ -11,4 +11,5 @@ instance/
 .DS_Store
 Thumbs.db
 .vscode/
-.idea/.claude/
+.idea/
+.claude/
