@@ -12,6 +12,7 @@ from models.insumo import (
 
 from models.usuario import seed_admin_inicial
 from routes.auth import auth_bp, registrar_protecciones
+from routes.cli import registrar_comandos
 from routes.main import main_bp
 from routes.inventory import inventory_bp
 from routes.reports import reports_bp
@@ -69,6 +70,7 @@ def create_app():
         }
 
     registrar_protecciones(app)
+    registrar_comandos(app)
 
     # Registro de Blueprints
     app.register_blueprint(auth_bp)

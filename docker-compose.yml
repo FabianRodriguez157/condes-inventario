@@ -28,6 +28,9 @@ services:
       SECRET_KEY: ${SECRET_KEY:-cambia_esta_clave_en_produccion}
       DATABASE_URL: postgresql://${POSTGRES_USER:-condes_admin}:${POSTGRES_PASSWORD:-condes_clave_segura_2026}@db:5432/${POSTGRES_DB:-condes_inventario}
       EMPRESA_NOMBRE: ${EMPRESA_NOMBRE:-CONDES CORPORACIÓN}
+      ADMIN_USER: ${ADMIN_USER:-admin}
+      ADMIN_INITIAL_PASSWORD: ${ADMIN_INITIAL_PASSWORD:-}
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
 
   cloudflared:
     image: cloudflare/cloudflared:latest

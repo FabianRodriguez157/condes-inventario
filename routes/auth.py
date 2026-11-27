@@ -54,6 +54,13 @@ def validar_password_segura(pwd):
     return errores
 
 
+def validar_password_temporal(pwd):
+    # Solo dura hasta el primer ingreso; la definitiva sí exige la política completa
+    if len(pwd) < 8:
+        return ['al menos 8 caracteres']
+    return []
+
+
 def obtener_csrf_token():
     if '_csrf' not in session:
         session['_csrf'] = secrets.token_urlsafe(32)
@@ -247,7 +254,7 @@ def usuarios():
             flash('Rol no válido.', 'danger')
         elif Usuario.query.filter_by(username=username).first():
             flash(f'El usuario "{username}" ya existe.', 'danger')
-        elif errores := validar_password_segura(password):
+        elif errores := validar_password_temporal(password):
             flash('La contraseña predeterminada debe tener ' + ', '.join(errores) + '.', 'danger')
         else:
             nuevo = Usuario(username=username, nombre_completo=nombre, rol=rol, activo=True)
@@ -266,7 +273,7 @@ def usuarios():
 def restablecer_password(id):
     usuario = db.get_or_404(Usuario, id)
     password = request.form.get('password', '')
-    if errores := validar_password_segura(password):
+    if errores := validar_password_temporal(password):
         flash('La contraseña debe tener ' + ', '.join(errores) + '.', 'danger')
     else:
         usuario.set_password(password, debe_cambiar=True)

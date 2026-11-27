@@ -43,8 +43,11 @@ def seed_admin_inicial():
     if Usuario.query.count() > 0:
         return
 
-    admin_user = os.environ.get('ADMIN_USER', 'admin').strip().lower()
-    admin_pass = os.environ.get('ADMIN_INITIAL_PASSWORD', 'CondesAdmin2026!')
+    admin_user = (os.environ.get('ADMIN_USER') or 'admin').strip().lower()
+    admin_pass = os.environ.get('ADMIN_INITIAL_PASSWORD') or ''
+    # Sin clave en el entorno no se crea nada: se usa `flask crear-usuario` en el servidor
+    if len(admin_pass) < 8:
+        return
 
     admin = Usuario(
         username=admin_user,

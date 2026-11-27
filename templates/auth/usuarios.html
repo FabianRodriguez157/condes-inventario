@@ -32,8 +32,8 @@
                         </div>
                         <div class="mb-3">
                             <label class="form-label small fw-semibold" for="nu-pass">Contraseña predeterminada</label>
-                            <input type="text" class="form-control form-control-sm" id="nu-pass" name="password" minlength="10" autocomplete="off" required>
-                            <div class="form-text">El usuario deberá cambiarla en su primer ingreso.</div>
+                            <input type="text" class="form-control form-control-sm" id="nu-pass" name="password" minlength="8" autocomplete="off" required>
+                            <div class="form-text">Mínimo 8 caracteres. El usuario deberá cambiarla en su primer ingreso.</div>
                         </div>
                         <button type="submit" class="btn btn-condes btn-sm w-100">Crear usuario</button>
                     </form>
@@ -87,7 +87,7 @@
                                     <td colspan="5" class="ps-3 pe-3 bg-light">
                                         <form method="POST" action="{{ url_for('auth.restablecer_password', id=u.id) }}" class="input-group input-group-sm py-1">
                                             <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
-                                            <input type="text" name="password" class="form-control" placeholder="Nueva contraseña predeterminada para {{ u.username }}" minlength="10" autocomplete="off" required>
+                                            <input type="text" name="password" class="form-control" placeholder="Nueva contraseña predeterminada para {{ u.username }}" minlength="8" autocomplete="off" required>
                                             <button class="btn btn-condes" type="submit">Restablecer</button>
                                         </form>
                                     </td>
