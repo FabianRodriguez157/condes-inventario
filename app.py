@@ -1,5 +1,6 @@
 from flask import Flask
 from sqlalchemy import inspect, text
+from werkzeug.middleware.proxy_fix import ProxyFix
 from config import Config
 from models.insumo import db, CATEGORIAS_CONSTRUCTORA, ESTADOS_ITEM, UNIDADES_SUGERIDAS
 
@@ -38,6 +39,8 @@ def _ensure_schema_columns():
 def create_app():
     app = Flask(__name__)
     app.config.from_object(Config)
+    # Respeta cabeceras HTTPS/Host de Cloudflare y Nginx/Caddy
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 
     db.init_app(app)
 
