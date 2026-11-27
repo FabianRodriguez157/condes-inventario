@@ -2,70 +2,112 @@
 
 {% block content %}
 <div class="row justify-content-center">
-    <div class="col-md-8">
-        <div class="card shadow">
-            <div class="card-header bg-primary text-white">
-                <h4>{{ accion }} Item Minero</h4>
+    <div class="col-lg-8">
+        <div class="card shadow-sm">
+            <div class="card-header bg-dark text-white d-flex justify-content-between align-items-center">
+                <h5 class="mb-0"><i class="bi bi-building-add text-warning me-2"></i>{{ accion }} Material / Equipo — {{ empresa_nombre }}</h5>
             </div>
-            <div class="card-body">
+            <div class="card-body p-4">
                 <form method="POST">
-                    <div class="row mb-3">
-                        <div class="col">
-                            <label class="form-label">Nombre del Item</label>
-                            <input type="text" name="nombre" class="form-control" value="{{ insumo.nombre if insumo else '' }}" required>
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-8">
+                            <label class="form-label fw-semibold">Nombre del Material, Herramienta o Equipo</label>
+                            <input type="text" name="nombre" class="form-control" placeholder="Ej: Cemento Portland Tipo I 42.5kg" value="{{ insumo.nombre if insumo else '' }}" required>
                         </div>
-                        <div class="col">
-                            <label class="form-label">Código Único</label>
-                            <input type="text" name="codigo" class="form-control" value="{{ insumo.codigo if insumo else '' }}" required>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold d-flex justify-content-between align-items-center">
+                                <span>Código Único</span>
+                                <span class="badge bg-success-subtle text-success border border-success-subtle">Autogenerado</span>
+                            </label>
+                            <input type="text" name="codigo" id="inputCodigo" class="form-control bg-light fw-bold" value="{{ insumo.codigo if insumo else codigos_categoria[categorias_lista[0]] }}" readonly>
                         </div>
                     </div>
 
-                    <div class="row mb-3">
-                        <div class="col">
-                            <label class="form-label">Categoría</label>
-                            <select name="categoria" class="form-select" required>
-                                <option value="Herramientas" {% if insumo and insumo.categoria == 'Herramientas' %}selected{% endif %}>Herramientas</option>
-                                <option value="Explosivos" {% if insumo and insumo.categoria == 'Explosivos' %}selected{% endif %}>Explosivos</option>
-                                <option value="EPP" {% if insumo and insumo.categoria == 'EPP' %}selected{% endif %}>EPP</option>
-                                <option value="Repuestos" {% if insumo and insumo.categoria == 'Repuestos' %}selected{% endif %}>Repuestos</option>
-                                <option value="Maquinaria" {% if insumo and insumo.categoria == 'Maquinaria' %}selected{% endif %}>Maquinaria</option>
-                                <option value="Otros" {% if insumo and insumo.categoria == 'Otros' %}selected{% endif %}>Otros</option>
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold">Categoría de Constructora</label>
+                            <select name="categoria" id="selectCategoria" class="form-select" required>
+                                {% for cat in categorias_lista %}
+                                <option value="{{ cat }}" {% if insumo and insumo.categoria == cat %}selected{% endif %}>{{ cat }}</option>
+                                {% endfor %}
                             </select>
                         </div>
-                        <div class="col">
-                            <label class="form-label">Estado Físico</label>
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold">Estado Físico</label>
                             <select name="estado" class="form-select" required>
-                                <option value="Operativo" {% if insumo and insumo.estado == 'Operativo' %}selected{% endif %}>🟢 Operativo</option>
-                                <option value="Regular" {% if insumo and insumo.estado == 'Regular' %}selected{% endif %}>🟡 Regular</option>
-                                <option value="En Mantenimiento" {% if insumo and insumo.estado == 'En Mantenimiento' %}selected{% endif %}>🔧 En Mantenimiento</option>
-                                <option value="Dañado" {% if insumo and insumo.estado == 'Dañado' %}selected{% endif %}>🔴 Dañado / Baja</option>
+                                {% for est in estados_lista %}
+                                <option value="{{ est }}" {% if insumo and insumo.estado == est %}selected{% endif %}>{{ est }}</option>
+                                {% endfor %}
                             </select>
                         </div>
                     </div>
 
-                    <div class="row mb-3">
-                        <div class="col">
-                            <label class="form-label">Ubicación</label>
-                            <input type="text" name="ubicacion" class="form-control" value="{{ insumo.ubicacion if insumo else '' }}">
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold">Almacén / Obra Asignada</label>
+                            <input type="text" name="ubicacion" class="form-control" placeholder="Ej: Almacén Central / Obra Residencial" value="{{ insumo.ubicacion if insumo else 'Almacén Central' }}">
                         </div>
-                        <div class="col">
-                            <label class="form-label">Unidad de Medida</label>
-                            <input type="text" name="unidad" class="form-control" placeholder="Ej: Kilos, Cajas" value="{{ insumo.unidad if insumo else '' }}" required>
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold">Unidad de Medida</label>
+                            <input type="text" name="unidad" list="listaUnidades" class="form-control" placeholder="Ej: Bolsas, Und, Kg, m³" value="{{ insumo.unidad if insumo else '' }}" required>
+                            <datalist id="listaUnidades">
+                                {% for u in unidades_lista %}
+                                <option value="{{ u }}">
+                                {% endfor %}
+                            </datalist>
                         </div>
                     </div>
 
-                    <div class="mb-3">
-                        <label class="form-label">Observaciones</label>
-                        <textarea name="observaciones" class="form-control" rows="3">{{ insumo.observaciones if insumo else '' }}</textarea>
+                    <div class="row g-3 mb-3">
+                        {% if accion == 'Agregar' %}
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Stock Inicial (Opcional)</label>
+                            <input type="number" name="cantidad_inicial" class="form-control" min="0" value="0">
+                            <div class="form-text">Si es &gt; 0 genera entrada automática en Kardex.</div>
+                        </div>
+                        {% endif %}
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Stock Mínimo (Alerta)</label>
+                            <input type="number" name="stock_minimo" class="form-control" min="0" value="{{ insumo.stock_minimo if insumo else 10 }}">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Costo Unitario Ref. (S/)</label>
+                            <input type="number" name="precio_unitario" class="form-control" min="0" step="0.01" value="{{ insumo.precio_unitario if insumo else 0 }}">
+                        </div>
                     </div>
 
-                    <div class="d-grid gap-2">
-                        <button type="submit" class="btn btn-success btn-lg">Guardar Cambios</button>
-                        <a href="{{ url_for('inventory.lista') }}" class="btn btn-secondary">Cancelar</a>
+                    <div class="mb-4">
+                        <label class="form-label fw-semibold">Especificaciones / Observaciones</label>
+                        <textarea name="observaciones" class="form-control" rows="3" placeholder="Marca, ficha técnica, proveedor habitual o detalles de obra...">{{ insumo.observaciones if insumo else '' }}</textarea>
+                    </div>
+
+                    <div class="d-flex gap-2">
+                        <button type="submit" class="btn btn-warning text-dark fw-semibold px-4">
+                            <i class="bi bi-check-lg me-1"></i>Guardar Cambios
+                        </button>
+                        <a href="{{ url_for('inventory.lista') }}" class="btn btn-outline-secondary">Cancelar</a>
                     </div>
                 </form>
             </div>
         </div>
     </div>
 </div>
+{% endblock %}
+
+{% block scripts %}
+{% if accion == 'Agregar' %}
+<script>
+    const codigosPorCategoria = {{ codigos_categoria | tojson }};
+    const selectCat = document.getElementById('selectCategoria');
+    const inputCod = document.getElementById('inputCodigo');
+
+    function actualizarCodigo() {
+        if (codigosPorCategoria[selectCat.value]) {
+            inputCod.value = codigosPorCategoria[selectCat.value];
+        }
+    }
+    selectCat.addEventListener('change', actualizarCodigo);
+    actualizarCodigo();
+</script>
+{% endif %}
 {% endblock %}

@@ -1,80 +1,184 @@
 {% extends "base.html" %}
 
 {% block content %}
-<div class="container mt-4">
-    <div class="d-flex justify-content-between align-items-center mb-4">
-        <div>
-            <a href="{{ url_for('inventory.lista') }}" class="btn btn-outline-secondary mb-2">
-                <i class="bi bi-arrow-left"></i> Volver
-            </a>
-            <h2>{{ insumo.nombre }}</h2>
-            <p class="text-muted">Código: {{ insumo.codigo }} | Ubicación: {{ insumo.ubicacion }}</p>
-        </div>
-        <a href="{{ url_for('inventory.descargar_kardex_pdf', id=insumo.id) }}" class="btn btn-danger btn-lg">
-            <i class="bi bi-file-pdf"></i> PDF Historial
+<div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 gap-2">
+    <div>
+        <a href="{{ url_for('inventory.lista') }}" class="btn btn-outline-secondary btn-sm mb-2">
+            <i class="bi bi-arrow-left"></i> Volver al Inventario
+        </a>
+        <h2 class="fw-bold mb-0">{{ insumo.nombre }}</h2>
+        <p class="text-muted mb-0">
+            Código: <strong>{{ insumo.codigo }}</strong> |
+            Categoría: <strong>{{ insumo.categoria }}</strong> |
+            Ubicación: <strong>{{ insumo.ubicacion or 'Almacén Central' }}</strong>
+        </p>
+    </div>
+    <div class="d-flex gap-2">
+        <button type="button" class="btn btn-success" data-bs-toggle="modal" data-bs-target="#modalKardexMov" onclick="setKardexTipo('ENTRADA')">
+            <i class="bi bi-plus-circle me-1"></i>Registrar Entrada
+        </button>
+        <button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#modalKardexMov" onclick="setKardexTipo('SALIDA')">
+            <i class="bi bi-dash-circle me-1"></i>Registrar Salida
+        </button>
+        <a href="{{ url_for('inventory.descargar_kardex_pdf', id=insumo.id) }}" class="btn btn-dark">
+            <i class="bi bi-file-earmark-pdf me-1"></i>Kardex PDF
         </a>
     </div>
+</div>
 
-    <div class="row mb-4">
-        <div class="col-md-12">
-            <div class="card border-primary mb-3">
-                <div class="card-body text-center d-flex justify-content-around align-items-center">
-                    <div>
-                        <h5 class="text-muted">Stock Disponible</h5>
-                        <h1 class="display-3 fw-bold">{{ insumo.cantidad_actual }}</h1>
-                        <span class="badge bg-primary">{{ insumo.unidad }}</span>
-                    </div>
-                    <div class="text-start border-start ps-4">
-                        <p><strong>Categoría:</strong> {{ insumo.categoria }}</p>
-                        <p><strong>Observaciones:</strong> {{ insumo.observaciones or 'Ninguna' }}</p>
-                    </div>
+<div class="row g-3 mb-4">
+    <div class="col-md-3">
+        <div class="card shadow-sm border-start border-4 {% if insumo.stock_bajo %}border-danger{% else %}border-success{% endif %} h-100">
+            <div class="card-body">
+                <div class="text-muted small text-uppercase">Stock Disponible</div>
+                <div class="fs-2 fw-bold {% if insumo.stock_bajo %}text-danger{% endif %}">
+                    {{ insumo.cantidad_actual }} <small class="fs-6 fw-normal">{{ insumo.unidad }}</small>
                 </div>
+                <small class="text-muted">Mínimo requerido: {{ insumo.stock_minimo }} {{ insumo.unidad }}</small>
             </div>
         </div>
     </div>
-
-    <div class="card shadow">
-        <div class="card-header bg-dark text-white">
-            <i class="bi bi-clock-history"></i> Historial de Movimientos
+    <div class="col-md-3">
+        <div class="card shadow-sm border-start border-4 border-success h-100">
+            <div class="card-body">
+                <div class="text-muted small text-uppercase">Total Entradas</div>
+                <div class="fs-2 fw-bold text-success">+{{ total_entradas }}</div>
+                <small class="text-muted">{{ insumo.unidad }} ingresadas</small>
+            </div>
         </div>
-        <div class="card-body p-0">
-            <table class="table table-striped mb-0">
-                <thead>
-                    <tr>
-                        <th>Fecha</th>
-                        <th>Tipo</th>
-                        <th>Motivo</th>
-                        <th class="text-end">Cantidad</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for mov in movimientos %}
-                    <tr>
-                        <td>{{ mov.fecha.strftime('%d/%m/%Y %H:%M') }}</td>
-                        <td>
-                            {% if mov.tipo == 'ENTRADA' %}
-                                <span class="badge bg-success">ENTRADA</span>
-                            {% else %}
-                                <span class="badge bg-danger">SALIDA</span>
-                            {% endif %}
-                        </td>
-                        <td>{{ mov.motivo }}</td>
-                        <td class="text-end fw-bold">
-                            {% if mov.tipo == 'ENTRADA' %}
-                                +{{ mov.cantidad }}
-                            {% else %}
-                                -{{ mov.cantidad }}
-                            {% endif %}
-                        </td>
-                    </tr>
-                    {% else %}
-                    <tr>
-                        <td colspan="4" class="text-center py-4">Sin movimientos aún.</td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
+    </div>
+    <div class="col-md-3">
+        <div class="card shadow-sm border-start border-4 border-danger h-100">
+            <div class="card-body">
+                <div class="text-muted small text-uppercase">Total Salidas</div>
+                <div class="fs-2 fw-bold text-danger">-{{ total_salidas }}</div>
+                <small class="text-muted">{{ insumo.unidad }} despachadas</small>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card shadow-sm border-start border-4 border-warning h-100">
+            <div class="card-body">
+                <div class="text-muted small text-uppercase">Estado y Observación</div>
+                <div class="mt-1 fw-bold">{{ insumo.estado }}</div>
+                <small class="text-muted">{{ insumo.observaciones or 'Sin observaciones' }}</small>
+            </div>
         </div>
     </div>
 </div>
+
+<div class="card shadow-sm">
+    <div class="card-header bg-dark text-white d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-journal-check text-warning me-2"></i>Tarjeta Kardex de Movimientos — {{ empresa_nombre }}</span>
+        <span class="badge bg-secondary">{{ movimientos|length }} registro(s)</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-striped table-hover align-middle mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th>Fecha y Hora</th>
+                    <th>Doc / Guía</th>
+                    <th>Obra / Proyecto</th>
+                    <th>Responsable</th>
+                    <th>Motivo</th>
+                    <th class="text-end text-success">Entrada</th>
+                    <th class="text-end text-danger">Salida</th>
+                    <th class="text-end">Saldo</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for mov in movimientos %}
+                <tr>
+                    <td class="small text-muted">{{ mov.fecha.strftime('%d/%m/%Y %H:%M') }}</td>
+                    <td class="small">{{ mov.documento or '-' }}</td>
+                    <td class="small">{{ mov.obra_proyecto or '-' }}</td>
+                    <td class="small">{{ mov.responsable or '-' }}</td>
+                    <td>{{ mov.motivo }}</td>
+                    <td class="text-end fw-bold text-success">
+                        {% if mov.tipo == 'ENTRADA' %}+{{ mov.cantidad }}{% else %}-{% endif %}
+                    </td>
+                    <td class="text-end fw-bold text-danger">
+                        {% if mov.tipo == 'SALIDA' %}-{{ mov.cantidad }}{% else %}-{% endif %}
+                    </td>
+                    <td class="text-end fw-bold">
+                        {{ mov.saldo_resultante if mov.saldo_resultante is not none else '-' }}
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="8" class="text-center text-muted py-4">Sin movimientos registrados en este Kardex.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="modal fade" id="modalKardexMov" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <form action="{{ url_for('inventory.movimiento') }}" method="POST">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold" id="kardexModalTitle">Movimiento</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <input type="hidden" name="insumo_id" value="{{ insumo.id }}">
+                    <input type="hidden" name="tipo" id="kardexInputTipo" value="ENTRADA">
+                    <input type="hidden" name="next" value="{{ url_for('inventory.ver_kardex', id=insumo.id) }}">
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label">Cantidad ({{ insumo.unidad }})</label>
+                            <input type="number" name="cantidad" class="form-control" required min="1">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label d-flex justify-content-between align-items-center">
+                                <span>Código Doc.</span>
+                                <span class="badge bg-success-subtle text-success border border-success-subtle">Auto</span>
+                            </label>
+                            <input type="text" name="documento" id="kardexInputDocumento" class="form-control bg-light fw-bold" readonly>
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Obra / Proyecto / Proveedor</label>
+                        <input type="text" name="obra_proyecto" class="form-control" value="{{ insumo.ubicacion or 'Almacén Central' }}">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Responsable</label>
+                        <input type="text" name="responsable" class="form-control" placeholder="Nombre de quien entrega o recibe">
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label">Motivo</label>
+                        <input type="text" name="motivo" class="form-control" required placeholder="Detalle del movimiento">
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary" id="kardexBtnSubmit">Guardar</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    function setKardexTipo(tipo) {
+        document.getElementById('kardexInputTipo').value = tipo;
+        const title = document.getElementById('kardexModalTitle');
+        const btn = document.getElementById('kardexBtnSubmit');
+        const docInput = document.getElementById('kardexInputDocumento');
+        if (tipo === 'ENTRADA') {
+            title.innerText = 'Registrar Entrada — {{ insumo.nombre|e }}';
+            docInput.value = '{{ siguiente_ingreso }}';
+            btn.className = 'btn btn-success';
+        } else {
+            title.innerText = 'Registrar Salida — {{ insumo.nombre|e }}';
+            docInput.value = '{{ siguiente_salida }}';
+            btn.className = 'btn btn-danger';
+        }
+    }
+</script>
 {% endblock %}

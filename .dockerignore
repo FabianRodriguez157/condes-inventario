@@ -1,0 +1,13 @@
+.git
+.gitignore
+.venv
+venv
+env
+instance
+*.db
+*.sqlite3
+__pycache__
+*.pyc
+.env
+.vscode
+.idea

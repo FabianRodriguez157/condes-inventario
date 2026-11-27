@@ -1,72 +1,152 @@
 {% extends "base.html" %}
 
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-4">
-    <h2><i class="bi bi-box-seam"></i> Inventario Qantaty</h2>
-    <a href="{{ url_for('inventory.agregar') }}" class="btn btn-primary">
-        <i class="bi bi-plus-lg"></i> Nuevo Item
+<div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 gap-2">
+    <div>
+        <h2 class="fw-bold mb-0"><i class="bi bi-boxes text-warning me-2"></i>Inventario General — {{ empresa_nombre }}</h2>
+        <p class="text-muted mb-0">Control de existencias de materiales, herramientas, EPP y equipos de construcción</p>
+    </div>
+    <a href="{{ url_for('inventory.agregar') }}" class="btn btn-warning text-dark fw-semibold">
+        <i class="bi bi-plus-lg me-1"></i>Nuevo Material / Equipo
     </a>
 </div>
 
-<div class="card shadow">
+<div class="card shadow-sm mb-4">
     <div class="card-body">
-        <table class="table align-middle table-hover">
-            <thead class="table-dark">
-                <tr>
-                    <th>Item</th>
-                    <th>Estado</th>
-                    <th class="text-center">Stock</th>
-                    <th>Kardex</th>
-                    <th>Acciones</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for item in insumos %}
-                <tr>
-                    <td>
-                        <strong>{{ item.nombre }}</strong> <small class="text-muted">({{ item.codigo }})</small><br>
-                        <span class="badge bg-light text-dark border">{{ item.categoria }}</span>
-                        <small class="text-muted"><i class="bi bi-geo-alt"></i> {{ item.ubicacion }}</small>
-                    </td>
-                    <td>
-                        {% if item.estado == 'Operativo' %}
-                            <span class="badge bg-success">Operativo</span>
-                        {% elif item.estado == 'Regular' %}
-                            <span class="badge bg-warning text-dark">Regular</span>
-                        {% elif item.estado == 'En Mantenimiento' %}
-                            <span class="badge bg-info text-dark">Mantenimiento</span>
-                        {% else %}
-                            <span class="badge bg-danger">Dañado</span>
-                        {% endif %}
-                    </td>
-                    <td class="text-center">
-                        <h4 class="m-0">{{ item.cantidad_actual }} <small class="fs-6">{{ item.unidad }}</small></h4>
-                    </td>
-                    <td>
-                        <button class="btn btn-outline-success btn-sm mb-1" data-bs-toggle="modal" data-bs-target="#modalMov" 
-                                onclick="setupModal('{{ item.id }}', '{{ item.nombre }}', 'ENTRADA')">
-                            <i class="bi bi-plus"></i>
-                        </button>
-                        <button class="btn btn-outline-danger btn-sm mb-1" data-bs-toggle="modal" data-bs-target="#modalMov"
-                                onclick="setupModal('{{ item.id }}', '{{ item.nombre }}', 'SALIDA')">
-                            <i class="bi bi-dash"></i>
-                        </button>
-                    </td>
-                    <td>
-                        <a href="{{ url_for('inventory.ver_kardex', id=item.id) }}" class="btn btn-info btn-sm text-white" title="Ver Historial">
-                            <i class="bi bi-eye"></i>
-                        </a>
-                        <a href="{{ url_for('inventory.editar', id=item.id) }}" class="btn btn-warning btn-sm" title="Editar Estado/Detalles">
-                            <i class="bi bi-pencil"></i>
-                        </a>
-                        <a href="{{ url_for('inventory.eliminar', id=item.id) }}" class="btn btn-danger btn-sm" onclick="return confirm('¿Eliminar item? Se borrará todo su historial.')" title="Eliminar">
-                            <i class="bi bi-trash"></i>
-                        </a>
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
+        <form method="GET" action="{{ url_for('inventory.lista') }}" class="row g-2 align-items-end">
+            <div class="col-md-4">
+                <label class="form-label small text-muted mb-1">Buscar por nombre, código o almacén/obra</label>
+                <input type="text" name="q" class="form-control form-control-sm" placeholder="Ej: Cemento, CEM-01, Obra Norte..." value="{{ filtros.q }}">
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small text-muted mb-1">Categoría</label>
+                <select name="categoria" class="form-select form-select-sm">
+                    <option value="Todas">Todas las categorías</option>
+                    {% for cat in categorias_lista %}
+                    <option value="{{ cat }}" {% if filtros.categoria == cat %}selected{% endif %}>{{ cat }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small text-muted mb-1">Estado</label>
+                <select name="estado" class="form-select form-select-sm">
+                    <option value="Todos">Todos</option>
+                    {% for est in estados_lista %}
+                    <option value="{{ est }}" {% if filtros.estado == est %}selected{% endif %}>{{ est }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-3 d-flex align-items-center gap-2">
+                <div class="form-check form-switch me-auto">
+                    <input class="form-check-input" type="checkbox" name="stock_bajo" value="1" id="checkBajo" {% if filtros.stock_bajo %}checked{% endif %}>
+                    <label class="form-check-label small" for="checkBajo">Stock bajo</label>
+                </div>
+                <button type="submit" class="btn btn-dark btn-sm"><i class="bi bi-search"></i> Filtrar</button>
+                <a href="{{ url_for('inventory.lista') }}" class="btn btn-outline-secondary btn-sm">Limpiar</a>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="card shadow-sm">
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table align-middle table-hover mb-0">
+                <thead class="table-dark">
+                    <tr>
+                        <th>Material / Equipo</th>
+                        <th>Estado</th>
+                        <th class="text-center">Stock Actual</th>
+                        <th class="text-center">Movimiento Rápido</th>
+                        <th class="text-end">Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in insumos %}
+                    <tr>
+                        <td>
+                            <div class="fw-bold">
+                                {{ item.nombre }}
+                                <span class="text-muted fw-normal small">({{ item.codigo }})</span>
+                            </div>
+                            <div class="mt-1">
+                                <span class="badge bg-light text-dark border">{{ item.categoria }}</span>
+                                <small class="text-muted ms-1"><i class="bi bi-geo-alt"></i> {{ item.ubicacion or 'Almacén Central' }}</small>
+                            </div>
+                        </td>
+                        <td>
+                            {% if item.estado == 'Operativo' %}
+                                <span class="badge bg-success">Operativo</span>
+                            {% elif item.estado == 'Regular' %}
+                                <span class="badge bg-warning text-dark">Regular</span>
+                            {% elif item.estado == 'En Mantenimiento' %}
+                                <span class="badge bg-info text-dark">En Mantenimiento</span>
+                            {% else %}
+                                <span class="badge bg-danger">Dañado</span>
+                            {% endif %}
+                        </td>
+                        <td class="text-center">
+                            <div class="fs-5 fw-bold {% if item.stock_bajo %}text-danger{% else %}text-dark{% endif %}">
+                                {{ item.cantidad_actual }} <small class="fs-6 fw-normal text-muted">{{ item.unidad }}</small>
+                            </div>
+                            <small class="{% if item.stock_bajo %}text-danger fw-semibold{% else %}text-muted{% endif %}">
+                                {% if item.stock_bajo %}
+                                    <i class="bi bi-exclamation-circle"></i> Bajo mínimo ({{ item.stock_minimo }})
+                                {% else %}
+                                    Mín: {{ item.stock_minimo }}
+                                {% endif %}
+                            </small>
+                        </td>
+                        <td class="text-center">
+                            <button type="button"
+                                    class="btn btn-outline-success btn-sm"
+                                    data-bs-toggle="modal"
+                                    data-bs-target="#modalMov"
+                                    data-id="{{ item.id }}"
+                                    data-nombre="{{ item.nombre }}"
+                                    data-unidad="{{ item.unidad }}"
+                                    data-ubicacion="{{ item.ubicacion or 'Almacén Central' }}"
+                                    data-tipo="ENTRADA"
+                                    onclick="setupModal(this)">
+                                <i class="bi bi-plus-lg"></i> Ingreso
+                            </button>
+                            <button type="button"
+                                    class="btn btn-outline-danger btn-sm"
+                                    data-bs-toggle="modal"
+                                    data-bs-target="#modalMov"
+                                    data-id="{{ item.id }}"
+                                    data-nombre="{{ item.nombre }}"
+                                    data-unidad="{{ item.unidad }}"
+                                    data-ubicacion="{{ item.ubicacion or 'Almacén Central' }}"
+                                    data-tipo="SALIDA"
+                                    onclick="setupModal(this)">
+                                <i class="bi bi-dash-lg"></i> Salida
+                            </button>
+                        </td>
+                        <td class="text-end">
+                            <a href="{{ url_for('inventory.ver_kardex', id=item.id) }}" class="btn btn-info btn-sm text-white" title="Ver Kardex">
+                                <i class="bi bi-journal-text"></i>
+                            </a>
+                            <a href="{{ url_for('inventory.editar', id=item.id) }}" class="btn btn-warning btn-sm" title="Editar">
+                                <i class="bi bi-pencil"></i>
+                            </a>
+                            <form action="{{ url_for('inventory.eliminar', id=item.id) }}" method="POST" class="d-inline" onsubmit="return confirm('¿Eliminar este ítem y todo su historial de Kardex?')">
+                                <button type="submit" class="btn btn-danger btn-sm" title="Eliminar">
+                                    <i class="bi bi-trash"></i>
+                                </button>
+                            </form>
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr>
+                        <td colspan="5" class="text-center text-muted py-5">
+                            No se encontraron materiales o equipos registrados con los filtros actuales.
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
     </div>
 </div>
 
@@ -75,34 +155,81 @@
         <div class="modal-content">
             <form action="{{ url_for('inventory.movimiento') }}" method="POST">
                 <div class="modal-header">
-                    <h5 class="modal-title" id="modalTitle">Registro</h5>
+                    <h5 class="modal-title fw-bold" id="modalTitle">Movimiento de Kardex</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
                 <div class="modal-body">
                     <input type="hidden" name="insumo_id" id="inputId">
                     <input type="hidden" name="tipo" id="inputTipo">
-                    <div class="mb-3">
-                        <label>Cantidad</label>
-                        <input type="number" name="cantidad" class="form-control" required min="1">
+                    <input type="hidden" name="next" value="{{ url_for('inventory.lista') }}">
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label">Cantidad (<span id="labelUnidad">Und</span>)</label>
+                            <input type="number" name="cantidad" class="form-control" required min="1">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label d-flex justify-content-between align-items-center">
+                                <span>Código Doc.</span>
+                                <span class="badge bg-success-subtle text-success border border-success-subtle">Auto</span>
+                            </label>
+                            <input type="text" name="documento" id="inputDocumento" class="form-control bg-light fw-bold" readonly>
+                        </div>
                     </div>
+
                     <div class="mb-3">
-                        <label>Motivo</label>
-                        <input type="text" name="motivo" class="form-control" required>
+                        <label class="form-label">Obra / Proyecto / Proveedor</label>
+                        <input type="text" name="obra_proyecto" id="inputObra" class="form-control" placeholder="Ej: Obra Edificio Condes I">
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Responsable (Entrega / Recibe)</label>
+                        <input type="text" name="responsable" class="form-control" placeholder="Nombre del ingeniero, maestro o almacenero">
+                    </div>
+
+                    <div class="mb-2">
+                        <label class="form-label">Motivo / Detalle</label>
+                        <input type="text" name="motivo" class="form-control" placeholder="Ej: Compra a proveedor / Despacho a frente de obra" required>
                     </div>
                 </div>
                 <div class="modal-footer">
-                    <button type="submit" class="btn btn-primary">Guardar</button>
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary" id="btnGuardarMov">Guardar Movimiento</button>
                 </div>
             </form>
         </div>
     </div>
 </div>
+{% endblock %}
 
+{% block scripts %}
 <script>
-    function setupModal(id, nombre, tipo) {
+    function setupModal(btn) {
+        const id = btn.dataset.id;
+        const nombre = btn.dataset.nombre;
+        const unidad = btn.dataset.unidad;
+        const ubicacion = btn.dataset.ubicacion;
+        const tipo = btn.dataset.tipo;
+
         document.getElementById('inputId').value = id;
         document.getElementById('inputTipo').value = tipo;
-        document.getElementById('modalTitle').innerText = (tipo === 'ENTRADA' ? '🟢 Ingreso: ' : '🔴 Salida: ') + nombre;
+        document.getElementById('labelUnidad').innerText = unidad;
+        document.getElementById('inputObra').value = ubicacion;
+
+        const titleEl = document.getElementById('modalTitle');
+        const submitBtn = document.getElementById('btnGuardarMov');
+        const docInput = document.getElementById('inputDocumento');
+        if (tipo === 'ENTRADA') {
+            titleEl.innerText = 'Ingreso a Almacén: ' + nombre;
+            docInput.value = '{{ siguiente_ingreso }}';
+            submitBtn.className = 'btn btn-success';
+            submitBtn.innerText = 'Registrar Ingreso';
+        } else {
+            titleEl.innerText = 'Salida a Obra: ' + nombre;
+            docInput.value = '{{ siguiente_salida }}';
+            submitBtn.className = 'btn btn-danger';
+            submitBtn.innerText = 'Registrar Salida';
+        }
     }
 </script>
 {% endblock %}

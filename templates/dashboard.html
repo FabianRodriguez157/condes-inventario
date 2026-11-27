@@ -1,55 +1,163 @@
 {% extends "base.html" %}
 
 {% block content %}
-<h2 class="mb-4">Panel General</h2>
+<div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4">
+    <div>
+        <h2 class="fw-bold mb-0"><i class="bi bi-cone-striped text-warning me-2"></i>Panel de Control — Almacén de Obra</h2>
+        <p class="text-muted mb-0">Resumen operativo de materiales, herramientas, equipos y movimientos de {{ empresa_nombre }}</p>
+    </div>
+    <div class="mt-2 mt-md-0 d-flex gap-2">
+        <a href="{{ url_for('inventory.lista') }}" class="btn btn-outline-dark btn-sm">
+            <i class="bi bi-boxes me-1"></i>Ver Inventario
+        </a>
+        <a href="{{ url_for('inventory.kardex_general') }}" class="btn btn-dark btn-sm">
+            <i class="bi bi-journal-text me-1"></i>Kardex General
+        </a>
+    </div>
+</div>
 
-<div class="row text-center mb-4">
+<div class="row g-3 mb-4">
     <div class="col-md-3">
-        <div class="card text-white bg-primary mb-3">
+        <div class="card text-white bg-dark shadow-sm h-100">
             <div class="card-body">
-                <h5 class="card-title">Total Unidades</h5>
-                <p class="display-4">{{ total_items }}</p>
+                <div class="d-flex justify-content-between align-items-center">
+                    <span class="text-white-50 small text-uppercase fw-semibold">Total Unidades</span>
+                    <i class="bi bi-stack text-warning fs-4"></i>
+                </div>
+                <p class="display-5 fw-bold mb-0 mt-2">{{ total_items }}</p>
             </div>
         </div>
     </div>
     <div class="col-md-3">
-        <div class="card text-white bg-success mb-3">
+        <div class="card text-white bg-condes-secondary shadow-sm h-100">
             <div class="card-body">
-                <h5 class="card-title">Tipos de Items</h5>
-                <p class="display-4">{{ total_registros }}</p>
+                <div class="d-flex justify-content-between align-items-center">
+                    <span class="text-white-50 small text-uppercase fw-semibold">Ítems Registrados</span>
+                    <i class="bi bi-upc-scan fs-4"></i>
+                </div>
+                <p class="display-5 fw-bold mb-0 mt-2">{{ total_registros }}</p>
             </div>
         </div>
     </div>
     <div class="col-md-3">
-        <div class="card text-white bg-warning mb-3">
+        <div class="card text-dark bg-warning shadow-sm h-100">
             <div class="card-body">
-                <h5 class="card-title">Categorías</h5>
-                <p class="display-4">{{ total_categorias }}</p>
+                <div class="d-flex justify-content-between align-items-center">
+                    <span class="text-dark small text-uppercase fw-semibold">Categorías Activas</span>
+                    <i class="bi bi-tags fs-4"></i>
+                </div>
+                <p class="display-5 fw-bold mb-0 mt-2">{{ total_categorias }}</p>
             </div>
         </div>
     </div>
     <div class="col-md-3">
-        <div class="card text-white bg-danger mb-3">
+        <div class="card text-white bg-danger shadow-sm h-100">
             <div class="card-body">
-                <h5 class="card-title">Alertas Stock</h5>
-                <p class="display-4">{{ alertas_bajas }}</p>
+                <div class="d-flex justify-content-between align-items-center">
+                    <span class="text-white-50 small text-uppercase fw-semibold">Alertas Stock Bajo</span>
+                    <i class="bi bi-exclamation-triangle fs-4"></i>
+                </div>
+                <p class="display-5 fw-bold mb-0 mt-2">{{ alertas_bajas }}</p>
             </div>
         </div>
     </div>
 </div>
 
-<div class="row">
-    <div class="col-md-6">
-        <div class="card">
-            <div class="card-header">Resumen por Categoría</div>
+<div class="row g-4">
+    <div class="col-lg-5">
+        <div class="card shadow-sm mb-4">
+            <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
+                <span><i class="bi bi-pie-chart text-condes me-1"></i>Existencias por Categoría</span>
+                {% if valor_inventario > 0 %}
+                <span class="badge bg-light text-dark border">Valor Ref.: S/ {{ "%.2f"|format(valor_inventario) }}</span>
+                {% endif %}
+            </div>
             <ul class="list-group list-group-flush">
-                {% for cat, cant in datos_categoria %}
+                {% for cat, cant, registros in datos_categoria %}
                 <li class="list-group-item d-flex justify-content-between align-items-center">
-                    {{ cat }}
-                    <span class="badge bg-primary rounded-pill">{{ cant }}</span>
+                    <div>
+                        <span class="fw-medium">{{ cat }}</span>
+                        <small class="text-muted d-block">{{ registros }} ítem(s) en catálogo</small>
+                    </div>
+                    <span class="badge bg-dark rounded-pill fs-6">{{ cant or 0 }}</span>
+                </li>
+                {% else %}
+                <li class="list-group-item text-muted text-center py-4">Aún no hay materiales registrados.</li>
+                {% endfor %}
+            </ul>
+        </div>
+
+        <div class="card shadow-sm">
+            <div class="card-header bg-white fw-bold text-danger d-flex justify-content-between align-items-center">
+                <span><i class="bi bi-bell-fill me-1"></i>Alertas de Reposición</span>
+                <a href="{{ url_for('inventory.lista', stock_bajo='1') }}" class="btn btn-outline-danger btn-sm">Ver todos</a>
+            </div>
+            <ul class="list-group list-group-flush">
+                {% for item in items_bajos[:6] %}
+                <li class="list-group-item d-flex justify-content-between align-items-center">
+                    <div>
+                        <a href="{{ url_for('inventory.ver_kardex', id=item.id) }}" class="text-decoration-none fw-semibold text-dark">
+                            {{ item.nombre }}
+                        </a>
+                        <small class="text-muted d-block">{{ item.codigo }} • Mín: {{ item.stock_minimo }} {{ item.unidad }}</small>
+                    </div>
+                    <span class="badge bg-danger">{{ item.cantidad_actual }} {{ item.unidad }}</span>
+                </li>
+                {% else %}
+                <li class="list-group-item text-success text-center py-3">
+                    <i class="bi bi-check-circle me-1"></i>Todos los materiales superan su stock mínimo.
                 </li>
                 {% endfor %}
             </ul>
+        </div>
+    </div>
+
+    <div class="col-lg-7">
+        <div class="card shadow-sm h-100">
+            <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
+                <span><i class="bi bi-clock-history text-warning me-1"></i>Últimos Movimientos de Kardex</span>
+                <a href="{{ url_for('inventory.kardex_general') }}" class="btn btn-outline-secondary btn-sm">Historial completo</a>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Fecha</th>
+                            <th>Material / Equipo</th>
+                            <th>Obra / Destino</th>
+                            <th>Tipo</th>
+                            <th class="text-end">Cant.</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for mov in ultimos_movimientos %}
+                        <tr>
+                            <td class="small text-muted">{{ mov.fecha.strftime('%d/%m/%Y %H:%M') }}</td>
+                            <td>
+                                <a href="{{ url_for('inventory.ver_kardex', id=mov.insumo.id) }}" class="fw-semibold text-decoration-none">
+                                    {{ mov.insumo.nombre }}
+                                </a>
+                            </td>
+                            <td class="small">{{ mov.obra_proyecto or '-' }}</td>
+                            <td>
+                                {% if mov.tipo == 'ENTRADA' %}
+                                    <span class="badge bg-success-subtle text-success border border-success-subtle">ENTRADA</span>
+                                {% else %}
+                                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle">SALIDA</span>
+                                {% endif %}
+                            </td>
+                            <td class="text-end fw-bold">
+                                {{ '+' if mov.tipo == 'ENTRADA' else '-' }}{{ mov.cantidad }} {{ mov.insumo.unidad }}
+                            </td>
+                        </tr>
+                        {% else %}
+                        <tr>
+                            <td colspan="5" class="text-center text-muted py-5">Sin movimientos registrados aún.</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
         </div>
     </div>
 </div>

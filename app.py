@@ -1,29 +1,68 @@
 from flask import Flask
+from sqlalchemy import inspect, text
 from config import Config
-from models.insumo import db
+from models.insumo import db, CATEGORIAS_CONSTRUCTORA, ESTADOS_ITEM, UNIDADES_SUGERIDAS
 
-# Importación de Rutas (Blueprints)
-# Nota: Crearemos estos archivos en el siguiente paso
 from routes.main import main_bp
 from routes.inventory import inventory_bp
 from routes.reports import reports_bp
 
+
+def _ensure_schema_columns():
+    """Agrega columnas nuevas si se conecta a una base de datos existente de versiones previas."""
+    inspector = inspect(db.engine)
+    migrations = {
+        'insumos': {
+            'stock_minimo': 'INTEGER DEFAULT 10',
+            'precio_unitario': 'FLOAT DEFAULT 0.0',
+            'fecha_creacion': 'TIMESTAMP',
+        },
+        'movimientos': {
+            'saldo_anterior': 'INTEGER DEFAULT 0',
+            'saldo_resultante': 'INTEGER DEFAULT 0',
+            'obra_proyecto': 'VARCHAR(120)',
+            'responsable': 'VARCHAR(100)',
+            'documento': 'VARCHAR(80)',
+        },
+    }
+    with db.engine.begin() as conn:
+        for table_name, columns in migrations.items():
+            if not inspector.has_table(table_name):
+                continue
+            existing = {col['name'] for col in inspector.get_columns(table_name)}
+            for col_name, col_type in columns.items():
+                if col_name not in existing:
+                    conn.execute(text(f'ALTER TABLE {table_name} ADD COLUMN {col_name} {col_type}'))
+
+
 def create_app():
     app = Flask(__name__)
     app.config.from_object(Config)
-    
+
     db.init_app(app)
-    
+
+    @app.context_processor
+    def inject_globals():
+        return {
+            'empresa_nombre': app.config.get('EMPRESA_NOMBRE', 'CONDES CORPORACIÓN'),
+            'empresa_subtitulo': app.config.get('EMPRESA_SUBTITULO', ''),
+            'categorias_lista': CATEGORIAS_CONSTRUCTORA,
+            'estados_lista': ESTADOS_ITEM,
+            'unidades_lista': UNIDADES_SUGERIDAS,
+        }
+
     # Registro de Blueprints
     app.register_blueprint(main_bp)
     app.register_blueprint(inventory_bp)
     app.register_blueprint(reports_bp)
-    
-    # Crear tablas automáticamente al iniciar (útil para Render)
+
+    # Crear tablas automáticamente al iniciar
     with app.app_context():
         db.create_all()
-        
+        _ensure_schema_columns()
+
     return app
+
 
 app = create_app()
 
