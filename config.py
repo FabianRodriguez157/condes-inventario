@@ -1,4 +1,5 @@
 import os
+from datetime import timedelta
 from dotenv import load_dotenv
 
 load_dotenv()  # Carga variables si tienes un archivo .env local
@@ -22,4 +23,10 @@ class Config:
         database_url = database_url.replace("postgres://", "postgresql://", 1)
 
     SQLALCHEMY_DATABASE_URI = database_url
+
+    SESSION_COOKIE_HTTPONLY = True
+    SESSION_COOKIE_SAMESITE = 'Lax'
+    # Activar en producción detrás de HTTPS (Cloudflare Tunnel)
+    SESSION_COOKIE_SECURE = os.environ.get('SESSION_COOKIE_SECURE', 'false').lower() == 'true'
+    PERMANENT_SESSION_LIFETIME = timedelta(hours=8)
     SQLALCHEMY_TRACK_MODIFICATIONS = False

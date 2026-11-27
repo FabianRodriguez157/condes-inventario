@@ -1,0 +1,104 @@
+{% extends 'auth/base_auth.html' %}
+{% block title %}Usuarios | {{ empresa_nombre }}{% endblock %}
+{% block content %}
+<div class="mx-auto w-100" style="max-width: 1100px;">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h1 class="h4 text-white fw-bold mb-0"><i class="bi bi-people me-2"></i>Gestión de usuarios</h1>
+        <a href="{{ url_for('auth.portal') }}" class="btn btn-light btn-sm"><i class="bi bi-arrow-left me-1"></i>Volver</a>
+    </div>
+
+    <div class="row g-4">
+        <div class="col-lg-4">
+            <div class="card shadow">
+                <div class="card-body">
+                    <h2 class="h6 fw-bold mb-3" style="color: var(--condes-green-dark);">Nuevo usuario</h2>
+                    <form method="POST">
+                        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+                        <div class="mb-2">
+                            <label class="form-label small fw-semibold" for="nu-username">Usuario</label>
+                            <input type="text" class="form-control form-control-sm" id="nu-username" name="username" pattern="[a-z0-9._\-]{3,60}" autocapitalize="none" required>
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label small fw-semibold" for="nu-nombre">Nombre completo</label>
+                            <input type="text" class="form-control form-control-sm" id="nu-nombre" name="nombre_completo" maxlength="120" required>
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label small fw-semibold" for="nu-rol">Rol</label>
+                            <select class="form-select form-select-sm" id="nu-rol" name="rol" required>
+                                {% for clave, etiqueta in roles_usuario.items() %}
+                                <option value="{{ clave }}">{{ etiqueta }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label small fw-semibold" for="nu-pass">Contraseña predeterminada</label>
+                            <input type="text" class="form-control form-control-sm" id="nu-pass" name="password" minlength="10" autocomplete="off" required>
+                            <div class="form-text">El usuario deberá cambiarla en su primer ingreso.</div>
+                        </div>
+                        <button type="submit" class="btn btn-condes btn-sm w-100">Crear usuario</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-8">
+            <div class="card shadow">
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th class="ps-3">Usuario</th>
+                                    <th>Rol</th>
+                                    <th>Estado</th>
+                                    <th>Último acceso</th>
+                                    <th class="text-end pe-3">Acciones</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for u in usuarios %}
+                                <tr>
+                                    <td class="ps-3">
+                                        <div class="fw-semibold">{{ u.username }}</div>
+                                        <div class="small text-muted">{{ u.nombre_completo }}</div>
+                                    </td>
+                                    <td class="small">{{ u.rol_etiqueta }}</td>
+                                    <td>
+                                        {% if not u.activo %}<span class="badge bg-secondary">Inactivo</span>
+                                        {% elif u.debe_cambiar_password %}<span class="badge bg-warning text-dark">Clave pendiente</span>
+                                        {% else %}<span class="badge bg-success">Activo</span>{% endif %}
+                                    </td>
+                                    <td class="small">{{ u.ultimo_acceso.strftime('%d/%m/%Y %H:%M') if u.ultimo_acceso else '—' }}</td>
+                                    <td class="text-end pe-3">
+                                        <button class="btn btn-outline-secondary btn-sm" type="button" data-bs-toggle="collapse" data-bs-target="#reset-{{ u.id }}" title="Restablecer contraseña">
+                                            <i class="bi bi-key"></i>
+                                        </button>
+                                        {% if u.id != usuario_actual.id %}
+                                        <form method="POST" action="{{ url_for('auth.cambiar_estado', id=u.id) }}" class="d-inline">
+                                            <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+                                            <button class="btn btn-sm {{ 'btn-outline-danger' if u.activo else 'btn-outline-success' }}" type="submit" title="{{ 'Desactivar' if u.activo else 'Activar' }}">
+                                                <i class="bi {{ 'bi-person-x' if u.activo else 'bi-person-check' }}"></i>
+                                            </button>
+                                        </form>
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                                <tr class="collapse" id="reset-{{ u.id }}">
+                                    <td colspan="5" class="ps-3 pe-3 bg-light">
+                                        <form method="POST" action="{{ url_for('auth.restablecer_password', id=u.id) }}" class="input-group input-group-sm py-1">
+                                            <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+                                            <input type="text" name="password" class="form-control" placeholder="Nueva contraseña predeterminada para {{ u.username }}" minlength="10" autocomplete="off" required>
+                                            <button class="btn btn-condes" type="submit">Restablecer</button>
+                                        </form>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

@@ -39,8 +39,13 @@
                 </div>
 
                 <div class="mb-3">
-                    <label class="form-label fw-semibold">Filtrar por Almacén / Obra (Opcional)</label>
-                    <input type="text" name="ubicacion" class="form-control" placeholder="Ej: Almacén Central, Obra Norte o dejar vacío">
+                    <label class="form-label fw-semibold">Filtrar por Almacén / Obra</label>
+                    <select name="ubicacion" class="form-select">
+                        <option value="Todas">Todos los almacenes y obras</option>
+                        {% for ub in ubicaciones_lista %}
+                        <option value="{{ ub }}">{{ ub }}</option>
+                        {% endfor %}
+                    </select>
                 </div>
 
                 <div class="form-check form-switch mb-4">

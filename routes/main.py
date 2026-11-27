@@ -5,7 +5,7 @@ from models.insumo import Insumo, Movimiento, db
 main_bp = Blueprint('main', __name__)
 
 
-@main_bp.route('/')
+@main_bp.route('/obra')
 def dashboard():
     total_items = db.session.query(func.sum(Insumo.cantidad_actual)).scalar() or 0
     total_registros = Insumo.query.count()

@@ -2,8 +2,16 @@ from flask import Flask
 from sqlalchemy import inspect, text
 from werkzeug.middleware.proxy_fix import ProxyFix
 from config import Config
-from models.insumo import db, CATEGORIAS_CONSTRUCTORA, ESTADOS_ITEM, UNIDADES_SUGERIDAS
+from models.insumo import (
+    db,
+    CATEGORIAS_CONSTRUCTORA,
+    ESTADOS_ITEM,
+    obtener_datos_catalogos,
+    seed_catalogos_iniciales,
+)
 
+from models.usuario import seed_admin_inicial
+from routes.auth import auth_bp, registrar_protecciones
 from routes.main import main_bp
 from routes.inventory import inventory_bp
 from routes.reports import reports_bp
@@ -46,15 +54,24 @@ def create_app():
 
     @app.context_processor
     def inject_globals():
+        cats = obtener_datos_catalogos()
         return {
             'empresa_nombre': app.config.get('EMPRESA_NOMBRE', 'CONDES CORPORACIÓN'),
             'empresa_subtitulo': app.config.get('EMPRESA_SUBTITULO', ''),
             'categorias_lista': CATEGORIAS_CONSTRUCTORA,
             'estados_lista': ESTADOS_ITEM,
-            'unidades_lista': UNIDADES_SUGERIDAS,
+            'unidades_lista': cats['unidades_lista'],
+            'ubicaciones_lista': cats['ubicaciones_lista'],
+            'motivos_entrada_lista': cats['motivos_entrada'],
+            'motivos_salida_lista': cats['motivos_salida'],
+            'responsables_lista': cats['responsables_lista'],
+            'materiales_por_categoria': cats['materiales_por_categoria'],
         }
 
+    registrar_protecciones(app)
+
     # Registro de Blueprints
+    app.register_blueprint(auth_bp)
     app.register_blueprint(main_bp)
     app.register_blueprint(inventory_bp)
     app.register_blueprint(reports_bp)
@@ -63,6 +80,8 @@ def create_app():
     with app.app_context():
         db.create_all()
         _ensure_schema_columns()
+        seed_catalogos_iniciales()
+        seed_admin_inicial()
 
     return app
 

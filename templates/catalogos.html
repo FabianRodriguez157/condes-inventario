@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 gap-2">
+    <div>
+        <h2 class="fw-bold mb-0"><i class="bi bi-list-ul text-warning me-2"></i>Catálogos y Desplegables — {{ empresa_nombre }}</h2>
+        <p class="text-muted mb-0">Administra las opciones predefinidas para materiales, almacenes, obras, unidades, motivos y responsables.</p>
+    </div>
+    <a href="{{ url_for('inventory.agregar') }}" class="btn btn-warning text-dark fw-semibold btn-sm">
+        <i class="bi bi-plus-circle me-1"></i>Ir a Nuevo Material
+    </a>
+</div>
+
+<div class="row g-4">
+    <!-- Agregar nuevo material al catálogo -->
+    <div class="col-lg-5">
+        <div class="card shadow-sm h-100">
+            <div class="card-header bg-dark text-white fw-semibold">
+                <i class="bi bi-bricks text-warning me-1"></i>Agregar Material / Equipo al Catálogo
+            </div>
+            <div class="card-body">
+                <form method="POST" action="{{ url_for('inventory.catalogos') }}" class="row g-2 mb-3">
+                    <input type="hidden" name="tipo" value="material">
+                    <div class="col-12">
+                        <label class="form-label small fw-semibold">Categoría</label>
+                        <select name="categoria" class="form-select form-select-sm" required>
+                            {% for cat in categorias_lista %}
+                            <option value="{{ cat }}">{{ cat }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-8">
+                        <label class="form-label small fw-semibold">Nombre del Material / Equipo</label>
+                        <input type="text" name="valor" class="form-control form-control-sm" placeholder="Ej: Tubo PVC 2&quot;" required>
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small fw-semibold">Unidad Sugerida</label>
+                        <select name="unidad_sugerida" class="form-select form-select-sm" required>
+                            {% for u in unidades_lista %}
+                            <option value="{{ u }}">{{ u }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-12 mt-2">
+                        <button type="submit" class="btn btn-dark btn-sm w-100">Agregar Material</button>
+                    </div>
+                </form>
+
+                <div class="table-responsive" style="max-height: 360px; overflow-y: auto;">
+                    <table class="table table-sm table-hover align-middle mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Material / Categoría</th>
+                                <th>Und.</th>
+                                <th class="text-end"></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for item in grupos.material %}
+                            <tr>
+                                <td>
+                                    <div class="fw-medium small">{{ item.valor }}</div>
+                                    <span class="badge bg-light text-dark border" style="font-size: 0.7rem;">{{ item.categoria }}</span>
+                                </td>
+                                <td class="small text-muted">{{ item.unidad_sugerida or 'Und' }}</td>
+                                <td class="text-end">
+                                    <form method="POST" action="{{ url_for('inventory.eliminar_catalogo', id=item.id) }}" class="d-inline">
+                                        <button type="submit" class="btn btn-outline-danger btn-sm py-0 px-1" title="Quitar">
+                                            <i class="bi bi-x"></i>
+                                        </button>
+                                    </form>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Almacenes/Obras, Unidades, Motivos, Responsables -->
+    <div class="col-lg-7">
+        <div class="row g-4">
+            {% set bloques = [
+                ('ubicacion', 'Almacenes y Obras', 'bi-geo-alt', 'Ej: Obra Puente Sur', grupos.ubicacion),
+                ('unidad', 'Unidades de Medida', 'bi-rulers', 'Ej: Toneladas', grupos.unidad),
+                ('motivo_entrada', 'Motivos de Entrada', 'bi-box-arrow-in-down', 'Ej: Donación / Reposición', grupos.motivo_entrada),
+                ('motivo_salida', 'Motivos de Salida', 'bi-box-arrow-up', 'Ej: Despacho a Excavación', grupos.motivo_salida),
+                ('responsable', 'Responsables', 'bi-person-badge', 'Ej: Ing. Residente', grupos.responsable),
+            ] %}
+
+            {% for tipo_key, titulo, icono, placeholder, items_lista in bloques %}
+            <div class="col-md-6">
+                <div class="card shadow-sm h-100">
+                    <div class="card-header bg-dark text-white fw-semibold small">
+                        <i class="bi {{ icono }} text-warning me-1"></i>{{ titulo }}
+                    </div>
+                    <div class="card-body">
+                        <form method="POST" action="{{ url_for('inventory.catalogos') }}" class="input-group input-group-sm mb-3">
+                            <input type="hidden" name="tipo" value="{{ tipo_key }}">
+                            <input type="text" name="valor" class="form-control" placeholder="{{ placeholder }}" required>
+                            <button type="submit" class="btn btn-dark">+</button>
+                        </form>
+                        <div style="max-height: 180px; overflow-y: auto;">
+                            <ul class="list-group list-group-flush">
+                                {% for item in items_lista %}
+                                <li class="list-group-item d-flex justify-content-between align-items-center py-1 px-0 small">
+                                    <span>{{ item.valor }}</span>
+                                    <form method="POST" action="{{ url_for('inventory.eliminar_catalogo', id=item.id) }}" class="d-inline">
+                                        <button type="submit" class="btn btn-outline-danger btn-sm py-0 px-1" title="Quitar">
+                                            <i class="bi bi-x"></i>
+                                        </button>
+                                    </form>
+                                </li>
+                                {% endfor %}
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+{% endblock %}

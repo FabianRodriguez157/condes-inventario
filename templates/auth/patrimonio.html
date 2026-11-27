@@ -1,0 +1,14 @@
+{% extends 'auth/base_auth.html' %}
+{% block title %}Inventario de Patrimonio | {{ empresa_nombre }}{% endblock %}
+{% block content %}
+<div class="card shadow-lg mx-auto w-100 text-center" style="max-width: 560px;">
+    <div class="card-body p-5">
+        <i class="bi bi-building display-3" style="color: var(--condes-green-dark);"></i>
+        <h1 class="h3 fw-bold mt-3" style="color: var(--condes-green-dark);">Inventario de Patrimonio</h1>
+        <p class="text-muted mb-4">Este módulo está en construcción y estará disponible próximamente.</p>
+        {% if usuario_actual.rol == 'administrador' %}
+        <a href="{{ url_for('auth.portal') }}" class="btn btn-condes"><i class="bi bi-arrow-left me-1"></i>Volver al selector</a>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

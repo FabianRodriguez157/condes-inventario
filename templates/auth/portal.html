@@ -1,0 +1,37 @@
+{% extends 'auth/base_auth.html' %}
+{% block title %}Seleccionar inventario | {{ empresa_nombre }}{% endblock %}
+{% block estilos %}
+.boton-portal {
+    min-height: 280px;
+    border-radius: 1.25rem;
+    font-size: 1.6rem;
+    font-weight: 700;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
+    text-decoration: none;
+    transition: transform .15s ease, box-shadow .15s ease;
+}
+.boton-portal i { font-size: 4.5rem; }
+.boton-portal:hover { transform: translateY(-4px); box-shadow: 0 1rem 2rem rgba(0,0,0,.35); }
+.boton-patrimonio { background: #ffffff; color: var(--condes-green-dark); }
+.boton-obra { background: var(--condes-amber); color: #1f2937; }
+{% endblock %}
+{% block content %}
+<div class="row g-4 justify-content-center mx-auto w-100" style="max-width: 960px;">
+    <div class="col-12 col-md-6">
+        <a href="{{ url_for('auth.patrimonio') }}" class="boton-portal boton-patrimonio shadow">
+            <i class="bi bi-building"></i>
+            Inventario de Patrimonio
+        </a>
+    </div>
+    <div class="col-12 col-md-6">
+        <a href="{{ url_for('main.dashboard') }}" class="boton-portal boton-obra shadow">
+            <i class="bi bi-cone-striped"></i>
+            Inventario de Obra
+        </a>
+    </div>
+</div>
+{% endblock %}

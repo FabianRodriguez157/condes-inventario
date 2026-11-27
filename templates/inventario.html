@@ -14,16 +14,25 @@
 <div class="card shadow-sm mb-4">
     <div class="card-body">
         <form method="GET" action="{{ url_for('inventory.lista') }}" class="row g-2 align-items-end">
-            <div class="col-md-4">
-                <label class="form-label small text-muted mb-1">Buscar por nombre, código o almacén/obra</label>
-                <input type="text" name="q" class="form-control form-control-sm" placeholder="Ej: Cemento, CEM-01, Obra Norte..." value="{{ filtros.q }}">
-            </div>
             <div class="col-md-3">
+                <label class="form-label small text-muted mb-1">Buscar por nombre o código</label>
+                <input type="text" name="q" class="form-control form-control-sm" placeholder="Ej: Cemento, MAT-0001..." value="{{ filtros.q }}">
+            </div>
+            <div class="col-md-2">
                 <label class="form-label small text-muted mb-1">Categoría</label>
                 <select name="categoria" class="form-select form-select-sm">
-                    <option value="Todas">Todas las categorías</option>
+                    <option value="Todas">Todas</option>
                     {% for cat in categorias_lista %}
                     <option value="{{ cat }}" {% if filtros.categoria == cat %}selected{% endif %}>{{ cat }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small text-muted mb-1">Almacén / Obra</label>
+                <select name="ubicacion" class="form-select form-select-sm">
+                    <option value="Todas">Todos</option>
+                    {% for ub in ubicaciones_lista %}
+                    <option value="{{ ub }}" {% if filtros.ubicacion == ub %}selected{% endif %}>{{ ub }}</option>
                     {% endfor %}
                 </select>
             </div>
@@ -178,18 +187,38 @@
                     </div>
 
                     <div class="mb-3">
-                        <label class="form-label">Obra / Proyecto / Proveedor</label>
-                        <input type="text" name="obra_proyecto" id="inputObra" class="form-control" placeholder="Ej: Obra Edificio Condes I">
+                        <label class="form-label">Obra / Almacén</label>
+                        <select name="obra_proyecto" id="selectObra" class="form-select" required onchange="toggleModalOtro('selectObra', 'wrapObraOtro', 'inputObraOtro')">
+                            {% for ub in ubicaciones_lista %}
+                            <option value="{{ ub }}">{{ ub }}</option>
+                            {% endfor %}
+                            <option value="__OTRO__">Otra obra / especificar...</option>
+                        </select>
+                        <div class="mt-2 d-none" id="wrapObraOtro">
+                            <input type="text" name="obra_proyecto_otro" id="inputObraOtro" class="form-control" placeholder="Nombre de la obra o proyecto">
+                        </div>
                     </div>
 
                     <div class="mb-3">
                         <label class="form-label">Responsable (Entrega / Recibe)</label>
-                        <input type="text" name="responsable" class="form-control" placeholder="Nombre del ingeniero, maestro o almacenero">
+                        <select name="responsable" id="selectResponsable" class="form-select" required onchange="toggleModalOtro('selectResponsable', 'wrapRespOtro', 'inputRespOtro')">
+                            {% for resp in responsables_lista %}
+                            <option value="{{ resp }}">{{ resp }}</option>
+                            {% endfor %}
+                            <option value="__OTRO__">Otro (especificar)...</option>
+                        </select>
+                        <div class="mt-2 d-none" id="wrapRespOtro">
+                            <input type="text" name="responsable_otro" id="inputRespOtro" class="form-control" placeholder="Nombre o cargo del responsable">
+                        </div>
                     </div>
 
                     <div class="mb-2">
                         <label class="form-label">Motivo / Detalle</label>
-                        <input type="text" name="motivo" class="form-control" placeholder="Ej: Compra a proveedor / Despacho a frente de obra" required>
+                        <select name="motivo" id="selectMotivo" class="form-select" required onchange="toggleModalOtro('selectMotivo', 'wrapMotivoOtro', 'inputMotivoOtro')">
+                        </select>
+                        <div class="mt-2 d-none" id="wrapMotivoOtro">
+                            <input type="text" name="motivo_otro" id="inputMotivoOtro" class="form-control" placeholder="Especifica el motivo">
+                        </div>
                     </div>
                 </div>
                 <div class="modal-footer">
@@ -204,6 +233,40 @@
 
 {% block scripts %}
 <script>
+    const motivosEntrada = {{ motivos_entrada_lista | tojson }};
+    const motivosSalida = {{ motivos_salida_lista | tojson }};
+
+    function toggleModalOtro(selectId, wrapId, inputId) {
+        const sel = document.getElementById(selectId);
+        const wrap = document.getElementById(wrapId);
+        const inp = document.getElementById(inputId);
+        if (sel.value === '__OTRO__') {
+            wrap.classList.remove('d-none');
+            inp.required = true;
+        } else {
+            wrap.classList.add('d-none');
+            inp.required = false;
+            inp.value = '';
+        }
+    }
+
+    function cargarMotivos(tipo) {
+        const selectMotivo = document.getElementById('selectMotivo');
+        const lista = tipo === 'ENTRADA' ? motivosEntrada : motivosSalida;
+        selectMotivo.innerHTML = '';
+        lista.forEach(m => {
+            const opt = document.createElement('option');
+            opt.value = m;
+            opt.textContent = m;
+            selectMotivo.appendChild(opt);
+        });
+        const optOtro = document.createElement('option');
+        optOtro.value = '__OTRO__';
+        optOtro.textContent = 'Otro (especificar)...';
+        selectMotivo.appendChild(optOtro);
+        toggleModalOtro('selectMotivo', 'wrapMotivoOtro', 'inputMotivoOtro');
+    }
+
     function setupModal(btn) {
         const id = btn.dataset.id;
         const nombre = btn.dataset.nombre;
@@ -214,7 +277,23 @@
         document.getElementById('inputId').value = id;
         document.getElementById('inputTipo').value = tipo;
         document.getElementById('labelUnidad').innerText = unidad;
-        document.getElementById('inputObra').value = ubicacion;
+
+        const selectObra = document.getElementById('selectObra');
+        let existeObra = false;
+        for (const opt of selectObra.options) {
+            if (opt.value === ubicacion) {
+                selectObra.value = ubicacion;
+                existeObra = true;
+                break;
+            }
+        }
+        if (!existeObra && ubicacion) {
+            const opt = new Option(ubicacion, ubicacion, true, true);
+            selectObra.add(opt, 0);
+        }
+        toggleModalOtro('selectObra', 'wrapObraOtro', 'inputObraOtro');
+        toggleModalOtro('selectResponsable', 'wrapRespOtro', 'inputRespOtro');
+        cargarMotivos(tipo);
 
         const titleEl = document.getElementById('modalTitle');
         const submitBtn = document.getElementById('btnGuardarMov');

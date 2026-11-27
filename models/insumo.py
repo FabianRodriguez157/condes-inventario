@@ -103,6 +103,210 @@ class Movimiento(db.Model):
     fecha = db.Column(db.DateTime, default=datetime.now)
 
 
+class Catalogo(db.Model):
+    __tablename__ = 'catalogos'
+
+    id = db.Column(db.Integer, primary_key=True)
+    tipo = db.Column(db.String(30), nullable=False, index=True)
+    categoria = db.Column(db.String(80), nullable=True)
+    valor = db.Column(db.String(120), nullable=False)
+    unidad_sugerida = db.Column(db.String(30), nullable=True)
+
+
+MATERIALES_BASE = {
+    'Materiales de Construcción': [
+        ('Cemento Portland Tipo I 42.5kg', 'Bolsas'),
+        ('Cemento Portland Tipo IP 42.5kg', 'Bolsas'),
+        ('Arena Gruesa', 'm³'),
+        ('Arena Fina', 'm³'),
+        ('Piedra Chancada 1/2"', 'm³'),
+        ('Hormigón', 'm³'),
+        ('Fierro Corrugado 1/2"', 'Varillas'),
+        ('Fierro Corrugado 3/8"', 'Varillas'),
+        ('Fierro Corrugado 5/8"', 'Varillas'),
+        ('Alambre Negro N° 16', 'Kg'),
+        ('Clavos de Construcción 3"', 'Kg'),
+        ('Ladrillo King Kong 18 Huecos', 'Millares'),
+        ('Ladrillo Pandereta', 'Millares'),
+        ('Ladrillo de Techo 15x30x30', 'Und'),
+        ('Yeso en Bolsa 25kg', 'Bolsas'),
+        ('Pintura Látex', 'Galones'),
+        ('Impermeabilizante', 'Litros'),
+        ('Triplay Fenólico 18mm', 'Planchas'),
+        ('Madera Tornillo', 'Pies²'),
+    ],
+    'Herramientas': [
+        ('Taladro Percutor', 'Und'),
+        ('Amoladora Angular 4.5"', 'Und'),
+        ('Amoladora Angular 7"', 'Und'),
+        ('Martillo Demoledor', 'Und'),
+        ('Carretilla Buggy', 'Und'),
+        ('Pala Cuchara', 'Und'),
+        ('Pico Punta y Pala', 'Und'),
+        ('Wincha Métrica 5m', 'Und'),
+        ('Nivel de Mano', 'Und'),
+        ('Comba de 12 lb', 'Und'),
+        ('Sierra Circular', 'Und'),
+        ('Cizalla Manual', 'Und'),
+        ('Badilejo', 'Und'),
+        ('Plomada', 'Und'),
+    ],
+    'Equipos y Maquinaria': [
+        ('Mezcladora de Concreto (Trompo)', 'Und'),
+        ('Vibrador de Concreto', 'Und'),
+        ('Compactadora Tipo Canguro', 'Und'),
+        ('Plancha Compactadora', 'Und'),
+        ('Generador Eléctrico', 'Und'),
+        ('Andamio Metálico', 'Cuerpos'),
+        ('Puntal Metálico Telescópico', 'Und'),
+        ('Bomba Sumergible', 'Und'),
+        ('Motosoldadora', 'Und'),
+        ('Nivel Topográfico', 'Und'),
+    ],
+    'EPP y Seguridad': [
+        ('Casco de Seguridad', 'Und'),
+        ('Lentes de Seguridad', 'Und'),
+        ('Guantes de Cuero / Badana', 'Pares'),
+        ('Guantes Anticorte', 'Pares'),
+        ('Botas Punta de Acero', 'Pares'),
+        ('Botas de Jebe', 'Pares'),
+        ('Chaleco Reflectivo', 'Und'),
+        ('Arnés de Seguridad con Línea de Vida', 'Juegos'),
+        ('Mascarilla / Respirador', 'Und'),
+        ('Tapones Auditivos', 'Pares'),
+        ('Cono de Seguridad', 'Und'),
+        ('Malla de Seguridad Naranja', 'Rollos'),
+    ],
+    'Instalaciones Eléctricas y Sanitarias': [
+        ('Cable Eléctrico THW 12 AWG', 'Rollos'),
+        ('Cable Eléctrico THW 14 AWG', 'Rollos'),
+        ('Tubo PVC Agua 1/2"', 'Tubos'),
+        ('Tubo PVC Desagüe 4"', 'Tubos'),
+        ('Tubo PVC Eléctrico SEL 3/4"', 'Tubos'),
+        ('Codo PVC 90°', 'Und'),
+        ('Pegamento PVC', 'Litros'),
+        ('Tablero Eléctrico', 'Und'),
+        ('Llave Termomagnética', 'Und'),
+        ('Cinta Aislante', 'Und'),
+    ],
+    'Repuestos y Consumibles': [
+        ('Disco de Corte Metal 4.5"', 'Und'),
+        ('Disco Diamantado Concreto', 'Und'),
+        ('Broca SDS Plus', 'Und'),
+        ('Aceite de Motor 15W-40', 'Galones'),
+        ('Combustible Diésel / Gasolina', 'Galones'),
+        ('Electrodo 6011', 'Kg'),
+        ('Grasa Multiuso', 'Kg'),
+    ],
+    'Otros': [
+        ('Material Diverso de Obra', 'Und'),
+    ],
+}
+
+UBICACIONES_BASE = [
+    'Almacén Central',
+    'Almacén de Obra Principal',
+    'Obra Residencial Condes I',
+    'Obra Edificio Corporativo',
+    'Obra Habilitación Urbana',
+    'Patio de Maquinaria',
+    'Taller de Mantenimiento',
+]
+
+UNIDADES_BASE = [
+    'Und', 'Bolsas', 'Kg', 'Metros', 'm³', 'm²', 'Cajas', 'Litros',
+    'Galones', 'Varillas', 'Tubos', 'Planchas', 'Rollos', 'Juegos',
+    'Pares', 'Millares', 'Pies²', 'Cuerpos', 'Sacos',
+]
+
+MOTIVOS_ENTRADA_BASE = [
+    'Compra a proveedor',
+    'Stock inicial de almacén',
+    'Devolución de obra',
+    'Transferencia recibida',
+    'Retorno de mantenimiento',
+    'Ajuste de inventario (+)',
+]
+
+MOTIVOS_SALIDA_BASE = [
+    'Despacho a frente de obra',
+    'Consumo en construcción',
+    'Préstamo de herramienta / equipo',
+    'Envío a mantenimiento / reparación',
+    'Transferencia a otro almacén',
+    'Baja por daño o merma',
+]
+
+RESPONSABLES_BASE = [
+    'Jefe de Almacén',
+    'Almacenero de Obra',
+    'Residente de Obra',
+    'Maestro de Obra',
+    'Logística y Compras',
+    'Seguridad y Salud (SSOMA)',
+]
+
+
+def seed_catalogos_iniciales():
+    """Inserta los catálogos base de constructora si aún no existen."""
+    if Catalogo.query.count() > 0:
+        return
+
+    registros = []
+    for cat, items in MATERIALES_BASE.items():
+        for nombre, unidad in items:
+            registros.append(Catalogo(tipo='material', categoria=cat, valor=nombre, unidad_sugerida=unidad))
+
+    for u in UNIDADES_BASE:
+        registros.append(Catalogo(tipo='unidad', valor=u))
+    for ub in UBICACIONES_BASE:
+        registros.append(Catalogo(tipo='ubicacion', valor=ub))
+    for m in MOTIVOS_ENTRADA_BASE:
+        registros.append(Catalogo(tipo='motivo_entrada', valor=m))
+    for m in MOTIVOS_SALIDA_BASE:
+        registros.append(Catalogo(tipo='motivo_salida', valor=m))
+    for r in RESPONSABLES_BASE:
+        registros.append(Catalogo(tipo='responsable', valor=r))
+
+    db.session.add_all(registros)
+    db.session.commit()
+
+
+def obtener_datos_catalogos():
+    """Devuelve diccionarios y listas ordenadas para llenar todos los desplegables."""
+    todos = Catalogo.query.order_by(Catalogo.valor.asc()).all()
+    materiales_por_cat = {cat: [] for cat in CATEGORIAS_CONSTRUCTORA}
+    ubicaciones = []
+    unidades = []
+    motivos_entrada = []
+    motivos_salida = []
+    responsables = []
+
+    for c in todos:
+        if c.tipo == 'material':
+            cat = c.categoria if c.categoria in materiales_por_cat else 'Otros'
+            materiales_por_cat[cat].append({'nombre': c.valor, 'unidad': c.unidad_sugerida or 'Und'})
+        elif c.tipo == 'ubicacion':
+            ubicaciones.append(c.valor)
+        elif c.tipo == 'unidad':
+            unidades.append(c.valor)
+        elif c.tipo == 'motivo_entrada':
+            motivos_entrada.append(c.valor)
+        elif c.tipo == 'motivo_salida':
+            motivos_salida.append(c.valor)
+        elif c.tipo == 'responsable':
+            responsables.append(c.valor)
+
+    return {
+        'materiales_por_categoria': materiales_por_cat,
+        'ubicaciones_lista': ubicaciones,
+        'unidades_lista': unidades,
+        'motivos_entrada': motivos_entrada,
+        'motivos_salida': motivos_salida,
+        'responsables_lista': responsables,
+    }
+
+
 def generar_siguiente_codigo(columna, prefijo, ancho=4):
     """Genera el siguiente código secuencial uniforme con formato PREFIJO-0001."""
     patron = f'{prefijo}-%'

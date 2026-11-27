@@ -6,23 +6,12 @@
         <div class="card shadow-sm">
             <div class="card-header bg-dark text-white d-flex justify-content-between align-items-center">
                 <h5 class="mb-0"><i class="bi bi-building-add text-warning me-2"></i>{{ accion }} Material / Equipo — {{ empresa_nombre }}</h5>
+                <a href="{{ url_for('inventory.catalogos') }}" class="btn btn-outline-warning btn-sm">
+                    <i class="bi bi-sliders me-1"></i>Administrar Listas
+                </a>
             </div>
             <div class="card-body p-4">
                 <form method="POST">
-                    <div class="row g-3 mb-3">
-                        <div class="col-md-8">
-                            <label class="form-label fw-semibold">Nombre del Material, Herramienta o Equipo</label>
-                            <input type="text" name="nombre" class="form-control" placeholder="Ej: Cemento Portland Tipo I 42.5kg" value="{{ insumo.nombre if insumo else '' }}" required>
-                        </div>
-                        <div class="col-md-4">
-                            <label class="form-label fw-semibold d-flex justify-content-between align-items-center">
-                                <span>Código Único</span>
-                                <span class="badge bg-success-subtle text-success border border-success-subtle">Autogenerado</span>
-                            </label>
-                            <input type="text" name="codigo" id="inputCodigo" class="form-control bg-light fw-bold" value="{{ insumo.codigo if insumo else codigos_categoria[categorias_lista[0]] }}" readonly>
-                        </div>
-                    </div>
-
                     <div class="row g-3 mb-3">
                         <div class="col-md-6">
                             <label class="form-label fw-semibold">Categoría de Constructora</label>
@@ -33,6 +22,24 @@
                             </select>
                         </div>
                         <div class="col-md-6">
+                            <label class="form-label fw-semibold d-flex justify-content-between align-items-center">
+                                <span>Código Único</span>
+                                <span class="badge bg-success-subtle text-success border border-success-subtle">Autogenerado</span>
+                            </label>
+                            <input type="text" name="codigo" id="inputCodigo" class="form-control bg-light fw-bold" value="{{ insumo.codigo if insumo else codigos_categoria[categorias_lista[0]] }}" readonly>
+                        </div>
+                    </div>
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-8">
+                            <label class="form-label fw-semibold">Material, Herramienta o Equipo</label>
+                            <select name="nombre" id="selectNombre" class="form-select" required onchange="toggleOtro('selectNombre', 'wrapNombreOtro', 'inputNombreOtro'); sugerirUnidad();">
+                            </select>
+                            <div class="mt-2 d-none" id="wrapNombreOtro">
+                                <input type="text" name="nombre_otro" id="inputNombreOtro" class="form-control" placeholder="Escribe el nombre del material o equipo">
+                            </div>
+                        </div>
+                        <div class="col-md-4">
                             <label class="form-label fw-semibold">Estado Físico</label>
                             <select name="estado" class="form-select" required>
                                 {% for est in estados_lista %}
@@ -45,16 +52,33 @@
                     <div class="row g-3 mb-3">
                         <div class="col-md-6">
                             <label class="form-label fw-semibold">Almacén / Obra Asignada</label>
-                            <input type="text" name="ubicacion" class="form-control" placeholder="Ej: Almacén Central / Obra Residencial" value="{{ insumo.ubicacion if insumo else 'Almacén Central' }}">
+                            <select name="ubicacion" id="selectUbicacion" class="form-select" required onchange="toggleOtro('selectUbicacion', 'wrapUbicacionOtro', 'inputUbicacionOtro')">
+                                {% for ub in ubicaciones_lista %}
+                                <option value="{{ ub }}" {% if insumo and insumo.ubicacion == ub %}selected{% endif %}>{{ ub }}</option>
+                                {% endfor %}
+                                {% if insumo and insumo.ubicacion and insumo.ubicacion not in ubicaciones_lista %}
+                                <option value="{{ insumo.ubicacion }}" selected>{{ insumo.ubicacion }}</option>
+                                {% endif %}
+                                <option value="__OTRO__">Otro (especificar)...</option>
+                            </select>
+                            <div class="mt-2 d-none" id="wrapUbicacionOtro">
+                                <input type="text" name="ubicacion_otro" id="inputUbicacionOtro" class="form-control" placeholder="Especifica el almacén u obra">
+                            </div>
                         </div>
                         <div class="col-md-6">
                             <label class="form-label fw-semibold">Unidad de Medida</label>
-                            <input type="text" name="unidad" list="listaUnidades" class="form-control" placeholder="Ej: Bolsas, Und, Kg, m³" value="{{ insumo.unidad if insumo else '' }}" required>
-                            <datalist id="listaUnidades">
+                            <select name="unidad" id="selectUnidad" class="form-select" required onchange="toggleOtro('selectUnidad', 'wrapUnidadOtro', 'inputUnidadOtro')">
                                 {% for u in unidades_lista %}
-                                <option value="{{ u }}">
+                                <option value="{{ u }}" {% if insumo and insumo.unidad == u %}selected{% endif %}>{{ u }}</option>
                                 {% endfor %}
-                            </datalist>
+                                {% if insumo and insumo.unidad and insumo.unidad not in unidades_lista %}
+                                <option value="{{ insumo.unidad }}" selected>{{ insumo.unidad }}</option>
+                                {% endif %}
+                                <option value="__OTRO__">Otra unidad...</option>
+                            </select>
+                            <div class="mt-2 d-none" id="wrapUnidadOtro">
+                                <input type="text" name="unidad_otro" id="inputUnidadOtro" class="form-control" placeholder="Especifica la unidad">
+                            </div>
                         </div>
                     </div>
 
@@ -95,19 +119,94 @@
 {% endblock %}
 
 {% block scripts %}
-{% if accion == 'Agregar' %}
 <script>
+    const materialesPorCategoria = {{ materiales_por_categoria | tojson }};
     const codigosPorCategoria = {{ codigos_categoria | tojson }};
+    const esEdicion = {{ 'true' if accion == 'Editar' else 'false' }};
+    const nombreActual = {{ (insumo.nombre if insumo else '') | tojson }};
+
     const selectCat = document.getElementById('selectCategoria');
+    const selectNombre = document.getElementById('selectNombre');
+    const selectUnidad = document.getElementById('selectUnidad');
     const inputCod = document.getElementById('inputCodigo');
 
+    function toggleOtro(selectId, wrapId, inputId) {
+        const sel = document.getElementById(selectId);
+        const wrap = document.getElementById(wrapId);
+        const inp = document.getElementById(inputId);
+        if (sel.value === '__OTRO__') {
+            wrap.classList.remove('d-none');
+            inp.required = true;
+        } else {
+            wrap.classList.add('d-none');
+            inp.required = false;
+            inp.value = '';
+        }
+    }
+
+    function cargarMateriales() {
+        const cat = selectCat.value;
+        const lista = materialesPorCategoria[cat] || [];
+        selectNombre.innerHTML = '';
+
+        let encontrado = false;
+        lista.forEach(item => {
+            const opt = document.createElement('option');
+            opt.value = item.nombre;
+            opt.textContent = item.nombre;
+            opt.dataset.unidad = item.unidad;
+            if (nombreActual && item.nombre === nombreActual) {
+                opt.selected = true;
+                encontrado = true;
+            }
+            selectNombre.appendChild(opt);
+        });
+
+        if (esEdicion && nombreActual && !encontrado) {
+            const optActual = document.createElement('option');
+            optActual.value = nombreActual;
+            optActual.textContent = nombreActual;
+            optActual.selected = true;
+            selectNombre.prepend(optActual);
+        }
+
+        const optOtro = document.createElement('option');
+        optOtro.value = '__OTRO__';
+        optOtro.textContent = 'Otro (especificar)...';
+        selectNombre.appendChild(optOtro);
+
+        toggleOtro('selectNombre', 'wrapNombreOtro', 'inputNombreOtro');
+        if (!esEdicion) {
+            sugerirUnidad();
+        }
+    }
+
+    function sugerirUnidad() {
+        if (esEdicion) return;
+        const selected = selectNombre.options[selectNombre.selectedIndex];
+        if (!selected || !selected.dataset.unidad) return;
+        const unidadSug = selected.dataset.unidad;
+        for (const opt of selectUnidad.options) {
+            if (opt.value === unidadSug) {
+                selectUnidad.value = unidadSug;
+                toggleOtro('selectUnidad', 'wrapUnidadOtro', 'inputUnidadOtro');
+                break;
+            }
+        }
+    }
+
     function actualizarCodigo() {
-        if (codigosPorCategoria[selectCat.value]) {
+        if (!esEdicion && codigosPorCategoria[selectCat.value]) {
             inputCod.value = codigosPorCategoria[selectCat.value];
         }
     }
-    selectCat.addEventListener('change', actualizarCodigo);
+
+    selectCat.addEventListener('change', () => {
+        actualizarCodigo();
+        cargarMateriales();
+    });
+
     actualizarCodigo();
+    cargarMateriales();
 </script>
-{% endif %}
 {% endblock %}

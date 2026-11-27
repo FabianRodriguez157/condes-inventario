@@ -1,0 +1,33 @@
+{% extends 'auth/base_auth.html' %}
+{% block title %}Iniciar sesión | {{ empresa_nombre }}{% endblock %}
+{% block content %}
+<div class="card shadow-lg mx-auto w-100" style="max-width: 420px;">
+    <div class="card-body p-4 p-md-5">
+        <div class="text-center mb-4">
+            <img src="{{ url_for('static', filename='img/logo_condes_verde.png') }}" alt="" style="height: 72px;">
+            <h1 class="h4 fw-bold mt-3 mb-1" style="color: var(--condes-green-dark);">Iniciar sesión</h1>
+            <p class="text-muted small mb-0">Sistema de Inventario</p>
+        </div>
+        <form method="POST" autocomplete="on">
+            <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+            <div class="mb-3">
+                <label for="username" class="form-label fw-semibold">Usuario</label>
+                <div class="input-group">
+                    <span class="input-group-text"><i class="bi bi-person"></i></span>
+                    <input type="text" class="form-control" id="username" name="username" value="{{ username or '' }}" autocomplete="username" autocapitalize="none" required autofocus>
+                </div>
+            </div>
+            <div class="mb-4">
+                <label for="password" class="form-label fw-semibold">Contraseña</label>
+                <div class="input-group">
+                    <span class="input-group-text"><i class="bi bi-lock"></i></span>
+                    <input type="password" class="form-control" id="password" name="password" autocomplete="current-password" required>
+                </div>
+            </div>
+            <button type="submit" class="btn btn-condes w-100 py-2 fw-semibold">
+                <i class="bi bi-box-arrow-in-right me-1"></i>Ingresar
+            </button>
+        </form>
+    </div>
+</div>
+{% endblock %}

@@ -1,15 +1,25 @@
 import io
-import os
-from flask import Blueprint, current_app, flash, make_response, redirect, render_template, request, url_for
+from flask import Blueprint, flash, make_response, redirect, render_template, request, url_for
 from reportlab.lib import colors
-from reportlab.lib.enums import TA_CENTER
-from reportlab.lib.pagesizes import letter, landscape
-from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
-from reportlab.platypus import Image, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.lib.pagesizes import landscape, letter
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 
+from routes.pdf_utils import (
+    GRIS_BORDE,
+    VERDE_OSCURO,
+    VERDE_SUAVE,
+    construir_encabezado_pdf,
+    construir_ficha_insumo,
+    construir_firmas,
+    dibujar_pie_pagina,
+    esc,
+    obtener_estilos_pdf,
+)
+
 from models.insumo import (
+    Catalogo,
     Insumo,
     Movimiento,
     db,
@@ -35,10 +45,18 @@ def _parse_float(value, default=0.0):
         return default
 
 
+def _resolver_desplegable(form, campo, fallback=''):
+    valor = (form.get(campo) or '').strip()
+    if valor == '__OTRO__':
+        valor = (form.get(f'{campo}_otro') or '').strip()
+    return valor or fallback
+
+
 @inventory_bp.route('/inventario')
 def lista():
     q = (request.args.get('q') or '').strip()
     categoria = (request.args.get('categoria') or '').strip()
+    ubicacion = (request.args.get('ubicacion') or '').strip()
     estado = (request.args.get('estado') or '').strip()
     solo_bajos = request.args.get('stock_bajo') == '1'
 
@@ -54,6 +72,8 @@ def lista():
         )
     if categoria and categoria != 'Todas':
         query = query.filter_by(categoria=categoria)
+    if ubicacion and ubicacion != 'Todas':
+        query = query.filter_by(ubicacion=ubicacion)
     if estado and estado != 'Todos':
         query = query.filter_by(estado=estado)
     if solo_bajos:
@@ -68,6 +88,7 @@ def lista():
         filtros={
             'q': q,
             'categoria': categoria,
+            'ubicacion': ubicacion,
             'estado': estado,
             'stock_bajo': solo_bajos,
         },
@@ -79,17 +100,25 @@ def agregar():
     if request.method == 'POST':
         try:
             categoria = request.form['categoria']
+            nombre = _resolver_desplegable(request.form, 'nombre')
+            unidad = _resolver_desplegable(request.form, 'unidad', 'Und')
+            ubicacion = _resolver_desplegable(request.form, 'ubicacion', 'Almacén Central')
+
+            if not nombre:
+                flash('Debes seleccionar o especificar un material/equipo.', 'danger')
+                return redirect(url_for('inventory.agregar'))
+
             cantidad_inicial = max(0, _parse_int(request.form.get('cantidad_inicial'), 0))
             stock_minimo = max(0, _parse_int(request.form.get('stock_minimo'), 10))
             precio_unitario = max(0.0, _parse_float(request.form.get('precio_unitario'), 0.0))
             codigo_generado = siguiente_codigo_insumo(categoria)
 
             nuevo = Insumo(
-                nombre=request.form['nombre'].strip(),
+                nombre=nombre,
                 codigo=codigo_generado,
                 categoria=categoria,
-                unidad=request.form['unidad'].strip(),
-                ubicacion=(request.form.get('ubicacion') or '').strip(),
+                unidad=unidad,
+                ubicacion=ubicacion,
                 observaciones=(request.form.get('observaciones') or '').strip(),
                 estado=request.form['estado'],
                 cantidad_actual=cantidad_inicial,
@@ -106,9 +135,9 @@ def agregar():
                     cantidad=cantidad_inicial,
                     saldo_anterior=0,
                     saldo_resultante=cantidad_inicial,
-                    motivo='Stock inicial de apertura',
+                    motivo='Stock inicial de almacén',
                     obra_proyecto=nuevo.ubicacion or 'Almacén Central',
-                    responsable='Almacén',
+                    responsable='Jefe de Almacén',
                     documento=siguiente_codigo_movimiento('ENTRADA'),
                 )
                 db.session.add(mov_inicial)
@@ -137,10 +166,11 @@ def editar(id):
 
     if request.method == 'POST':
         try:
-            insumo.nombre = request.form['nombre'].strip()
+            nombre = _resolver_desplegable(request.form, 'nombre', insumo.nombre)
+            insumo.nombre = nombre
             insumo.categoria = request.form['categoria']
-            insumo.unidad = request.form['unidad'].strip()
-            insumo.ubicacion = (request.form.get('ubicacion') or '').strip()
+            insumo.unidad = _resolver_desplegable(request.form, 'unidad', insumo.unidad)
+            insumo.ubicacion = _resolver_desplegable(request.form, 'ubicacion', insumo.ubicacion or 'Almacén Central')
             insumo.observaciones = (request.form.get('observaciones') or '').strip()
             insumo.estado = request.form['estado']
             insumo.stock_minimo = max(0, _parse_int(request.form.get('stock_minimo'), insumo.stock_minimo or 10))
@@ -161,12 +191,21 @@ def movimiento():
     insumo_id = request.form.get('insumo_id')
     tipo = (request.form.get('tipo') or '').upper()
     cantidad = _parse_int(request.form.get('cantidad'), 0)
-    motivo = (request.form.get('motivo') or '').strip()
-    obra_proyecto = (request.form.get('obra_proyecto') or '').strip()
-    responsable = (request.form.get('responsable') or '').strip()
     next_url = request.form.get('next') or url_for('inventory.lista')
 
     insumo = Insumo.query.get_or_404(insumo_id)
+
+    motivo = _resolver_desplegable(
+        request.form,
+        'motivo',
+        'Compra a proveedor' if tipo == 'ENTRADA' else 'Despacho a frente de obra',
+    )
+    obra_proyecto = _resolver_desplegable(
+        request.form,
+        'obra_proyecto',
+        insumo.ubicacion or 'Almacén Central',
+    )
+    responsable = _resolver_desplegable(request.form, 'responsable', 'Jefe de Almacén')
 
     if tipo not in ('ENTRADA', 'SALIDA') or cantidad <= 0:
         flash('Tipo de movimiento o cantidad inválida.', 'danger')
@@ -191,9 +230,9 @@ def movimiento():
         cantidad=cantidad,
         saldo_anterior=saldo_anterior,
         saldo_resultante=saldo_resultante,
-        motivo=motivo or ('Ingreso a almacén' if tipo == 'ENTRADA' else 'Despacho a obra'),
-        obra_proyecto=obra_proyecto or insumo.ubicacion or 'Almacén Central',
-        responsable=responsable or 'No especificado',
+        motivo=motivo,
+        obra_proyecto=obra_proyecto,
+        responsable=responsable,
         documento=documento_generado,
     )
     db.session.add(nuevo_mov)
@@ -204,6 +243,57 @@ def movimiento():
         'success',
     )
     return redirect(next_url)
+
+
+@inventory_bp.route('/catalogos', methods=['GET', 'POST'])
+def catalogos():
+    if request.method == 'POST':
+        tipo = (request.form.get('tipo') or '').strip()
+        valor = (request.form.get('valor') or '').strip()
+        categoria = (request.form.get('categoria') or '').strip() if tipo == 'material' else None
+        unidad_sugerida = (request.form.get('unidad_sugerida') or '').strip() if tipo == 'material' else None
+
+        tipos_validos = {'material', 'ubicacion', 'unidad', 'motivo_entrada', 'motivo_salida', 'responsable'}
+        if tipo not in tipos_validos or not valor:
+            flash('Completa los datos requeridos para agregar al catálogo.', 'danger')
+            return redirect(url_for('inventory.catalogos'))
+
+        existe = Catalogo.query.filter_by(tipo=tipo, categoria=categoria, valor=valor).first()
+        if existe:
+            flash(f'"{valor}" ya se encuentra registrado en ese catálogo.', 'warning')
+        else:
+            db.session.add(
+                Catalogo(
+                    tipo=tipo,
+                    categoria=categoria,
+                    valor=valor,
+                    unidad_sugerida=unidad_sugerida or None,
+                )
+            )
+            db.session.commit()
+            flash(f'Se agregó "{valor}" a los desplegables del sistema.', 'success')
+        return redirect(url_for('inventory.catalogos'))
+
+    registros = Catalogo.query.order_by(Catalogo.tipo.asc(), Catalogo.categoria.asc(), Catalogo.valor.asc()).all()
+    grupos = {
+        'material': [r for r in registros if r.tipo == 'material'],
+        'ubicacion': [r for r in registros if r.tipo == 'ubicacion'],
+        'unidad': [r for r in registros if r.tipo == 'unidad'],
+        'motivo_entrada': [r for r in registros if r.tipo == 'motivo_entrada'],
+        'motivo_salida': [r for r in registros if r.tipo == 'motivo_salida'],
+        'responsable': [r for r in registros if r.tipo == 'responsable'],
+    }
+    return render_template('catalogos.html', grupos=grupos)
+
+
+@inventory_bp.route('/catalogos/eliminar/<int:id>', methods=['POST'])
+def eliminar_catalogo(id):
+    registro = Catalogo.query.get_or_404(id)
+    valor = registro.valor
+    db.session.delete(registro)
+    db.session.commit()
+    flash(f'Se eliminó "{valor}" del catálogo.', 'info')
+    return redirect(url_for('inventory.catalogos'))
 
 
 @inventory_bp.route('/kardex')
@@ -273,97 +363,116 @@ def descargar_kardex_pdf(id):
         .all()
     )
 
-    empresa = current_app.config.get('EMPRESA_NOMBRE', 'CONDES CORPORACIÓN')
+    total_entradas = sum(m.cantidad for m in movimientos if m.tipo == 'ENTRADA')
+    total_salidas = sum(m.cantidad for m in movimientos if m.tipo == 'SALIDA')
+
     buffer = io.BytesIO()
+    page_size = landscape(letter)
+    margin = 28
+    ancho_util = page_size[0] - (margin * 2)  # 736pt
+
     doc = SimpleDocTemplate(
         buffer,
-        pagesize=landscape(letter),
-        rightMargin=30,
-        leftMargin=30,
-        topMargin=30,
+        pagesize=page_size,
+        rightMargin=margin,
+        leftMargin=margin,
+        topMargin=24,
         bottomMargin=30,
     )
-    elements = []
-    styles = getSampleStyleSheet()
+    estilos = obtener_estilos_pdf()
 
-    estilo_titulo = ParagraphStyle(
-        name='TituloCondes',
-        parent=styles['Title'],
-        fontSize=16,
-        textColor=colors.HexColor('#14532d'),
-        alignment=TA_CENTER,
-        spaceAfter=4,
-    )
-    estilo_sub = ParagraphStyle(
-        name='SubCondes',
-        parent=styles['Heading2'],
-        fontSize=11,
-        textColor=colors.HexColor('#166534'),
-        alignment=TA_CENTER,
-        spaceAfter=14,
+    elements = construir_encabezado_pdf(
+        ancho_total=ancho_util,
+        titulo='TARJETA KARDEX DE ALMACÉN Y OBRA',
+        subtitulo='Control de Entradas, Salidas y Saldos',
+        detalle_meta=[
+            f'<b>Código Ítem:</b> {esc(insumo.codigo)}',
+            f'<b>Movimientos:</b> {len(movimientos)}',
+            f'<b>Estado:</b> {esc(insumo.estado)}',
+        ],
+        estilos=estilos,
     )
 
-    logo_path = os.path.join(current_app.root_path, 'static', 'img', 'logo_condes_verde.png')
-    if os.path.exists(logo_path):
-        logo_img = Image(logo_path, width=66, height=76)
-        logo_img.hAlign = 'CENTER'
-        elements.append(logo_img)
-        elements.append(Spacer(1, 8))
-
-    elements.append(Paragraph(f'{empresa} — CONSTRUCTORA', estilo_titulo))
-    elements.append(Paragraph(f'TARJETA KARDEX DE ALMACÉN Y OBRA ({insumo.estado.upper()})', estilo_sub))
-
-    info_texto = (
-        f'<b>CÓDIGO:</b> {insumo.codigo} &nbsp;&nbsp;|&nbsp;&nbsp; '
-        f'<b>MATERIAL / EQUIPO:</b> {insumo.nombre} &nbsp;&nbsp;|&nbsp;&nbsp; '
-        f'<b>CATEGORÍA:</b> {insumo.categoria}<br/>'
-        f'<b>UBICACIÓN / ALMACÉN:</b> {insumo.ubicacion or "Almacén Central"} &nbsp;&nbsp;|&nbsp;&nbsp; '
-        f'<b>STOCK ACTUAL:</b> {insumo.cantidad_actual} {insumo.unidad} &nbsp;&nbsp;|&nbsp;&nbsp; '
-        f'<b>STOCK MÍNIMO:</b> {insumo.stock_minimo} {insumo.unidad}'
+    elements.extend(
+        construir_ficha_insumo(ancho_util, insumo, total_entradas, total_salidas, estilos)
     )
-    elements.append(Paragraph(info_texto, styles['Normal']))
-    elements.append(Spacer(1, 14))
 
-    data = [['FECHA', 'DOC / GUÍA', 'OBRA / PROYECTO', 'RESPONSABLE', 'MOTIVO', 'ENTRADA', 'SALIDA', 'SALDO']]
+    headers = ['FECHA', 'DOC / GUÍA', 'OBRA / PROYECTO', 'RESPONSABLE', 'MOTIVO', 'ENTRADA', 'SALIDA', 'SALDO']
+    data = [[Paragraph(h, estilos['th']) for h in headers]]
+
     for mov in movimientos:
-        entrada_txt = str(mov.cantidad) if mov.tipo == 'ENTRADA' else '-'
-        salida_txt = str(mov.cantidad) if mov.tipo == 'SALIDA' else '-'
-        saldo_txt = str(mov.saldo_resultante) if mov.saldo_resultante is not None else '-'
+        entrada_txt = (
+            f'<font color="#15803d"><b>+{mov.cantidad}</b></font>'
+            if mov.tipo == 'ENTRADA' else '-'
+        )
+        salida_txt = (
+            f'<font color="#b91c1c"><b>-{mov.cantidad}</b></font>'
+            if mov.tipo == 'SALIDA' else '-'
+        )
+        saldo_txt = f'<b>{mov.saldo_resultante if mov.saldo_resultante is not None else "-"}</b>'
+
         data.append([
-            mov.fecha.strftime('%d/%m/%Y %H:%M'),
-            (mov.documento or '-')[:14],
-            (mov.obra_proyecto or '-')[:20],
-            (mov.responsable or '-')[:16],
-            (mov.motivo or '-')[:28],
-            entrada_txt,
-            salida_txt,
-            saldo_txt,
+            Paragraph(mov.fecha.strftime('%d/%m/%Y %H:%M'), estilos['td_centro']),
+            Paragraph(esc(mov.documento or '-'), estilos['td_centro']),
+            Paragraph(esc(mov.obra_proyecto or '-'), estilos['td_izq']),
+            Paragraph(esc(mov.responsable or '-'), estilos['td_izq']),
+            Paragraph(esc(mov.motivo or '-'), estilos['td_izq']),
+            Paragraph(entrada_txt, estilos['td_der']),
+            Paragraph(salida_txt, estilos['td_der']),
+            Paragraph(saldo_txt, estilos['td_der']),
         ])
 
     if len(data) == 1:
-        data.append(['-', '-', '-', '-', 'Sin movimientos registrados', '-', '-', str(insumo.cantidad_actual)])
+        data.append([
+            Paragraph('-', estilos['td_centro']),
+            Paragraph('-', estilos['td_centro']),
+            Paragraph('-', estilos['td_izq']),
+            Paragraph('-', estilos['td_izq']),
+            Paragraph('Sin movimientos registrados en Kardex', estilos['td_izq']),
+            Paragraph('-', estilos['td_der']),
+            Paragraph('-', estilos['td_der']),
+            Paragraph(f'<b>{insumo.cantidad_actual}</b>', estilos['td_der']),
+        ])
 
-    table = Table(data, colWidths=[85, 65, 110, 85, 155, 55, 55, 55])
+    # Fila de totales al final de la tabla
+    data.append([
+        Paragraph('<b>TOTALES</b>', estilos['td_centro']),
+        '', '', '', '',
+        Paragraph(f'<font color="#15803d"><b>+{total_entradas}</b></font>', estilos['td_der']),
+        Paragraph(f'<font color="#b91c1c"><b>-{total_salidas}</b></font>', estilos['td_der']),
+        Paragraph(f'<b>{insumo.cantidad_actual}</b>', estilos['td_der']),
+    ])
+
+    col_widths = [82, 66, 128, 96, 194, 56, 56, 58]  # Suma = 736pt
+    table = Table(data, colWidths=col_widths, repeatRows=1)
+    idx_total = len(data) - 1
     ts = TableStyle([
-        ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#14532d')),
-        ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
-        ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
-        ('FONTSIZE', (0, 0), (-1, -1), 8),
-        ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
-        ('ALIGN', (4, 1), (4, -1), 'LEFT'),
-        ('GRID', (0, 0), (-1, -1), 0.5, colors.grey),
-        ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.HexColor('#f0fdf4')]),
-        ('BOTTOMPADDING', (0, 0), (-1, 0), 8),
-        ('TOPPADDING', (0, 0), (-1, 0), 8),
+        ('BACKGROUND', (0, 0), (-1, 0), VERDE_OSCURO),
+        ('GRID', (0, 0), (-1, -1), 0.5, GRIS_BORDE),
+        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+        ('ROWBACKGROUNDS', (0, 1), (-1, idx_total - 1), [colors.white, VERDE_SUAVE]),
+        ('TOPPADDING', (0, 0), (-1, -1), 6),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
+        ('LEFTPADDING', (0, 0), (-1, -1), 5),
+        ('RIGHTPADDING', (0, 0), (-1, -1), 5),
+        # Estilo de fila de totales
+        ('SPAN', (0, idx_total), (4, idx_total)),
+        ('BACKGROUND', (0, idx_total), (-1, idx_total), VERDE_SUAVE),
+        ('LINEABOVE', (0, idx_total), (-1, idx_total), 1.2, VERDE_OSCURO),
     ])
     table.setStyle(ts)
     elements.append(table)
 
-    elements.append(Spacer(1, 28))
-    elements.append(Paragraph('_' * 38 + '&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;' + '_' * 38, styles['Normal']))
-    elements.append(Paragraph('Responsable de Almacén — Condes Corporación &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; V°B° Residente / Logística', styles['Normal']))
+    elements.append(
+        construir_firmas(
+            ancho_util,
+            'Responsable de Almacén',
+            'V°B° Residente de Obra / Logística',
+            estilos,
+        )
+    )
 
-    doc.build(elements)
+    doc.build(elements, onFirstPage=dibujar_pie_pagina, onLaterPages=dibujar_pie_pagina)
     buffer.seek(0)
 
     response = make_response(buffer.getvalue())
@@ -372,7 +481,7 @@ def descargar_kardex_pdf(id):
     return response
 
 
-@inventory_bp.route('/eliminar/<int:id>', methods=['POST', 'GET'])
+@inventory_bp.route('/eliminar/<int:id>', methods=['POST'])
 def eliminar(id):
     insumo = Insumo.query.get_or_404(id)
     nombre = insumo.nombre

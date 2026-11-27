@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}{{ empresa_nombre }}{% endblock %}</title>
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/logo_condes_verde.png') }}">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <style>
+        :root {
+            --condes-green-deep: #09261a;
+            --condes-green-dark: #14532d;
+            --condes-green-mid: #166534;
+            --condes-amber: #f59e0b;
+        }
+        body {
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            background: linear-gradient(160deg, var(--condes-green-deep) 0%, var(--condes-green-dark) 60%, var(--condes-green-mid) 100%);
+        }
+        .barra-auth { border-bottom: 3px solid var(--condes-amber); background: rgba(0,0,0,.18); }
+        .card { border: none; border-radius: 1rem; }
+        .btn-condes { background: var(--condes-green-dark); border-color: var(--condes-green-dark); color: #fff; }
+        .btn-condes:hover, .btn-condes:focus { background: var(--condes-green-deep); border-color: var(--condes-green-deep); color: #fff; }
+        main { flex: 1; }
+        footer { color: #bbf7d0; }
+        {% block estilos %}{% endblock %}
+    </style>
+</head>
+<body>
+    <header class="barra-auth py-2">
+        <div class="container d-flex justify-content-between align-items-center">
+            <img src="{{ url_for('static', filename='img/logo_condes_blanco.png') }}" alt="{{ empresa_nombre }}" style="height: 60px; width: auto;">
+            {% if usuario_actual %}
+            <ul class="navbar-nav navbar-dark flex-row">
+                {% include 'auth/_menu_usuario.html' %}
+            </ul>
+            {% endif %}
+        </div>
+    </header>
+
+    <main class="container py-4 d-flex flex-column justify-content-center">
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                <div class="mx-auto w-100" style="max-width: 720px;">
+                {% for category, message in messages %}
+                    <div class="alert alert-{{ category }} alert-dismissible fade show shadow-sm">
+                        {{ message }}
+                        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                    </div>
+                {% endfor %}
+                </div>
+            {% endif %}
+        {% endwith %}
+        {% block content %}{% endblock %}
+    </main>
+
+    <footer class="py-3 small text-center">
+        <strong class="text-white">{{ empresa_nombre }}</strong> — Sistema de Inventario
+    </footer>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    {% include 'auth/_csrf_script.html' %}
+</body>
+</html>
