@@ -85,7 +85,7 @@ def generar_pdf():
                 Paragraph(esc(mov.insumo.nombre), estilos['td_izq']),
                 Paragraph(esc(mov.documento or '-'), estilos['td_centro']),
                 Paragraph(esc(mov.obra_proyecto or '-'), estilos['td_izq']),
-                Paragraph(esc(mov.responsable or '-'), estilos['td_izq']),
+                Paragraph(esc(mov.responsable_texto or '-'), estilos['td_izq']),
                 Paragraph(f'<font color="{color_tipo}"><b>{esc(mov.tipo)}</b></font>', estilos['td_centro']),
                 Paragraph(
                     f'<font color="{color_tipo}"><b>{signo}{mov.cantidad}</b></font> {esc(mov.insumo.unidad)}',

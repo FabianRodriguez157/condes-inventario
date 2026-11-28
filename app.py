@@ -6,6 +6,7 @@ from models.insumo import (
     db,
     CATEGORIAS_CONSTRUCTORA,
     ESTADOS_ITEM,
+    migrar_ubicaciones_obras,
     obtener_datos_catalogos,
     seed_catalogos_iniciales,
 )
@@ -32,6 +33,7 @@ def _ensure_schema_columns():
             'saldo_resultante': 'INTEGER DEFAULT 0',
             'obra_proyecto': 'VARCHAR(120)',
             'responsable': 'VARCHAR(100)',
+            'responsable_nombre': 'VARCHAR(120)',
             'documento': 'VARCHAR(80)',
         },
     }
@@ -83,6 +85,7 @@ def create_app():
         db.create_all()
         _ensure_schema_columns()
         seed_catalogos_iniciales()
+        migrar_ubicaciones_obras()
         seed_superadmin_inicial()
 
     return app

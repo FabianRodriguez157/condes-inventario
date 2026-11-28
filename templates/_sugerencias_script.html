@@ -1,0 +1,56 @@
+<script>
+(function () {
+    var url = "{{ url_for('inventory.similares') }}";
+
+    function contenedorAviso(input) {
+        var ancla = input.closest('.input-group') || input;
+        var aviso = ancla.nextElementSibling;
+        if (!aviso || !aviso.classList.contains('aviso-similar')) {
+            aviso = document.createElement('div');
+            aviso.className = 'aviso-similar small mt-1 d-none';
+            ancla.insertAdjacentElement('afterend', aviso);
+        }
+        return aviso;
+    }
+
+    function mostrar(input, valores) {
+        var aviso = contenedorAviso(input);
+        aviso.replaceChildren();
+        if (!valores.length) { aviso.classList.add('d-none'); return; }
+
+        var texto = document.createElement('span');
+        texto.className = 'text-warning-emphasis me-1';
+        texto.innerHTML = '<i class="bi bi-exclamation-triangle me-1"></i>Ya existe algo parecido:';
+        aviso.appendChild(texto);
+        valores.forEach(function (v) {
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'btn btn-outline-warning btn-sm py-0 px-2 me-1 mb-1 text-dark';
+            b.textContent = v;
+            b.title = 'Usar "' + v + '"';
+            b.addEventListener('click', function () {
+                input.value = v;
+                aviso.classList.add('d-none');
+                input.dispatchEvent(new Event('change', { bubbles: true }));
+            });
+            aviso.appendChild(b);
+        });
+        aviso.classList.remove('d-none');
+    }
+
+    var temporizadores = new WeakMap();
+    document.addEventListener('input', function (e) {
+        var input = e.target;
+        if (!input.matches || !input.matches('input[data-similar]')) return;
+        clearTimeout(temporizadores.get(input));
+        temporizadores.set(input, setTimeout(function () {
+            var q = input.value.trim();
+            if (q.length < 3) { mostrar(input, []); return; }
+            fetch(url + '?campo=' + encodeURIComponent(input.dataset.similar) + '&q=' + encodeURIComponent(q), { credentials: 'same-origin' })
+                .then(function (r) { return r.ok ? r.json() : []; })
+                .then(function (valores) { if (input.value.trim() === q) mostrar(input, valores); })
+                .catch(function () {});
+        }, 350));
+    });
+})();
+</script>

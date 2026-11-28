@@ -31,7 +31,7 @@
                     </div>
                     <div class="col-8">
                         <label class="form-label small fw-semibold">Nombre del Material / Equipo</label>
-                        <input type="text" name="valor" class="form-control form-control-sm" placeholder="Ej: Tubo PVC 2&quot;" required>
+                        <input type="text" name="valor" class="form-control form-control-sm" placeholder="Ej: Tubo PVC 2&quot;" required data-similar="material" autocomplete="off">
                     </div>
                     <div class="col-4">
                         <label class="form-label small fw-semibold">Unidad Sugerida</label>
@@ -99,7 +99,7 @@
                     <div class="card-body">
                         <form method="POST" action="{{ url_for('inventory.catalogos') }}" class="input-group input-group-sm mb-3">
                             <input type="hidden" name="tipo" value="{{ tipo_key }}">
-                            <input type="text" name="valor" class="form-control" placeholder="{{ placeholder }}" required>
+                            <input type="text" name="valor" class="form-control" placeholder="{{ placeholder }}" required data-similar="{{ tipo_key }}" autocomplete="off">
                             <button type="submit" class="btn btn-dark">+</button>
                         </form>
                         <div style="max-height: 180px; overflow-y: auto;">

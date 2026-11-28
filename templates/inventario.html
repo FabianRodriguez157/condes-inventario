@@ -195,20 +195,21 @@
                             <option value="__OTRO__">Otra obra / especificar...</option>
                         </select>
                         <div class="mt-2 d-none" id="wrapObraOtro">
-                            <input type="text" name="obra_proyecto_otro" id="inputObraOtro" class="form-control" placeholder="Nombre de la obra o proyecto">
+                            <input type="text" name="obra_proyecto_otro" id="inputObraOtro" class="form-control" placeholder="Nombre de la obra o proyecto" data-similar="ubicacion" autocomplete="off">
                         </div>
                     </div>
 
                     <div class="mb-3">
-                        <label class="form-label">Responsable (Entrega / Recibe)</label>
-                        <select name="responsable" id="selectResponsable" class="form-select" required onchange="toggleModalOtro('selectResponsable', 'wrapRespOtro', 'inputRespOtro')">
+                        <label class="form-label" for="inputRespNombre">Responsable (Entrega / Recibe)</label>
+                        <input type="text" name="responsable_nombre" id="inputRespNombre" class="form-control mb-2" placeholder="Nombre de la persona" maxlength="120" required data-similar="responsable_nombre" autocomplete="off">
+                        <select name="responsable" id="selectResponsable" class="form-select" required aria-label="Cargo del responsable" onchange="toggleModalOtro('selectResponsable', 'wrapRespOtro', 'inputRespOtro')">
                             {% for resp in responsables_lista %}
                             <option value="{{ resp }}">{{ resp }}</option>
                             {% endfor %}
                             <option value="__OTRO__">Otro (especificar)...</option>
                         </select>
                         <div class="mt-2 d-none" id="wrapRespOtro">
-                            <input type="text" name="responsable_otro" id="inputRespOtro" class="form-control" placeholder="Nombre o cargo del responsable">
+                            <input type="text" name="responsable_otro" id="inputRespOtro" class="form-control" placeholder="Cargo del responsable" data-similar="responsable" autocomplete="off">
                         </div>
                     </div>
 

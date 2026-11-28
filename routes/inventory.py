@@ -1,5 +1,7 @@
+import difflib
 import io
-from flask import Blueprint, flash, make_response, redirect, render_template, request, url_for
+import unicodedata
+from flask import Blueprint, flash, g, jsonify, make_response, redirect, render_template, request, url_for
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import landscape, letter
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
@@ -50,6 +52,66 @@ def _resolver_desplegable(form, campo, fallback=''):
     if valor == '__OTRO__':
         valor = (form.get(f'{campo}_otro') or '').strip()
     return valor or fallback
+
+
+def _normalizar(texto):
+    sin_tildes = unicodedata.normalize('NFKD', texto or '').encode('ascii', 'ignore').decode()
+    return ' '.join(sin_tildes.lower().split())
+
+
+def _valores_columna(columna):
+    return [v for (v,) in db.session.query(columna).distinct() if v]
+
+
+def _valores_catalogo(*tipos):
+    return [c.valor for c in Catalogo.query.filter(Catalogo.tipo.in_(tipos))]
+
+
+FUENTES_SIMILARES = {
+    'material': lambda: _valores_columna(Insumo.nombre) + _valores_catalogo('material'),
+    'ubicacion': lambda: (
+        _valores_columna(Insumo.ubicacion)
+        + _valores_columna(Movimiento.obra_proyecto)
+        + _valores_catalogo('ubicacion')
+    ),
+    'unidad': lambda: _valores_columna(Insumo.unidad) + _valores_catalogo('unidad'),
+    'responsable': lambda: _valores_columna(Movimiento.responsable) + _valores_catalogo('responsable'),
+    'responsable_nombre': lambda: _valores_columna(Movimiento.responsable_nombre),
+    'motivo_entrada': lambda: _valores_catalogo('motivo_entrada'),
+    'motivo_salida': lambda: _valores_catalogo('motivo_salida'),
+}
+
+
+def buscar_similares(texto, candidatos, limite=3):
+    """Valores existentes que probablemente sean lo mismo escrito de otra forma."""
+    buscado = _normalizar(texto)
+    if len(buscado) < 3:
+        return []
+
+    puntuados = {}
+    for original in set(candidatos):
+        if original.strip() == texto.strip():
+            return []  # ya escribió exactamente un valor existente
+        norm = _normalizar(original)
+        if norm == buscado:
+            puntaje = 1.0
+        else:
+            puntaje = difflib.SequenceMatcher(None, buscado, norm).ratio()
+            if len(buscado) >= 4 and (buscado in norm or norm in buscado):
+                puntaje = max(puntaje, 0.8)
+        if puntaje >= 0.75:
+            puntuados[original] = max(puntaje, puntuados.get(original, 0))
+
+    return [v for v, _ in sorted(puntuados.items(), key=lambda x: (-x[1], x[0]))[:limite]]
+
+
+@inventory_bp.route('/api/similares')
+def similares():
+    fuente = FUENTES_SIMILARES.get(request.args.get('campo', ''))
+    texto = (request.args.get('q') or '')[:120]
+    if fuente is None:
+        return jsonify([]), 400
+    return jsonify(buscar_similares(texto, fuente()))
 
 
 @inventory_bp.route('/inventario')
@@ -138,6 +200,7 @@ def agregar():
                     motivo='Stock inicial de almacén',
                     obra_proyecto=nuevo.ubicacion or 'Almacén Central',
                     responsable='Jefe de Almacén',
+                    responsable_nombre=g.usuario.nombre_completo,
                     documento=siguiente_codigo_movimiento('ENTRADA'),
                 )
                 db.session.add(mov_inicial)
@@ -206,9 +269,13 @@ def movimiento():
         insumo.ubicacion or 'Almacén Central',
     )
     responsable = _resolver_desplegable(request.form, 'responsable', 'Jefe de Almacén')
+    responsable_nombre = ' '.join((request.form.get('responsable_nombre') or '').split())[:120]
 
     if tipo not in ('ENTRADA', 'SALIDA') or cantidad <= 0:
         flash('Tipo de movimiento o cantidad inválida.', 'danger')
+        return redirect(next_url)
+    if not responsable_nombre:
+        flash('Indica el nombre de la persona responsable del movimiento.', 'danger')
         return redirect(next_url)
 
     saldo_anterior = insumo.cantidad_actual or 0
@@ -233,6 +300,7 @@ def movimiento():
         motivo=motivo,
         obra_proyecto=obra_proyecto,
         responsable=responsable,
+        responsable_nombre=responsable_nombre,
         documento=documento_generado,
     )
     db.session.add(nuevo_mov)
@@ -316,6 +384,7 @@ def kardex_general():
                 Movimiento.motivo.ilike(patron),
                 Movimiento.obra_proyecto.ilike(patron),
                 Movimiento.responsable.ilike(patron),
+                Movimiento.responsable_nombre.ilike(patron),
                 Movimiento.documento.ilike(patron),
             )
         )
@@ -415,7 +484,7 @@ def descargar_kardex_pdf(id):
             Paragraph(mov.fecha.strftime('%d/%m/%Y %H:%M'), estilos['td_centro']),
             Paragraph(esc(mov.documento or '-'), estilos['td_centro']),
             Paragraph(esc(mov.obra_proyecto or '-'), estilos['td_izq']),
-            Paragraph(esc(mov.responsable or '-'), estilos['td_izq']),
+            Paragraph(esc(mov.responsable_texto or '-'), estilos['td_izq']),
             Paragraph(esc(mov.motivo or '-'), estilos['td_izq']),
             Paragraph(entrada_txt, estilos['td_der']),
             Paragraph(salida_txt, estilos['td_der']),

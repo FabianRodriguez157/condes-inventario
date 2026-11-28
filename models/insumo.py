@@ -98,9 +98,16 @@ class Movimiento(db.Model):
     saldo_resultante = db.Column(db.Integer, default=0)
     motivo = db.Column(db.String(200))
     obra_proyecto = db.Column(db.String(120), nullable=True)
-    responsable = db.Column(db.String(100), nullable=True)
+    responsable = db.Column(db.String(100), nullable=True)  # cargo
+    responsable_nombre = db.Column(db.String(120), nullable=True)
     documento = db.Column(db.String(80), nullable=True)
     fecha = db.Column(db.DateTime, default=datetime.now)
+
+    @property
+    def responsable_texto(self):
+        if self.responsable_nombre and self.responsable:
+            return f'{self.responsable_nombre} ({self.responsable})'
+        return self.responsable_nombre or self.responsable or ''
 
 
 class Catalogo(db.Model):
@@ -205,13 +212,17 @@ MATERIALES_BASE = {
 
 UBICACIONES_BASE = [
     'Almacén Central',
-    'Almacén de Obra Principal',
-    'Obra Residencial Condes I',
-    'Obra Edificio Corporativo',
-    'Obra Habilitación Urbana',
-    'Patio de Maquinaria',
-    'Taller de Mantenimiento',
+    'Monserrat',
+    'Marin',
+    'Florencia',
+    'Club Yanahuara',
+    'Viena',
+    'Los Cedros',
+    'Costa Real',
+    'Santa Maria',
+    'Condes Residencial',
 ]
+UBICACIONES_CONSERVAR = {'Almacén Central', 'Monserrat'}
 
 UNIDADES_BASE = [
     'Und', 'Bolsas', 'Kg', 'Metros', 'm³', 'm²', 'Cajas', 'Litros',
@@ -269,6 +280,24 @@ def seed_catalogos_iniciales():
         registros.append(Catalogo(tipo='responsable', valor=r))
 
     db.session.add_all(registros)
+    db.session.commit()
+
+
+def migrar_ubicaciones_obras():
+    """Reemplaza una sola vez la lista de obras/almacenes por la vigente de la empresa."""
+    marca = 'ubicaciones_2026_11'
+    if Catalogo.query.filter_by(tipo='_migracion', valor=marca).first():
+        return
+
+    actuales = Catalogo.query.filter_by(tipo='ubicacion').all()
+    for registro in actuales:
+        if registro.valor not in UBICACIONES_CONSERVAR:
+            db.session.delete(registro)
+    existentes = {r.valor for r in actuales if r.valor in UBICACIONES_CONSERVAR}
+    for valor in UBICACIONES_BASE:
+        if valor not in existentes:
+            db.session.add(Catalogo(tipo='ubicacion', valor=valor))
+    db.session.add(Catalogo(tipo='_migracion', valor=marca))
     db.session.commit()
 
 
