@@ -10,7 +10,7 @@ from models.insumo import (
     seed_catalogos_iniciales,
 )
 
-from models.usuario import seed_admin_inicial
+from models.usuario import seed_superadmin_inicial
 from routes.auth import auth_bp, registrar_protecciones
 from routes.cli import registrar_comandos
 from routes.main import main_bp
@@ -83,7 +83,7 @@ def create_app():
         db.create_all()
         _ensure_schema_columns()
         seed_catalogos_iniciales()
-        seed_admin_inicial()
+        seed_superadmin_inicial()
 
     return app
 

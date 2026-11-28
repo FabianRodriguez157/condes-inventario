@@ -6,8 +6,10 @@
     </a>
     <ul class="dropdown-menu dropdown-menu-end shadow">
         <li><h6 class="dropdown-header">{{ usuario_actual.nombre_completo }}<br><small class="text-muted">{{ usuario_actual.rol_etiqueta }}</small></h6></li>
-        {% if usuario_actual.rol == 'administrador' %}
+        {% if usuario_actual.puede_elegir_inventario %}
         <li><a class="dropdown-item" href="{{ url_for('auth.portal') }}"><i class="bi bi-grid me-2"></i>Cambiar de inventario</a></li>
+        {% endif %}
+        {% if usuario_actual.es_superadmin %}
         <li><a class="dropdown-item" href="{{ url_for('auth.usuarios') }}"><i class="bi bi-people me-2"></i>Gestionar usuarios</a></li>
         {% endif %}
         <li><a class="dropdown-item" href="{{ url_for('auth.cambiar_password') }}"><i class="bi bi-key me-2"></i>Cambiar contraseña</a></li>

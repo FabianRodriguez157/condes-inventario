@@ -4,10 +4,13 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from models.insumo import db
 
 ROLES_USUARIO = {
+    'superadmin': 'Super Administrador',
     'administrador': 'Administrador',
     'logistica': 'Logística (Patrimonio)',
     'logistica_obras': 'Logística de Obras',
 }
+
+ROLES_SELECTOR = {'superadmin', 'administrador'}
 
 
 class Usuario(db.Model):
@@ -16,7 +19,7 @@ class Usuario(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     username = db.Column(db.String(60), unique=True, nullable=False, index=True)
     nombre_completo = db.Column(db.String(120), nullable=False)
-    rol = db.Column(db.String(30), nullable=False)  # administrador | logistica | logistica_obras
+    rol = db.Column(db.String(30), nullable=False)  # superadmin | administrador | logistica | logistica_obras
     password_hash = db.Column(db.String(256), nullable=False)
     debe_cambiar_password = db.Column(db.Boolean, default=True, nullable=False)
     activo = db.Column(db.Boolean, default=True, nullable=False)
@@ -37,24 +40,40 @@ class Usuario(db.Model):
     def rol_etiqueta(self):
         return ROLES_USUARIO.get(self.rol, self.rol)
 
+    @property
+    def es_superadmin(self):
+        return self.rol == 'superadmin'
 
-def seed_admin_inicial():
-    """Crea la cuenta administradora inicial si la tabla de usuarios está vacía."""
-    if Usuario.query.count() > 0:
+    @property
+    def puede_elegir_inventario(self):
+        return self.rol in ROLES_SELECTOR
+
+
+def seed_superadmin_inicial():
+    """Crea (o promueve) la cuenta Super Administrador si aún no existe ninguna."""
+    if Usuario.query.filter_by(rol='superadmin').first():
         return
 
-    admin_user = (os.environ.get('ADMIN_USER') or 'admin').strip().lower()
-    admin_pass = os.environ.get('ADMIN_INITIAL_PASSWORD') or ''
+    username = (os.environ.get('SUPERADMIN_USER') or 'equipoti').strip().lower()
+    clave = os.environ.get('SUPERADMIN_INITIAL_PASSWORD') or ''
+
+    existente = Usuario.query.filter_by(username=username).first()
+    if existente:
+        existente.rol = 'superadmin'
+        existente.activo = True
+        db.session.commit()
+        return
+
     # Sin clave en el entorno no se crea nada: se usa `flask crear-usuario` en el servidor
-    if len(admin_pass) < 8:
+    if len(clave) < 8:
         return
 
-    admin = Usuario(
-        username=admin_user,
-        nombre_completo='Administrador General',
-        rol='administrador',
+    superadmin = Usuario(
+        username=username,
+        nombre_completo='Equipo TI',
+        rol='superadmin',
         activo=True,
     )
-    admin.set_password(admin_pass, debe_cambiar=True)
-    db.session.add(admin)
+    superadmin.set_password(clave, debe_cambiar=True)
+    db.session.add(superadmin)
     db.session.commit()

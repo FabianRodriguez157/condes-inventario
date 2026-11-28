@@ -18,7 +18,7 @@ from flask import (
 )
 
 from models.insumo import db
-from models.usuario import ROLES_USUARIO, Usuario
+from models.usuario import ROLES_SELECTOR, ROLES_USUARIO, Usuario
 
 auth_bp = Blueprint('auth', __name__)
 
@@ -27,8 +27,8 @@ ENDPOINTS_CAMBIO_CLAVE = {'auth.cambiar_password', 'auth.logout', 'static'}
 
 # Módulos de inventario de obra y quién puede entrar
 BLUEPRINTS_OBRA = {'main', 'inventory', 'reports'}
-ROLES_OBRA = {'administrador', 'logistica_obras'}
-ROLES_PATRIMONIO = {'administrador', 'logistica'}
+ROLES_OBRA = {'superadmin', 'administrador', 'logistica_obras'}
+ROLES_PATRIMONIO = {'superadmin', 'administrador', 'logistica'}
 
 MAX_INTENTOS = 5
 BLOQUEO_SEGUNDOS = 300
@@ -68,7 +68,7 @@ def obtener_csrf_token():
 
 
 def destino_por_rol(usuario):
-    if usuario.rol == 'administrador':
+    if usuario.rol in ROLES_SELECTOR:
         return url_for('auth.portal')
     if usuario.rol == 'logistica':
         return url_for('auth.patrimonio')
@@ -226,7 +226,7 @@ def inicio():
 
 
 @auth_bp.route('/portal')
-@solo_roles('administrador')
+@solo_roles(*ROLES_SELECTOR)
 def portal():
     return render_template('auth/portal.html')
 
@@ -238,7 +238,7 @@ def patrimonio():
 
 
 @auth_bp.route('/usuarios', methods=['GET', 'POST'])
-@solo_roles('administrador')
+@solo_roles('superadmin')
 def usuarios():
     if request.method == 'POST':
         username = request.form.get('username', '').strip().lower()
@@ -268,8 +268,29 @@ def usuarios():
     return render_template('auth/usuarios.html', usuarios=lista)
 
 
+@auth_bp.route('/usuarios/<int:id>/editar', methods=['POST'])
+@solo_roles('superadmin')
+def editar_usuario(id):
+    usuario = db.get_or_404(Usuario, id)
+    nombre = request.form.get('nombre_completo', '').strip()
+    rol = request.form.get('rol', '')
+
+    if not nombre or len(nombre) > 120:
+        flash('Ingresa un nombre completo válido.', 'danger')
+    elif rol not in ROLES_USUARIO:
+        flash('Rol no válido.', 'danger')
+    elif usuario.id == g.usuario.id and rol != usuario.rol:
+        flash('No puedes cambiar tu propio rol.', 'warning')
+    else:
+        usuario.nombre_completo = nombre
+        usuario.rol = rol
+        db.session.commit()
+        flash(f'Perfil de "{usuario.username}" actualizado.', 'success')
+    return redirect(url_for('auth.usuarios'))
+
+
 @auth_bp.route('/usuarios/<int:id>/restablecer', methods=['POST'])
-@solo_roles('administrador')
+@solo_roles('superadmin')
 def restablecer_password(id):
     usuario = db.get_or_404(Usuario, id)
     password = request.form.get('password', '')
@@ -283,7 +304,7 @@ def restablecer_password(id):
 
 
 @auth_bp.route('/usuarios/<int:id>/estado', methods=['POST'])
-@solo_roles('administrador')
+@solo_roles('superadmin')
 def cambiar_estado(id):
     usuario = db.get_or_404(Usuario, id)
     if usuario.id == g.usuario.id:

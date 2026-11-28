@@ -25,6 +25,7 @@
                         <div class="mb-2">
                             <label class="form-label small fw-semibold" for="nu-rol">Rol</label>
                             <select class="form-select form-select-sm" id="nu-rol" name="rol" required>
+                                <option value="" selected disabled>Selecciona un rol…</option>
                                 {% for clave, etiqueta in roles_usuario.items() %}
                                 <option value="{{ clave }}">{{ etiqueta }}</option>
                                 {% endfor %}
@@ -70,8 +71,8 @@
                                     </td>
                                     <td class="small">{{ u.ultimo_acceso.strftime('%d/%m/%Y %H:%M') if u.ultimo_acceso else '—' }}</td>
                                     <td class="text-end pe-3">
-                                        <button class="btn btn-outline-secondary btn-sm" type="button" data-bs-toggle="collapse" data-bs-target="#reset-{{ u.id }}" title="Restablecer contraseña">
-                                            <i class="bi bi-key"></i>
+                                        <button class="btn btn-outline-secondary btn-sm" type="button" data-bs-toggle="collapse" data-bs-target="#reset-{{ u.id }}" title="Editar perfil y contraseña">
+                                            <i class="bi bi-pencil-square"></i>
                                         </button>
                                         {% if u.id != usuario_actual.id %}
                                         <form method="POST" action="{{ url_for('auth.cambiar_estado', id=u.id) }}" class="d-inline">
@@ -85,10 +86,27 @@
                                 </tr>
                                 <tr class="collapse" id="reset-{{ u.id }}">
                                     <td colspan="5" class="ps-3 pe-3 bg-light">
+                                        <form method="POST" action="{{ url_for('auth.editar_usuario', id=u.id) }}" class="row g-2 py-1 align-items-center">
+                                            <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+                                            <div class="col-sm-6">
+                                                <input type="text" name="nombre_completo" class="form-control form-control-sm" value="{{ u.nombre_completo }}" maxlength="120" required aria-label="Nombre completo de {{ u.username }}">
+                                            </div>
+                                            <div class="col-sm-4">
+                                                <select name="rol" class="form-select form-select-sm" aria-label="Rol de {{ u.username }}" {% if u.id == usuario_actual.id %}disabled{% endif %}>
+                                                    {% for clave, etiqueta in roles_usuario.items() %}
+                                                    <option value="{{ clave }}" {% if clave == u.rol %}selected{% endif %}>{{ etiqueta }}</option>
+                                                    {% endfor %}
+                                                </select>
+                                                {% if u.id == usuario_actual.id %}<input type="hidden" name="rol" value="{{ u.rol }}">{% endif %}
+                                            </div>
+                                            <div class="col-sm-2 d-grid">
+                                                <button class="btn btn-condes btn-sm" type="submit">Guardar perfil</button>
+                                            </div>
+                                        </form>
                                         <form method="POST" action="{{ url_for('auth.restablecer_password', id=u.id) }}" class="input-group input-group-sm py-1">
                                             <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
                                             <input type="text" name="password" class="form-control" placeholder="Nueva contraseña predeterminada para {{ u.username }}" minlength="8" autocomplete="off" required>
-                                            <button class="btn btn-condes" type="submit">Restablecer</button>
+                                            <button class="btn btn-condes" type="submit">Restablecer contraseña</button>
                                         </form>
                                     </td>
                                 </tr>
