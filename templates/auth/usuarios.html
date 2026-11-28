@@ -88,7 +88,10 @@
                                     <td colspan="5" class="ps-3 pe-3 bg-light">
                                         <form method="POST" action="{{ url_for('auth.editar_usuario', id=u.id) }}" class="row g-2 py-1 align-items-center">
                                             <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
-                                            <div class="col-sm-6">
+                                            <div class="col-sm-3">
+                                                <input type="text" name="username" class="form-control form-control-sm" value="{{ u.username }}" pattern="[a-z0-9._\-]{3,60}" autocapitalize="none" required aria-label="Usuario de inicio de sesión" title="Usuario de inicio de sesión">
+                                            </div>
+                                            <div class="col-sm-3">
                                                 <input type="text" name="nombre_completo" class="form-control form-control-sm" value="{{ u.nombre_completo }}" maxlength="120" required aria-label="Nombre completo de {{ u.username }}">
                                             </div>
                                             <div class="col-sm-4">

@@ -272,16 +272,23 @@ def usuarios():
 @solo_roles('superadmin')
 def editar_usuario(id):
     usuario = db.get_or_404(Usuario, id)
+    username = request.form.get('username', '').strip().lower()
     nombre = request.form.get('nombre_completo', '').strip()
     rol = request.form.get('rol', '')
+    duplicado = Usuario.query.filter(Usuario.username == username, Usuario.id != usuario.id).first()
 
-    if not nombre or len(nombre) > 120:
+    if not re.fullmatch(r'[a-z0-9._-]{3,60}', username):
+        flash('El usuario debe tener 3 a 60 caracteres: letras minúsculas, números, punto, guion.', 'danger')
+    elif duplicado:
+        flash(f'El usuario "{username}" ya existe.', 'danger')
+    elif not nombre or len(nombre) > 120:
         flash('Ingresa un nombre completo válido.', 'danger')
     elif rol not in ROLES_USUARIO:
         flash('Rol no válido.', 'danger')
     elif usuario.id == g.usuario.id and rol != usuario.rol:
         flash('No puedes cambiar tu propio rol.', 'warning')
     else:
+        usuario.username = username
         usuario.nombre_completo = nombre
         usuario.rol = rol
         db.session.commit()
