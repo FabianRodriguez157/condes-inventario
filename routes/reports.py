@@ -6,6 +6,9 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, Tabl
 
 from models.insumo import Insumo, Movimiento
 from routes.pdf_utils import (
+    EMPRESA_PDF_AUTOR,
+    cabecera_pdf_inline,
+    nombre_pdf,
     GRIS_BORDE,
     VERDE_BORDE,
     VERDE_OSCURO,
@@ -41,8 +44,11 @@ def generar_pdf():
     if tipo_reporte == 'kardex':
         page_size = landscape(letter)
         ancho_util = page_size[0] - (margin * 2)  # 736pt
+        titulo_pdf, archivo_pdf = nombre_pdf('Kardex')
         doc = SimpleDocTemplate(
             buffer,
+            title=titulo_pdf,
+            author=EMPRESA_PDF_AUTOR,
             pagesize=page_size,
             rightMargin=margin,
             leftMargin=margin,
@@ -131,7 +137,7 @@ def generar_pdf():
         buffer.seek(0)
         response = make_response(buffer.getvalue())
         response.headers['Content-Type'] = 'application/pdf'
-        response.headers['Content-Disposition'] = 'inline; filename=Kardex_General_Condes_Corporacion.pdf'
+        response.headers['Content-Disposition'] = cabecera_pdf_inline(archivo_pdf)
         return response
 
     # --- REPORTE DE EXISTENCIAS DE INVENTARIO ---
@@ -159,8 +165,11 @@ def generar_pdf():
 
     page_size = letter
     ancho_util = page_size[0] - (margin * 2)  # 556pt
+    titulo_pdf, archivo_pdf = nombre_pdf('Inventario')
     doc = SimpleDocTemplate(
         buffer,
+        title=titulo_pdf,
+        author=EMPRESA_PDF_AUTOR,
         pagesize=page_size,
         rightMargin=margin,
         leftMargin=margin,
@@ -257,5 +266,5 @@ def generar_pdf():
 
     response = make_response(buffer.getvalue())
     response.headers['Content-Type'] = 'application/pdf'
-    response.headers['Content-Disposition'] = 'inline; filename=Reporte_Condes_Corporacion.pdf'
+    response.headers['Content-Disposition'] = cabecera_pdf_inline(archivo_pdf)
     return response

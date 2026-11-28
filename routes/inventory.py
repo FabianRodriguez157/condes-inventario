@@ -8,7 +8,12 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, Tabl
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 
+from models.usuario import ROLES_SELECTOR
+from routes.auth import solo_roles
 from routes.pdf_utils import (
+    EMPRESA_PDF_AUTOR,
+    cabecera_pdf_inline,
+    nombre_pdf,
     GRIS_BORDE,
     VERDE_OSCURO,
     VERDE_SUAVE,
@@ -314,6 +319,7 @@ def movimiento():
 
 
 @inventory_bp.route('/catalogos', methods=['GET', 'POST'])
+@solo_roles(*ROLES_SELECTOR)
 def catalogos():
     if request.method == 'POST':
         tipo = (request.form.get('tipo') or '').strip()
@@ -355,6 +361,7 @@ def catalogos():
 
 
 @inventory_bp.route('/catalogos/eliminar/<int:id>', methods=['POST'])
+@solo_roles(*ROLES_SELECTOR)
 def eliminar_catalogo(id):
     registro = Catalogo.query.get_or_404(id)
     valor = registro.valor
@@ -440,8 +447,11 @@ def descargar_kardex_pdf(id):
     margin = 28
     ancho_util = page_size[0] - (margin * 2)  # 736pt
 
+    titulo_pdf, archivo_pdf = nombre_pdf('Kardex')
     doc = SimpleDocTemplate(
         buffer,
+        title=titulo_pdf,
+        author=EMPRESA_PDF_AUTOR,
         pagesize=page_size,
         rightMargin=margin,
         leftMargin=margin,
@@ -546,7 +556,7 @@ def descargar_kardex_pdf(id):
 
     response = make_response(buffer.getvalue())
     response.headers['Content-Type'] = 'application/pdf'
-    response.headers['Content-Disposition'] = f'inline; filename=Kardex_Condes_{insumo.codigo}.pdf'
+    response.headers['Content-Disposition'] = cabecera_pdf_inline(archivo_pdf)
     return response
 
 

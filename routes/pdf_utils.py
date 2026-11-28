@@ -298,3 +298,18 @@ def dibujar_pie_pagina(canvas_obj, doc):
         f'Página {doc.page}',
     )
     canvas_obj.restoreState()
+
+
+def nombre_pdf(prefijo):
+    """Devuelve (titulo, nombre_archivo) con fecha y hora actuales."""
+    ahora = datetime.now()
+    titulo = f"{prefijo} fecha {ahora.strftime('%d/%m/%Y')} hora {ahora.strftime('%H:%M')}"
+    archivo = f"{prefijo} fecha {ahora.strftime('%d-%m-%Y')} hora {ahora.strftime('%H-%M')}.pdf"
+    return titulo, archivo
+
+
+def cabecera_pdf_inline(archivo):
+    from urllib.parse import quote
+    ascii_name = archivo.encode('ascii', 'ignore').decode()
+    return f'inline; filename="{ascii_name}"; filename*=UTF-8\'\'{quote(archivo)}'
+EMPRESA_PDF_AUTOR = 'Condes Corporación'
