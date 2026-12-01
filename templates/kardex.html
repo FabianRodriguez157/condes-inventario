@@ -152,6 +152,13 @@
                     </div>
                     {% include '_conformidad_ingreso.html' %}
 
+                    {% if g.usuario.es_almacenero %}
+                    <div class="alert alert-secondary py-2 small mb-3">
+                        <i class="bi bi-geo-alt me-1"></i><strong>Obra / Almacén:</strong> {{ g.usuario.ubicacion_asignada or 'Sin asignar' }}<br>
+                        <i class="bi bi-person-badge me-1"></i><strong>Responsable:</strong> {{ g.usuario.nombre_completo }} (Almacenero)
+                        {% if not g.usuario.ubicacion_asignada %}<div class="text-danger mt-1">No tienes una obra asignada; pide al Jefe de Inventario que te asigne una.</div>{% endif %}
+                    </div>
+                    {% else %}
                     <div class="mb-3">
                         <label class="form-label">Obra / Almacén</label>
                         <select name="obra_proyecto" id="kardexSelectObra" class="form-select" required onchange="toggleKardexOtro('kardexSelectObra', 'wrapKardexObraOtro', 'inputKardexObraOtro')">
@@ -180,6 +187,7 @@
                             <input type="text" name="responsable_otro" id="inputKardexRespOtro" class="form-control" placeholder="Cargo del responsable" data-similar="responsable" autocomplete="off">
                         </div>
                     </div>
+                    {% endif %}
                     <div class="mb-2">
                         <label class="form-label">Motivo</label>
                         <select name="motivo" id="kardexSelectMotivo" class="form-select" required onchange="toggleKardexOtro('kardexSelectMotivo', 'wrapKardexMotivoOtro', 'inputKardexMotivoOtro')">

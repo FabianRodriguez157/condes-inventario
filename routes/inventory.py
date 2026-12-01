@@ -9,7 +9,7 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, Tabl
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 
-from models.usuario import ROLES_SELECTOR
+from models.usuario import ROLES_CATALOGO, Usuario
 from routes.auth import solo_roles
 from routes.comprobantes import MIMETYPES, guardar_comprobante, numero_valido, ruta_comprobante
 from routes.vale_salida import codigo_verificacion, generar_vale_pdf
@@ -34,6 +34,7 @@ from models.insumo import (
     Movimiento,
     db,
     mapa_codigos_categorias,
+    obtener_datos_catalogos,
     siguiente_codigo_insumo,
     siguiente_codigo_movimiento,
 )
@@ -238,6 +239,21 @@ def editar(id):
     return render_template('agregar.html', accion='Editar', insumo=insumo, codigos_categoria={})
 
 
+def _form_movimiento():
+    """Copia del formulario; al almacenero se le fija su obra asignada y su nombre como responsable."""
+    form = request.form.copy()
+    usuario = g.usuario
+    if usuario.es_almacenero:
+        if not usuario.ubicacion_asignada:
+            return form, 'Tu usuario aún no tiene una obra/almacén asignado. Pide al Jefe de Inventario que te asigne uno.'
+        form['obra_proyecto'] = usuario.ubicacion_asignada
+        form['responsable'] = 'Almacenero'
+        form['responsable_nombre'] = usuario.nombre_completo
+        form.pop('obra_proyecto_otro', None)
+        form.pop('responsable_otro', None)
+    return form, None
+
+
 def _datos_salida(form, insumo):
     """Lee y valida los datos comunes de una salida. Devuelve (datos, error)."""
     cantidad = _parse_int(form.get('cantidad'), 0)
@@ -267,8 +283,11 @@ def _verificacion_salida(numero, insumo, datos):
 
 @inventory_bp.route('/salida/vale', methods=['POST'])
 def vale_salida():
-    insumo = Insumo.query.get_or_404(request.form.get('insumo_id'))
-    datos, error = _datos_salida(request.form, insumo)
+    form, error = _form_movimiento()
+    if error:
+        return make_response(error, 400, {'Content-Type': 'text/plain; charset=utf-8'})
+    insumo = Insumo.query.get_or_404(form.get('insumo_id'))
+    datos, error = _datos_salida(form, insumo)
     if error:
         return make_response(f'No se pudo generar el vale: {error}', 400, {'Content-Type': 'text/plain; charset=utf-8'})
     numero = siguiente_codigo_movimiento('SALIDA')
@@ -286,25 +305,29 @@ def vale_salida():
 
 @inventory_bp.route('/movimiento', methods=['POST'])
 def movimiento():
-    insumo_id = request.form.get('insumo_id')
-    tipo = (request.form.get('tipo') or '').upper()
-    cantidad = _parse_int(request.form.get('cantidad'), 0)
-    next_url = request.form.get('next') or url_for('inventory.lista')
+    form, error = _form_movimiento()
+    if error:
+        flash(error, 'danger')
+        return redirect(request.form.get('next') or url_for('inventory.lista'))
+    insumo_id = form.get('insumo_id')
+    tipo = (form.get('tipo') or '').upper()
+    cantidad = _parse_int(form.get('cantidad'), 0)
+    next_url = form.get('next') or url_for('inventory.lista')
 
     insumo = Insumo.query.get_or_404(insumo_id)
 
     motivo = _resolver_desplegable(
-        request.form,
+        form,
         'motivo',
         'Compra a proveedor' if tipo == 'ENTRADA' else 'Despacho a frente de obra',
     )
     obra_proyecto = _resolver_desplegable(
-        request.form,
+        form,
         'obra_proyecto',
         insumo.ubicacion or 'Almacén Central',
     )
-    responsable = _resolver_desplegable(request.form, 'responsable', 'Jefe de Almacén')
-    responsable_nombre = ' '.join((request.form.get('responsable_nombre') or '').split())[:120]
+    responsable = _resolver_desplegable(form, 'responsable', 'Jefe de Almacén')
+    responsable_nombre = ' '.join((form.get('responsable_nombre') or '').split())[:120]
 
     if tipo not in ('ENTRADA', 'SALIDA') or cantidad <= 0:
         flash('Tipo de movimiento o cantidad inválida.', 'danger')
@@ -316,23 +339,23 @@ def movimiento():
     costo_unitario = None
     comprobante_numero = None
     if tipo == 'ENTRADA':
-        comprobante_numero = (request.form.get('comprobante_numero') or '').strip()
+        comprobante_numero = (form.get('comprobante_numero') or '').strip()
         if not numero_valido(comprobante_numero):
             flash('Ingresa el N° del comprobante o guía con el formato 000-000000.', 'danger')
             return redirect(next_url)
-        costo_unitario = _parse_float(request.form.get('costo_unitario'), -1.0)
+        costo_unitario = _parse_float(form.get('costo_unitario'), -1.0)
         if costo_unitario < 0:
             flash('Ingresa el valor unitario del ítem ingresado.', 'danger')
             return redirect(next_url)
     receptor_nombre = None
     verificacion = None
     if tipo == 'SALIDA':
-        datos, error = _datos_salida(request.form, insumo)
+        datos, error = _datos_salida(form, insumo)
         if error:
             flash(error, 'danger')
             return redirect(next_url)
         receptor_nombre = datos['receptor_nombre']
-        comprobante_numero = (request.form.get('comprobante_numero') or '').strip()
+        comprobante_numero = (form.get('comprobante_numero') or '').strip()
         if not comprobante_numero:
             flash('Primero genera el vale de salida, fírmalo y adjúntalo.', 'danger')
             return redirect(next_url)
@@ -423,7 +446,7 @@ def archivo_muy_grande(_err):
 
 
 @inventory_bp.route('/catalogos', methods=['GET', 'POST'])
-@solo_roles(*ROLES_SELECTOR)
+@solo_roles(*ROLES_CATALOGO)
 def catalogos():
     if request.method == 'POST':
         tipo = (request.form.get('tipo') or '').strip()
@@ -461,11 +484,32 @@ def catalogos():
         'motivo_salida': [r for r in registros if r.tipo == 'motivo_salida'],
         'responsable': [r for r in registros if r.tipo == 'responsable'],
     }
-    return render_template('catalogos.html', grupos=grupos)
+    almaceneros = Usuario.query.filter_by(rol='logistica_obras').order_by(Usuario.nombre_completo.asc()).all()
+    return render_template('catalogos.html', grupos=grupos, almaceneros=almaceneros)
+
+
+@inventory_bp.route('/catalogos/almacenero', methods=['POST'])
+@solo_roles(*ROLES_CATALOGO)
+def asignar_almacenero():
+    usuario = Usuario.query.filter_by(id=_parse_int(request.form.get('usuario_id'), 0), rol='logistica_obras').first()
+    if usuario is None:
+        flash('Selecciona un almacenero válido.', 'danger')
+        return redirect(url_for('inventory.catalogos'))
+    ubicacion = (request.form.get('ubicacion') or '').strip()
+    if ubicacion and ubicacion not in obtener_datos_catalogos()['ubicaciones_lista']:
+        flash('Selecciona una obra/almacén de la lista.', 'danger')
+        return redirect(url_for('inventory.catalogos'))
+    usuario.ubicacion_asignada = ubicacion or None
+    db.session.commit()
+    if ubicacion:
+        flash(f'{usuario.nombre_completo} quedó asignado como almacenero de {ubicacion}.', 'success')
+    else:
+        flash(f'Se quitó la asignación de {usuario.nombre_completo}.', 'info')
+    return redirect(url_for('inventory.catalogos'))
 
 
 @inventory_bp.route('/catalogos/eliminar/<int:id>', methods=['POST'])
-@solo_roles(*ROLES_SELECTOR)
+@solo_roles(*ROLES_CATALOGO)
 def eliminar_catalogo(id):
     registro = Catalogo.query.get_or_404(id)
     valor = registro.valor

@@ -27,7 +27,7 @@ ENDPOINTS_CAMBIO_CLAVE = {'auth.cambiar_password', 'auth.logout', 'static'}
 
 # Módulos de inventario de obra y quién puede entrar
 BLUEPRINTS_OBRA = {'main', 'inventory', 'reports'}
-ROLES_OBRA = {'superadmin', 'administrador', 'logistica_obras'}
+ROLES_OBRA = {'superadmin', 'administrador', 'jefe_inventario_obras', 'logistica_obras'}
 ROLES_PATRIMONIO = {'superadmin', 'administrador', 'logistica'}
 
 MAX_INTENTOS = 5

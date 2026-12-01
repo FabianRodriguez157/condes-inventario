@@ -23,6 +23,9 @@ def _ensure_schema_columns():
     """Agrega columnas nuevas si se conecta a una base de datos existente de versiones previas."""
     inspector = inspect(db.engine)
     migrations = {
+        'usuarios': {
+            'ubicacion_asignada': 'VARCHAR(120)',
+        },
         'insumos': {
             'stock_minimo': 'INTEGER DEFAULT 10',
             'precio_unitario': 'FLOAT DEFAULT 0.0',

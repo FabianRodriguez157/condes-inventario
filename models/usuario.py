@@ -7,10 +7,13 @@ ROLES_USUARIO = {
     'superadmin': 'Super Administrador',
     'administrador': 'Administrador',
     'logistica': 'Logística (Patrimonio)',
-    'logistica_obras': 'Logística de Obras',
+    'jefe_inventario_obras': 'Jefe de Inventario (Obras)',
+    'logistica_obras': 'Almacenero (Logística de Obras)',
 }
 
 ROLES_SELECTOR = {'superadmin', 'administrador'}
+# Pueden ver y editar Catálogos, y asignar almaceneros a una obra/almacén
+ROLES_CATALOGO = {'superadmin', 'administrador', 'jefe_inventario_obras'}
 
 
 class Usuario(db.Model):
@@ -25,6 +28,8 @@ class Usuario(db.Model):
     activo = db.Column(db.Boolean, default=True, nullable=False)
     fecha_creacion = db.Column(db.DateTime, default=datetime.now)
     ultimo_acceso = db.Column(db.DateTime, nullable=True)
+    # Solo almaceneros: obra/almacén fijo donde registran sus movimientos
+    ubicacion_asignada = db.Column(db.String(120), nullable=True)
 
     def set_password(self, raw_password, debe_cambiar=False):
         """Almacena la contraseña usando hash scrypt con salt criptográfico por usuario."""
@@ -47,6 +52,14 @@ class Usuario(db.Model):
     @property
     def puede_elegir_inventario(self):
         return self.rol in ROLES_SELECTOR
+
+    @property
+    def puede_ver_catalogo(self):
+        return self.rol in ROLES_CATALOGO
+
+    @property
+    def es_almacenero(self):
+        return self.rol == 'logistica_obras'
 
 
 def seed_superadmin_inicial():
