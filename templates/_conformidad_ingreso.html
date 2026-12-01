@@ -5,6 +5,14 @@
 
     {# --- Solo SALIDA: quién recibe y paso 1 generar vale --- #}
     <div id="confSalida" class="d-none">
+        <div class="mb-2" id="wrapSolicitud">
+            <label class="form-label small mb-1" for="selectSolicitud"><i class="bi bi-chat-left-text me-1"></i>Agregar con solicitud</label>
+            <select id="selectSolicitud" class="form-select form-select-sm">
+                <option value="">— Sin solicitud (salida manual) —</option>
+            </select>
+            <input type="hidden" name="solicitud_id" id="inputSolicitudId">
+            <div id="solicitudDetalle" class="small text-muted mt-1"></div>
+        </div>
         <div class="mb-2">
             <label class="form-label small mb-1" for="inputReceptor">Recibido por (nombre de quien recibe los materiales)</label>
             <input type="text" name="receptor_nombre" id="inputReceptor" class="form-control" maxlength="120"
@@ -154,9 +162,57 @@
             ? '<i class="bi bi-patch-check me-1"></i>Conformidad de ingreso'
             : '<i class="bi bi-patch-check me-1"></i>Conformidad de salida';
         document.querySelectorAll('.conf-adjuntar').forEach(b => b.disabled = esSalida);
+        if (esSalida) cargarSolicitudes();
     };
+    // --- Importar una solicitud aceptada en el formulario de salida ---
+    const SOLICITUDES = {{ solicitudes_para_salida(g.usuario) | tojson }};
+    const selSol = $('selectSolicitud');
+    const solId = $('inputSolicitudId');
+    const solDetalle = $('solicitudDetalle');
+
+    function cargarSolicitudes() {
+        const insumoId = parseInt((form.querySelector('[name="insumo_id"]') || {}).value || '0', 10);
+        const propias = SOLICITUDES.filter(s => s.insumo_id === insumoId);
+        selSol.length = 1;
+        propias.forEach(s => selSol.add(new Option(`${s.numero} · ${s.cantidad} para ${s.obra} · ${s.solicitante}`, s.id)));
+        $('wrapSolicitud').classList.toggle('d-none', propias.length === 0);
+        solId.value = ''; solDetalle.textContent = '';
+    }
+
+    function fijarValor(nombre, valor) {
+        const el = form.querySelector(`[name="${nombre}"]`);
+        if (!el) return;
+        if (el.tagName === 'SELECT' && ![...el.options].some(o => o.value === valor)) {
+            el.add(new Option(valor, valor), 0);
+        }
+        el.value = valor;
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
+    selSol.addEventListener('change', () => {
+        const s = SOLICITUDES.find(x => String(x.id) === selSol.value);
+        solId.value = s ? s.id : '';
+        if (!s) { solDetalle.textContent = ''; return; }
+        fijarValor('cantidad', String(s.cantidad));
+        fijarValor('obra_proyecto', s.obra);
+        receptor.value = s.solicitante;
+        solDetalle.textContent = 'Pedido por ' + s.solicitante + (s.mensaje ? ' — "' + s.mensaje + '"' : '') + '. Revisa los datos, genera el vale y adjúntalo firmado.';
+    });
+
     // Compatibilidad con el nombre anterior
     window.setConformidadIngreso = (activo) => window.setConformidad(activo ? 'ENTRADA' : 'SALIDA');
+
+    // Llegada desde "Atender" en Solicitudes: abre la salida con la solicitud cargada
+    const solicitudUrl = new URLSearchParams(location.search).get('solicitud');
+    if (solicitudUrl && SOLICITUDES.some(s => String(s.id) === solicitudUrl)) {
+        window.addEventListener('load', () => {
+            const btn = document.querySelector('[data-bs-toggle="modal"][onclick*="SALIDA"]');
+            if (!btn) return;
+            btn.click();
+            selSol.value = solicitudUrl;
+            selSol.dispatchEvent(new Event('change'));
+        });
+    }
 
     form.addEventListener('submit', (ev) => {
         if (ev.submitter === btnValeOculto) return;

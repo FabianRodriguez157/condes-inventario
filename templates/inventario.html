@@ -6,9 +6,11 @@
         <h2 class="fw-bold mb-0"><i class="bi bi-boxes text-warning me-2"></i>Inventario General</h2>
         <p class="text-muted mb-0">Control de existencias de materiales, herramientas, EPP y equipos de construcción</p>
     </div>
+    {% if not g.usuario.es_visualizador %}
     <a href="{{ url_for('inventory.agregar') }}" class="btn btn-warning text-dark fw-semibold">
         <i class="bi bi-plus-lg me-1"></i>Nuevo Material / Equipo
     </a>
+    {% endif %}
 </div>
 
 <div class="card shadow-sm mb-4">
@@ -68,8 +70,9 @@
                         <th>Ubicación</th>
                         <th>Estado</th>
                         <th class="text-center">Stock Actual</th>
+                        {% if g.usuario.es_visualizador %}<th class="text-end" colspan="2">Pedir</th>{% else %}
                         <th class="text-center">Movimiento Rápido</th>
-                        <th class="text-end">Acciones</th>
+                        <th class="text-end">Acciones</th>{% endif %}
                     </tr>
                 </thead>
                 <tbody>
@@ -78,7 +81,7 @@
                         <td class="text-center fw-bold text-muted small text-nowrap">{{ item.codigo }}</td>
                         <td>
                             <div class="fw-bold">
-                                <a href="{{ url_for('inventory.ver_kardex', id=item.id) }}" class="text-decoration-none text-dark" title="Ver detalle del ítem">{{ item.nombre }}</a>
+                                {% if g.usuario.es_visualizador %}{{ item.nombre }}{% else %}<a href="{{ url_for('inventory.ver_kardex', id=item.id) }}" class="text-decoration-none text-dark" title="Ver detalle del ítem">{{ item.nombre }}</a>{% endif %}
                             </div>
                             <div class="mt-1">
                                 <span class="badge bg-light text-dark border">{{ item.categoria }}</span>
@@ -108,6 +111,11 @@
                                 {% endif %}
                             </small>
                         </td>
+                        {% if g.usuario.es_visualizador %}
+                        <td class="text-end" colspan="2">
+                            <a href="{{ url_for('solicitudes.bandeja', insumo=item.id) }}" class="btn btn-outline-dark btn-sm"><i class="bi bi-send me-1"></i>Solicitar</a>
+                        </td>
+                        {% else %}
                         <td class="text-center">
                             <button type="button"
                                     class="btn btn-outline-success btn-sm"
@@ -142,6 +150,7 @@
                                 <i class="bi bi-pencil"></i>
                             </a>
                         </td>
+                        {% endif %}
                     </tr>
                     {% else %}
                     <tr>
@@ -156,6 +165,7 @@
     </div>
 </div>
 
+{% if not g.usuario.es_visualizador %}
 <div class="modal fade" id="modalMov" tabindex="-1">
     <div class="modal-dialog">
         <div class="modal-content">
@@ -237,9 +247,11 @@
         </div>
     </div>
 </div>
+{% endif %}
 {% endblock %}
 
 {% block scripts %}
+{% if not g.usuario.es_visualizador %}
 <script>
     const motivosEntrada = {{ motivos_entrada_lista | tojson }};
     const motivosSalida = {{ motivos_salida_lista | tojson }};
@@ -322,4 +334,5 @@
         }
     }
 </script>
+{% endif %}
 {% endblock %}

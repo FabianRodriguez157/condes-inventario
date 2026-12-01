@@ -26,8 +26,10 @@ ENDPOINTS_PUBLICOS = {'auth.login', 'static'}
 ENDPOINTS_CAMBIO_CLAVE = {'auth.cambiar_password', 'auth.logout', 'static'}
 
 # Módulos de inventario de obra y quién puede entrar
-BLUEPRINTS_OBRA = {'main', 'inventory', 'reports'}
-ROLES_OBRA = {'superadmin', 'administrador', 'jefe_inventario_obras', 'logistica_obras'}
+BLUEPRINTS_OBRA = {'main', 'inventory', 'reports', 'solicitudes'}
+# El visualizador solo consulta el inventario y usa las solicitudes
+ENDPOINTS_VISUALIZADOR = {'inventory.lista', 'solicitudes.bandeja'}
+ROLES_OBRA = {'superadmin', 'administrador', 'jefe_inventario_obras', 'logistica_obras', 'visualizador'}
 ROLES_PATRIMONIO = {'superadmin', 'administrador', 'logistica'}
 
 MAX_INTENTOS = 5
@@ -72,6 +74,8 @@ def destino_por_rol(usuario):
         return url_for('auth.portal')
     if usuario.rol == 'logistica':
         return url_for('auth.patrimonio')
+    if usuario.rol == 'visualizador':
+        return url_for('inventory.lista')
     return url_for('main.dashboard')
 
 
@@ -115,6 +119,9 @@ def registrar_protecciones(app):
             return redirect(url_for('auth.cambiar_password'))
 
         if request.blueprint in BLUEPRINTS_OBRA and g.usuario.rol not in ROLES_OBRA:
+            abort(403)
+        if (g.usuario.rol == 'visualizador' and request.blueprint in BLUEPRINTS_OBRA
+                and endpoint not in ENDPOINTS_VISUALIZADOR):
             abort(403)
         return None
 

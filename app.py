@@ -17,6 +17,8 @@ from routes.cli import registrar_comandos
 from routes.main import main_bp
 from routes.inventory import inventory_bp
 from routes.reports import reports_bp
+from routes.solicitudes import contar_pendientes, solicitudes_bp, solicitudes_para_salida
+import models.solicitud  # noqa: F401  (registra la tabla)
 
 
 def _ensure_schema_columns():
@@ -87,6 +89,9 @@ def create_app():
     app.register_blueprint(main_bp)
     app.register_blueprint(inventory_bp)
     app.register_blueprint(reports_bp)
+    app.register_blueprint(solicitudes_bp)
+    app.jinja_env.globals['solicitudes_para_salida'] = solicitudes_para_salida
+    app.jinja_env.globals['contar_solicitudes_pendientes'] = contar_pendientes
 
     # Crear tablas automáticamente al iniciar
     with app.app_context():

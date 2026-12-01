@@ -9,6 +9,7 @@ ROLES_USUARIO = {
     'logistica': 'Logística (Patrimonio)',
     'jefe_inventario_obras': 'Jefe de Inventario (Obras)',
     'logistica_obras': 'Almacenero (Logística de Obras)',
+    'visualizador': 'Visualizador (Residente de Obra)',
 }
 
 ROLES_SELECTOR = {'superadmin', 'administrador'}
@@ -56,6 +57,10 @@ class Usuario(db.Model):
     @property
     def puede_ver_catalogo(self):
         return self.rol in ROLES_CATALOGO
+
+    @property
+    def es_visualizador(self):
+        return self.rol == 'visualizador'
 
     @property
     def es_almacenero(self):

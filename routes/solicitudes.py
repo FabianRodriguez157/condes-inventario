@@ -1,0 +1,148 @@
+"""Solicitudes de material: el visualizador (residente) pide, logística de obras responde y atiende."""
+from datetime import datetime
+
+from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
+from sqlalchemy import or_
+
+from models.insumo import Insumo, db
+from models.solicitud import ESTADOS_RESPUESTA, ESTADOS_SOLICITUD, Solicitud
+
+solicitudes_bp = Blueprint('solicitudes', __name__)
+
+ROLES_ATIENDEN = {'superadmin', 'administrador', 'jefe_inventario_obras', 'logistica_obras'}
+
+
+def _query_visibles(usuario):
+    """Solicitudes que le corresponden al usuario."""
+    q = Solicitud.query
+    if usuario.rol == 'visualizador':
+        return q.filter(Solicitud.solicitante_id == usuario.id)
+    if usuario.es_almacenero:
+        return q.filter(Solicitud.obra == (usuario.ubicacion_asignada or '__ninguna__'))
+    return q
+
+
+def contar_pendientes(usuario):
+    """Para logística: pendientes o en espera. Para el visualizador: respuestas nuevas sin ver."""
+    if usuario is None:
+        return 0
+    if usuario.rol == 'visualizador':
+        return _query_visibles(usuario).filter_by(visto_solicitante=False).count()
+    if usuario.rol not in ROLES_ATIENDEN:
+        return 0
+    return _query_visibles(usuario).filter(Solicitud.estado.in_(('pendiente', 'en_espera'))).count()
+
+
+def solicitudes_para_salida(usuario):
+    """Solicitudes aceptadas que se pueden importar en el formulario de salida."""
+    if usuario is None or usuario.rol not in ROLES_ATIENDEN:
+        return []
+    filas = _query_visibles(usuario).filter_by(estado='aceptada').order_by(Solicitud.fecha.asc()).all()
+    return [{
+        'id': s.id,
+        'numero': s.numero,
+        'insumo_id': s.insumo_id,
+        'insumo': s.insumo.nombre if s.insumo else '',
+        'cantidad': s.cantidad,
+        'obra': s.obra,
+        'solicitante': s.solicitante.nombre_completo if s.solicitante else '',
+        'mensaje': s.mensaje or '',
+    } for s in filas]
+
+
+def marcar_atendida(solicitud_id, movimiento, usuario):
+    """Se llama al registrar la salida importada desde una solicitud."""
+    s = db.session.get(Solicitud, solicitud_id) if solicitud_id else None
+    if s is None or s.estado != 'aceptada' or s.insumo_id != movimiento.insumo_id:
+        return None
+    s.estado = 'atendida'
+    s.movimiento = movimiento
+    s.respondido_por_id = usuario.id
+    s.fecha_respuesta = datetime.now()
+    nota = f'Entregado con vale {movimiento.documento}: {movimiento.cantidad} {s.insumo.unidad if s.insumo else ""}.'
+    s.respuesta = f'{s.respuesta}\n{nota}' if s.respuesta else nota
+    s.visto_solicitante = False
+    return s
+
+
+@solicitudes_bp.route('/solicitudes', methods=['GET', 'POST'])
+def bandeja():
+    usuario = g.usuario
+    es_visualizador = usuario.rol == 'visualizador'
+    if not es_visualizador and usuario.rol not in ROLES_ATIENDEN:
+        abort(403)
+
+    if request.method == 'POST':
+        if not es_visualizador:
+            abort(403)
+        insumo = db.session.get(Insumo, int(request.form.get('insumo_id') or 0))
+        try:
+            cantidad = int(request.form.get('cantidad') or 0)
+        except ValueError:
+            cantidad = 0
+        obra = (request.form.get('obra') or '').strip()
+        mensaje = (request.form.get('mensaje') or '').strip()[:1000]
+        from models.insumo import obtener_datos_catalogos
+        if insumo is None:
+            flash('Selecciona el material o equipo que necesitas.', 'danger')
+        elif cantidad <= 0:
+            flash('Indica una cantidad mayor a cero.', 'danger')
+        elif obra not in obtener_datos_catalogos()['ubicaciones_lista']:
+            flash('Selecciona la obra a donde se enviará el material.', 'danger')
+        else:
+            s = Solicitud(solicitante_id=usuario.id, insumo_id=insumo.id, cantidad=cantidad, obra=obra, mensaje=mensaje)
+            db.session.add(s)
+            db.session.commit()
+            flash(f'Solicitud {s.numero} enviada: {cantidad} {insumo.unidad} de {insumo.nombre} para {obra}.', 'success')
+        return redirect(url_for('solicitudes.bandeja'))
+
+    estado = request.args.get('estado') or ''
+    q = (request.args.get('q') or '').strip()
+    consulta = _query_visibles(usuario).join(Insumo)
+    if estado in ESTADOS_SOLICITUD:
+        consulta = consulta.filter(Solicitud.estado == estado)
+    if q:
+        patron = f'%{q}%'
+        consulta = consulta.filter(or_(Insumo.nombre.ilike(patron), Insumo.codigo.ilike(patron), Solicitud.obra.ilike(patron)))
+    solicitudes = consulta.order_by(Solicitud.fecha.desc()).limit(300).all()
+    nuevas = set()
+    if es_visualizador:
+        nuevas = {s.id for s in solicitudes if not s.visto_solicitante}
+        if nuevas:
+            Solicitud.query.filter(Solicitud.id.in_(nuevas)).update({'visto_solicitante': True}, synchronize_session=False)
+            db.session.commit()
+
+    insumos = Insumo.query.order_by(Insumo.categoria.asc(), Insumo.nombre.asc()).all() if es_visualizador else []
+    return render_template(
+        'solicitudes.html',
+        solicitudes=solicitudes,
+        nuevas=nuevas,
+        es_visualizador=es_visualizador,
+        insumos=insumos,
+        estados=ESTADOS_SOLICITUD,
+        filtro_estado=estado,
+        filtro_q=q,
+        preseleccion=request.args.get('insumo', type=int),
+    )
+
+
+@solicitudes_bp.route('/solicitudes/<int:id>/responder', methods=['POST'])
+def responder(id):
+    usuario = g.usuario
+    if usuario.rol not in ROLES_ATIENDEN:
+        abort(403)
+    s = _query_visibles(usuario).filter(Solicitud.id == id).first_or_404()
+    estado = request.form.get('estado')
+    if s.estado == 'atendida':
+        flash(f'La solicitud {s.numero} ya fue atendida.', 'warning')
+    elif estado not in ESTADOS_RESPUESTA:
+        flash('Elige si la solicitud queda aceptada, en espera o negada.', 'danger')
+    else:
+        s.estado = estado
+        s.respuesta = (request.form.get('respuesta') or '').strip()[:1000] or None
+        s.respondido_por_id = usuario.id
+        s.fecha_respuesta = datetime.now()
+        s.visto_solicitante = False
+        db.session.commit()
+        flash(f'Solicitud {s.numero} marcada como {s.estado_etiqueta.lower()}.', 'success')
+    return redirect(request.form.get('next') or url_for('solicitudes.bandeja'))

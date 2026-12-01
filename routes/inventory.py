@@ -13,6 +13,8 @@ from models.usuario import ROLES_CATALOGO, Usuario
 from routes.auth import solo_roles
 from routes.comprobantes import MIMETYPES, guardar_comprobante, numero_valido, ruta_comprobante
 from routes.vale_salida import codigo_verificacion, generar_vale_pdf
+from routes.solicitudes import marcar_atendida
+from models.solicitud import Solicitud
 from routes.pdf_utils import (
     EMPRESA_PDF_AUTOR,
     cabecera_pdf_inline,
@@ -411,6 +413,9 @@ def movimiento():
         codigo_verificacion=verificacion,
     )
     db.session.add(nuevo_mov)
+    solicitud_atendida = None
+    if tipo == 'SALIDA' and form.get('solicitud_id'):
+        solicitud_atendida = marcar_atendida(_parse_int(form.get('solicitud_id'), 0), nuevo_mov, g.usuario)
     try:
         db.session.commit()
     except Exception:
@@ -425,6 +430,8 @@ def movimiento():
         f'Kardex actualizado ({documento_generado}): {tipo} de {cantidad} {insumo.unidad} en "{insumo.nombre}". Saldo actual: {saldo_resultante}.',
         'success',
     )
+    if solicitud_atendida:
+        flash(f'La solicitud {solicitud_atendida.numero} quedó como atendida y se notificó al solicitante.', 'info')
     return redirect(next_url)
 
 
@@ -712,6 +719,7 @@ def descargar_kardex_pdf(id):
 def eliminar(id):
     insumo = Insumo.query.get_or_404(id)
     nombre = insumo.nombre
+    Solicitud.query.filter_by(insumo_id=insumo.id).delete()
     db.session.delete(insumo)
     db.session.commit()
     flash(f'Ítem "{nombre}" eliminado junto con su historial de kardex.', 'warning')
