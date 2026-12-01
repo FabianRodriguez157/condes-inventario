@@ -1,6 +1,13 @@
 {% extends "base.html" %}
 
 {% block content %}
+<style>
+    .link-detalle { color: var(--condes-green-dark); text-decoration: none; padding: .1rem .35rem; margin-left: -.35rem; border-radius: .35rem; transition: background-color .15s, color .15s; }
+    .link-detalle:hover, .link-detalle:focus { background-color: var(--condes-green-dark); color: #fff; }
+    .link-detalle .bi { opacity: .6; }
+    .tabs-inventario .nav-link { color: var(--condes-green-dark); font-weight: 600; background: #fff; border: 1px solid #d1e7dd; }
+    .tabs-inventario .nav-link.active { background: var(--condes-green-dark); color: #fff; }
+</style>
 <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 gap-2">
     <div>
         <h2 class="fw-bold mb-0"><i class="bi bi-boxes text-warning me-2"></i>Inventario General</h2>
@@ -13,18 +20,32 @@
     {% endif %}
 </div>
 
+<ul class="nav nav-pills nav-fill mb-3 tabs-inventario">
+    <li class="nav-item">
+        <a class="nav-link {% if tipo == 'materiales' %}active{% endif %}" href="{{ url_for('inventory.lista', tipo='materiales') }}">
+            <i class="bi bi-bricks me-1"></i>Materiales y Consumibles
+        </a>
+    </li>
+    <li class="nav-item">
+        <a class="nav-link {% if tipo == 'equipos' %}active{% endif %}" href="{{ url_for('inventory.lista', tipo='equipos') }}">
+            <i class="bi bi-tools me-1"></i>Equipos y Herramientas
+        </a>
+    </li>
+</ul>
+
 <div class="card shadow-sm mb-4">
     <div class="card-body">
         <form method="GET" action="{{ url_for('inventory.lista') }}" class="row g-2 align-items-end">
+            <input type="hidden" name="tipo" value="{{ tipo }}">
             <div class="col-md-3">
                 <label class="form-label small text-muted mb-1">Buscar por nombre o código</label>
-                <input type="text" name="q" class="form-control form-control-sm" placeholder="Ej: Cemento, MAT-0001..." value="{{ filtros.q }}">
+                <input type="text" name="q" class="form-control form-control-sm" placeholder="Nombre, código o marca" value="{{ filtros.q }}">
             </div>
             <div class="col-md-2">
                 <label class="form-label small text-muted mb-1">Categoría</label>
                 <select name="categoria" class="form-select form-select-sm">
                     <option value="Todas">Todas</option>
-                    {% for cat in categorias_lista %}
+                    {% for cat in categorias_lista if (cat in ['Herramientas', 'Equipos y Maquinaria']) == (tipo == 'equipos') %}
                     <option value="{{ cat }}" {% if filtros.categoria == cat %}selected{% endif %}>{{ cat }}</option>
                     {% endfor %}
                 </select>
@@ -42,7 +63,7 @@
                 <label class="form-label small text-muted mb-1">Estado</label>
                 <select name="estado" class="form-select form-select-sm">
                     <option value="Todos">Todos</option>
-                    {% for est in estados_lista %}
+                    {% for est in (estados_equipo if tipo == 'equipos' else estados_material) %}
                     <option value="{{ est }}" {% if filtros.estado == est %}selected{% endif %}>{{ est }}</option>
                     {% endfor %}
                 </select>
@@ -53,7 +74,7 @@
                     <label class="form-check-label small" for="checkBajo">Stock bajo</label>
                 </div>
                 <button type="submit" class="btn btn-dark btn-sm"><i class="bi bi-search"></i> Filtrar</button>
-                <a href="{{ url_for('inventory.lista') }}" class="btn btn-outline-secondary btn-sm">Limpiar</a>
+                <a href="{{ url_for('inventory.lista', tipo=tipo) }}" class="btn btn-outline-secondary btn-sm">Limpiar</a>
             </div>
         </form>
     </div>
@@ -66,10 +87,10 @@
                 <thead class="table-dark">
                     <tr>
                         <th class="text-center">ID</th>
-                        <th>Material / Equipo</th>
-                        <th>Ubicación</th>
-                        <th>Estado</th>
-                        <th class="text-center">Stock Actual</th>
+                        <th>Nombre</th>
+                        <th>Categoría</th>
+                        <th class="text-center">Stock</th>
+                        <th class="text-end">Valorización</th>
                         {% if g.usuario.es_visualizador %}<th class="text-end" colspan="2">Pedir</th>{% else %}
                         <th class="text-center">Movimiento Rápido</th>
                         <th class="text-end">Acciones</th>{% endif %}
@@ -80,25 +101,18 @@
                     <tr>
                         <td class="text-center fw-bold text-muted small text-nowrap">{{ item.codigo }}</td>
                         <td>
-                            <div class="fw-bold">
-                                {% if g.usuario.es_visualizador %}{{ item.nombre }}{% else %}<a href="{{ url_for('inventory.ver_kardex', id=item.id) }}" class="text-decoration-none text-dark" title="Ver detalle del ítem">{{ item.nombre }}</a>{% endif %}
-                            </div>
-                            <div class="mt-1">
-                                <span class="badge bg-light text-dark border">{{ item.categoria }}</span>
-                            </div>
-                        </td>
-                        <td class="small"><i class="bi bi-geo-alt text-muted"></i> {{ item.ubicacion or 'Almacén Central' }}</td>
-                        <td>
-                            {% if item.estado == 'Operativo' %}
-                                <span class="badge bg-success">Operativo</span>
-                            {% elif item.estado == 'Regular' %}
-                                <span class="badge bg-warning text-dark">Regular</span>
-                            {% elif item.estado == 'En Mantenimiento' %}
-                                <span class="badge bg-info text-dark">En Mantenimiento</span>
+                            {% if g.usuario.es_visualizador %}
+                            <span class="fw-bold">{{ item.nombre }}</span>
                             {% else %}
-                                <span class="badge bg-danger">Dañado</span>
+                            <a href="{{ url_for('inventory.ver_kardex', id=item.id) }}" class="link-detalle fw-bold" title="Ver detalle del ítem">{{ item.nombre }} <i class="bi bi-chevron-right small"></i></a>
                             {% endif %}
+                            {% set colores = {'Operativo': 'success', 'Usado': 'secondary', 'Regular': 'warning text-dark', 'En Mantenimiento': 'info text-dark', 'Dañado': 'danger'} %}
+                            <div class="small text-muted mt-1">
+                                <i class="bi bi-award"></i> {{ item.marca or 'Genérico' }}
+                                <span class="badge bg-{{ colores.get(item.estado, 'secondary') }} ms-1">{{ item.estado }}</span>
+                            </div>
                         </td>
+                        <td><span class="badge bg-light text-dark border">{{ item.categoria }}</span></td>
                         <td class="text-center">
                             <div class="fs-5 fw-bold {% if item.stock_bajo %}text-danger{% else %}text-dark{% endif %}">
                                 {{ item.cantidad_actual }} <small class="fs-6 fw-normal text-muted">{{ item.unidad }}</small>
@@ -110,6 +124,10 @@
                                     Mín: {{ item.stock_minimo }}
                                 {% endif %}
                             </small>
+                        </td>
+                        <td class="text-end text-nowrap">
+                            <div class="fw-bold">S/ {{ "{:,.2f}".format(item.valor_total) }}</div>
+                            <small class="text-muted">S/ {{ "{:,.2f}".format(item.precio_unitario or 0) }} c/u</small>
                         </td>
                         {% if g.usuario.es_visualizador %}
                         <td class="text-end" colspan="2">
@@ -154,7 +172,7 @@
                     </tr>
                     {% else %}
                     <tr>
-                        <td colspan="7" class="text-center text-muted py-5">
+                        <td colspan="8" class="text-center text-muted py-5">
                             No se encontraron materiales o equipos registrados con los filtros actuales.
                         </td>
                     </tr>
@@ -177,7 +195,7 @@
                 <div class="modal-body">
                     <input type="hidden" name="insumo_id" id="inputId">
                     <input type="hidden" name="tipo" id="inputTipo">
-                    <input type="hidden" name="next" value="{{ url_for('inventory.lista') }}">
+                    <input type="hidden" name="next" value="{{ request.full_path }}">
 
                     <div class="row g-2 mb-3">
                         <div class="col-6">

@@ -42,12 +42,28 @@
                             </div>
                         </div>
                         <div class="col-md-4">
-                            <label class="form-label fw-semibold">Estado Físico</label>
-                            <select name="estado" class="form-select" required>
-                                {% for est in estados_lista %}
-                                <option value="{{ est }}" {% if insumo and insumo.estado == est %}selected{% endif %}>{{ est }}</option>
+                            <label class="form-label fw-semibold" for="selectEstado">Estado Físico</label>
+                            <select name="estado" id="selectEstado" class="form-select" required></select>
+                            <div class="form-text" id="ayudaEstado"></div>
+                        </div>
+                    </div>
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold" for="selectMarca">Marca</label>
+                            <select name="marca" id="selectMarca" class="form-select" required onchange="toggleOtro('selectMarca', 'wrapMarcaOtro', 'inputMarcaOtro')">
+                                {% set marca_actual = insumo.marca if insumo and insumo.marca else 'Genérico' %}
+                                {% for m in marcas_lista %}
+                                <option value="{{ m }}" {% if marca_actual == m %}selected{% endif %}>{{ m }}</option>
                                 {% endfor %}
+                                {% if marca_actual not in marcas_lista %}
+                                <option value="{{ marca_actual }}" selected>{{ marca_actual }}</option>
+                                {% endif %}
+                                <option value="__OTRO__">Otra marca...</option>
                             </select>
+                            <div class="mt-2 d-none" id="wrapMarcaOtro">
+                                <input type="text" name="marca_otro" id="inputMarcaOtro" class="form-control" placeholder="Escribe la marca" data-similar="marca" autocomplete="off">
+                            </div>
                         </div>
                     </div>
 
@@ -130,6 +146,22 @@ Se borrará también todo su historial de Kardex y no se puede deshacer.')"></fo
     const codigosPorCategoria = {{ codigos_categoria | tojson }};
     const esEdicion = {{ 'true' if accion == 'Editar' else 'false' }};
     const nombreActual = {{ (insumo.nombre if insumo else '') | tojson }};
+    const estadoActual = {{ (insumo.estado if insumo else 'Operativo') | tojson }};
+    const categoriasEquipo = {{ ['Herramientas', 'Equipos y Maquinaria'] | tojson }};
+    const estadosEquipo = {{ estados_equipo | tojson }};
+    const estadosMaterial = {{ estados_material | tojson }};
+
+    function cargarEstados() {
+        const esEquipo = categoriasEquipo.includes(document.getElementById('selectCategoria').value);
+        const lista = esEquipo ? estadosEquipo : estadosMaterial;
+        const sel = document.getElementById('selectEstado');
+        const previo = sel.value || estadoActual;
+        sel.innerHTML = '';
+        lista.forEach(e => sel.add(new Option(e, e, false, e === previo)));
+        document.getElementById('ayudaEstado').textContent = esEquipo
+            ? 'Equipos y herramientas: 4 estados posibles.'
+            : 'Materiales y consumibles: solo Operativo o Usado.';
+    }
 
     const selectCat = document.getElementById('selectCategoria');
     const selectNombre = document.getElementById('selectNombre');
@@ -210,7 +242,9 @@ Se borrará también todo su historial de Kardex y no se puede deshacer.')"></fo
     selectCat.addEventListener('change', () => {
         actualizarCodigo();
         cargarMateriales();
+        cargarEstados();
     });
+    cargarEstados();
 
     actualizarCodigo();
     cargarMateriales();

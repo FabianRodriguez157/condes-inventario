@@ -35,6 +35,10 @@ from models.insumo import (
     Insumo,
     Movimiento,
     db,
+    CATEGORIAS_EQUIPO,
+    MARCA_GENERICA,
+    estados_para_categoria,
+    tipo_de_categoria,
     mapa_codigos_categorias,
     obtener_datos_catalogos,
     siguiente_codigo_insumo,
@@ -88,6 +92,7 @@ FUENTES_SIMILARES = {
     'unidad': lambda: _valores_columna(Insumo.unidad) + _valores_catalogo('unidad'),
     'responsable': lambda: _valores_columna(Movimiento.responsable) + _valores_catalogo('responsable'),
     'responsable_nombre': lambda: _valores_columna(Movimiento.responsable_nombre),
+    'marca': lambda: _valores_columna(Insumo.marca) + _valores_catalogo('marca'),
     'motivo_entrada': lambda: _valores_catalogo('motivo_entrada'),
     'motivo_salida': lambda: _valores_catalogo('motivo_salida'),
 }
@@ -132,8 +137,22 @@ def lista():
     ubicacion = (request.args.get('ubicacion') or '').strip()
     estado = (request.args.get('estado') or '').strip()
     solo_bajos = request.args.get('stock_bajo') == '1'
+    tipo = request.args.get('tipo')
+    if tipo not in ('materiales', 'equipos'):
+        # Enlaces sin pestaña (dashboard): deducirla de la categoría o del código buscado
+        exacto = Insumo.query.filter_by(codigo=q).first() if q else None
+        if categoria and categoria != 'Todas':
+            tipo = tipo_de_categoria(categoria)
+        elif exacto:
+            tipo = exacto.tipo
+        else:
+            tipo = 'materiales'
 
     query = Insumo.query
+    if tipo == 'equipos':
+        query = query.filter(Insumo.categoria.in_(CATEGORIAS_EQUIPO))
+    else:
+        query = query.filter(~Insumo.categoria.in_(CATEGORIAS_EQUIPO))
     if q:
         patron = f'%{q}%'
         query = query.filter(
@@ -141,6 +160,7 @@ def lista():
                 Insumo.nombre.ilike(patron),
                 Insumo.codigo.ilike(patron),
                 Insumo.ubicacion.ilike(patron),
+                Insumo.marca.ilike(patron),
             )
         )
     if categoria and categoria != 'Todas':
@@ -158,7 +178,9 @@ def lista():
         insumos=insumos,
         siguiente_ingreso=siguiente_codigo_movimiento('ENTRADA'),
         siguiente_salida=siguiente_codigo_movimiento('SALIDA'),
+        tipo=tipo,
         filtros={
+            'tipo': tipo,
             'q': q,
             'categoria': categoria,
             'ubicacion': ubicacion,
@@ -176,6 +198,11 @@ def agregar():
             nombre = _resolver_desplegable(request.form, 'nombre')
             unidad = _resolver_desplegable(request.form, 'unidad', 'Und')
             ubicacion = _resolver_desplegable(request.form, 'ubicacion', 'Almacén Central')
+            marca = _resolver_desplegable(request.form, 'marca', MARCA_GENERICA)
+            estado = request.form.get('estado')
+            if estado not in estados_para_categoria(categoria):
+                flash(f'El estado "{estado}" no aplica a la categoría {categoria}.', 'danger')
+                return redirect(url_for('inventory.agregar'))
 
             if not nombre:
                 flash('Debes seleccionar o especificar un material/equipo.', 'danger')
@@ -191,7 +218,8 @@ def agregar():
                 unidad=unidad,
                 ubicacion=ubicacion,
                 observaciones=(request.form.get('observaciones') or '').strip(),
-                estado=request.form['estado'],
+                estado=estado,
+                marca=marca,
                 cantidad_actual=0,
                 stock_minimo=stock_minimo,
                 precio_unitario=0.0,
@@ -228,7 +256,11 @@ def editar(id):
             insumo.unidad = _resolver_desplegable(request.form, 'unidad', insumo.unidad)
             insumo.ubicacion = _resolver_desplegable(request.form, 'ubicacion', insumo.ubicacion or 'Almacén Central')
             insumo.observaciones = (request.form.get('observaciones') or '').strip()
+            if request.form.get('estado') not in estados_para_categoria(insumo.categoria):
+                flash(f'El estado "{request.form.get("estado")}" no aplica a la categoría {insumo.categoria}.', 'danger')
+                return redirect(url_for('inventory.editar', id=insumo.id))
             insumo.estado = request.form['estado']
+            insumo.marca = _resolver_desplegable(request.form, 'marca', insumo.marca or MARCA_GENERICA)
             insumo.stock_minimo = max(0, _parse_int(request.form.get('stock_minimo'), insumo.stock_minimo or 10))
 
             db.session.commit()
@@ -461,7 +493,7 @@ def catalogos():
         categoria = (request.form.get('categoria') or '').strip() if tipo == 'material' else None
         unidad_sugerida = (request.form.get('unidad_sugerida') or '').strip() if tipo == 'material' else None
 
-        tipos_validos = {'material', 'ubicacion', 'unidad', 'motivo_entrada', 'motivo_salida', 'responsable'}
+        tipos_validos = {'material', 'ubicacion', 'unidad', 'motivo_entrada', 'motivo_salida', 'responsable', 'marca'}
         if tipo not in tipos_validos or not valor:
             flash('Completa los datos requeridos para agregar al catálogo.', 'danger')
             return redirect(url_for('inventory.catalogos'))
@@ -490,6 +522,7 @@ def catalogos():
         'motivo_entrada': [r for r in registros if r.tipo == 'motivo_entrada'],
         'motivo_salida': [r for r in registros if r.tipo == 'motivo_salida'],
         'responsable': [r for r in registros if r.tipo == 'responsable'],
+        'marca': [r for r in registros if r.tipo == 'marca'],
     }
     almaceneros = Usuario.query.filter_by(rol='logistica_obras').order_by(Usuario.nombre_completo.asc()).all()
     return render_template('catalogos.html', grupos=grupos, almaceneros=almaceneros)

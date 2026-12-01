@@ -28,12 +28,30 @@ PREFIJOS_MOVIMIENTO = {
     'SALIDA': 'SAL',
 }
 
-ESTADOS_ITEM = [
+# Equipos y herramientas: los 4 estados. Materiales y consumibles: solo Operativo / Usado.
+ESTADOS_EQUIPO = [
     'Operativo',
     'Regular',
     'En Mantenimiento',
     'Dañado',
 ]
+ESTADOS_MATERIAL = [
+    'Operativo',
+    'Usado',
+]
+ESTADOS_ITEM = ESTADOS_EQUIPO + ['Usado']  # todos (para filtros generales)
+
+# Categorías que se controlan como equipos (tienen desgaste/mantenimiento)
+CATEGORIAS_EQUIPO = {'Herramientas', 'Equipos y Maquinaria'}
+MARCA_GENERICA = 'Genérico'
+
+
+def tipo_de_categoria(categoria):
+    return 'equipos' if categoria in CATEGORIAS_EQUIPO else 'materiales'
+
+
+def estados_para_categoria(categoria):
+    return ESTADOS_EQUIPO if tipo_de_categoria(categoria) == 'equipos' else ESTADOS_MATERIAL
 
 UNIDADES_SUGERIDAS = [
     'Und',
@@ -61,6 +79,7 @@ class Insumo(db.Model):
     categoria = db.Column(db.String(80), nullable=False)
     unidad = db.Column(db.String(20), nullable=False)
     ubicacion = db.Column(db.String(120))
+    marca = db.Column(db.String(80), default=MARCA_GENERICA)
     observaciones = db.Column(db.Text, nullable=True)
 
     # Estado físico del material, herramienta o equipo
@@ -77,6 +96,10 @@ class Insumo(db.Model):
         lazy=True,
         cascade='all, delete-orphan',
     )
+
+    @property
+    def tipo(self):
+        return tipo_de_categoria(self.categoria)
 
     @property
     def stock_bajo(self):
@@ -289,8 +312,27 @@ def seed_catalogos_iniciales():
         registros.append(Catalogo(tipo='motivo_salida', valor=m))
     for r in RESPONSABLES_BASE:
         registros.append(Catalogo(tipo='responsable', valor=r))
+    registros.append(Catalogo(tipo='marca', valor=MARCA_GENERICA))
 
     db.session.add_all(registros)
+    db.session.commit()
+
+
+def migrar_tipos_y_marcas():
+    """Una sola vez: agrega la marca Genérico, completa marcas vacías y ajusta estados de materiales."""
+    marca_mig = 'tipos_marcas_2026_12'
+    if Catalogo.query.filter_by(tipo='_migracion', valor=marca_mig).first():
+        return
+    if not Catalogo.query.filter_by(tipo='marca', valor=MARCA_GENERICA).first():
+        db.session.add(Catalogo(tipo='marca', valor=MARCA_GENERICA))
+    Insumo.query.filter((Insumo.marca.is_(None)) | (Insumo.marca == '')).update(
+        {'marca': MARCA_GENERICA}, synchronize_session=False)
+    # Un material no puede estar "En Mantenimiento" o "Regular": pasa a "Usado"
+    Insumo.query.filter(
+        ~Insumo.categoria.in_(CATEGORIAS_EQUIPO),
+        ~Insumo.estado.in_(ESTADOS_MATERIAL),
+    ).update({'estado': 'Usado'}, synchronize_session=False)
+    db.session.add(Catalogo(tipo='_migracion', valor=marca_mig))
     db.session.commit()
 
 
@@ -321,6 +363,7 @@ def obtener_datos_catalogos():
     motivos_entrada = []
     motivos_salida = []
     responsables = []
+    marcas = []
 
     for c in todos:
         if c.tipo == 'material':
@@ -336,10 +379,13 @@ def obtener_datos_catalogos():
             motivos_salida.append(c.valor)
         elif c.tipo == 'responsable':
             responsables.append(c.valor)
+        elif c.tipo == 'marca':
+            marcas.append(c.valor)
 
     return {
         'materiales_por_categoria': materiales_por_cat,
         'ubicaciones_lista': ubicaciones,
+        'marcas_lista': marcas,
         'unidades_lista': unidades,
         'motivos_entrada': motivos_entrada,
         'motivos_salida': motivos_salida,

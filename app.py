@@ -6,7 +6,10 @@ from models.insumo import (
     db,
     CATEGORIAS_CONSTRUCTORA,
     ESTADOS_ITEM,
+    migrar_tipos_y_marcas,
     migrar_ubicaciones_obras,
+    ESTADOS_EQUIPO,
+    ESTADOS_MATERIAL,
     obtener_datos_catalogos,
     seed_catalogos_iniciales,
 )
@@ -34,6 +37,7 @@ def _ensure_schema_columns():
         'insumos': {
             'stock_minimo': 'INTEGER DEFAULT 10',
             'precio_unitario': 'FLOAT DEFAULT 0.0',
+            'marca': 'VARCHAR(80)',
             'fecha_creacion': 'TIMESTAMP',
         },
         'movimientos': {
@@ -78,6 +82,9 @@ def create_app():
             'estados_lista': ESTADOS_ITEM,
             'unidades_lista': cats['unidades_lista'],
             'ubicaciones_lista': cats['ubicaciones_lista'],
+            'marcas_lista': cats['marcas_lista'],
+            'estados_equipo': ESTADOS_EQUIPO,
+            'estados_material': ESTADOS_MATERIAL,
             'motivos_entrada_lista': cats['motivos_entrada'],
             'motivos_salida_lista': cats['motivos_salida'],
             'responsables_lista': cats['responsables_lista'],
@@ -102,6 +109,7 @@ def create_app():
         _ensure_schema_columns()
         seed_catalogos_iniciales()
         migrar_ubicaciones_obras()
+        migrar_tipos_y_marcas()
         seed_superadmin_inicial()
 
     return app
