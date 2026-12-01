@@ -64,9 +64,7 @@
                 <tr>
                     <td class="small text-muted">{{ mov.fecha.strftime('%d/%m/%Y %H:%M') }}</td>
                     <td>
-                        <a href="{{ url_for('inventory.ver_kardex', id=mov.insumo.id) }}" class="fw-semibold text-decoration-none">
-                            {{ mov.insumo.nombre }}
-                        </a>
+                        <span class="fw-semibold">{{ mov.insumo.nombre }}</span>
                         <small class="text-muted d-block">{{ mov.insumo.codigo }}</small>
                     </td>
                     <td class="small">{{ mov.documento or '-' }}</td>

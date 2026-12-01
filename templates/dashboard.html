@@ -21,10 +21,10 @@
         <div class="card text-white bg-dark shadow-sm h-100">
             <div class="card-body">
                 <div class="d-flex justify-content-between align-items-center">
-                    <span class="text-white-50 small text-uppercase fw-semibold">Total Unidades</span>
-                    <i class="bi bi-stack text-warning fs-4"></i>
+                    <span class="text-white-50 small text-uppercase fw-semibold">Inventario Valorizado</span>
+                    <i class="bi bi-cash-stack text-warning fs-4"></i>
                 </div>
-                <p class="display-5 fw-bold mb-0 mt-2">{{ total_items }}</p>
+                <p class="fs-2 fw-bold mb-0 mt-2 text-nowrap">S/ {{ "{:,.2f}".format(valor_inventario) }}</p>
             </div>
         </div>
     </div>
@@ -68,9 +68,6 @@
         <div class="card shadow-sm mb-4">
             <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
                 <span><i class="bi bi-pie-chart text-condes me-1"></i>Existencias por Categoría</span>
-                {% if valor_inventario > 0 %}
-                <span class="badge bg-light text-dark border">Valor Ref.: S/ {{ "%.2f"|format(valor_inventario) }}</span>
-                {% endif %}
             </div>
             <ul class="list-group list-group-flush">
                 {% for cat, cant, registros in datos_categoria %}
@@ -79,7 +76,12 @@
                         <span class="fw-medium">{{ cat }}</span>
                         <small class="text-muted d-block">{{ registros }} ítem(s) en catálogo</small>
                     </div>
-                    <span class="badge bg-dark rounded-pill fs-6">{{ cant or 0 }}</span>
+                    <div class="d-flex align-items-center gap-2">
+                        <span class="badge bg-dark rounded-pill fs-6">{{ cant or 0 }}</span>
+                        <a href="{{ url_for('inventory.lista', categoria=cat) }}" class="btn btn-outline-dark btn-sm" title="Ver {{ cat }} en el inventario">
+                            <i class="bi bi-boxes me-1"></i>Ver
+                        </a>
+                    </div>
                 </li>
                 {% else %}
                 <li class="list-group-item text-muted text-center py-4">Aún no hay materiales registrados.</li>
@@ -134,7 +136,7 @@
                         <tr>
                             <td class="small text-muted">{{ mov.fecha.strftime('%d/%m/%Y %H:%M') }}</td>
                             <td>
-                                <a href="{{ url_for('inventory.ver_kardex', id=mov.insumo.id) }}" class="fw-semibold text-decoration-none">
+                                <a href="{{ url_for('inventory.lista', q=mov.insumo.codigo) }}" class="fw-semibold text-decoration-none" title="Ver en inventario">
                                     {{ mov.insumo.nombre }}
                                 </a>
                             </td>
