@@ -13,6 +13,7 @@ from models.usuario import ROLES_CATALOGO, Usuario
 from routes.auth import solo_roles
 from routes.comprobantes import MIMETYPES, guardar_comprobante, numero_valido, ruta_comprobante
 from routes.vale_salida import codigo_verificacion, generar_vale_pdf
+from routes.filtros import filtrar_insumos, filtrar_movimientos, hay_filtros
 from routes.solicitudes import marcar_atendida
 from models.solicitud import Solicitud
 from routes.pdf_utils import (
@@ -150,36 +151,15 @@ def lista():
         else:
             tipo = 'materiales'
 
-    query = Insumo.query
-    if tipo == 'equipos':
-        query = query.filter(Insumo.categoria.in_(CATEGORIAS_EQUIPO))
-    else:
-        query = query.filter(~Insumo.categoria.in_(CATEGORIAS_EQUIPO))
-    if q:
-        patron = f'%{q}%'
-        query = query.filter(
-            or_(
-                Insumo.nombre.ilike(patron),
-                Insumo.codigo.ilike(patron),
-                Insumo.ubicacion.ilike(patron),
-                Insumo.marca.ilike(patron),
-            )
-        )
-    if categoria and categoria != 'Todas':
-        query = query.filter_by(categoria=categoria)
-    if ubicacion and ubicacion != 'Todas':
-        query = query.filter_by(ubicacion=ubicacion)
-    if estado and estado != 'Todos':
-        con_estado = db.session.query(Existencia.insumo_id).filter(Existencia.estado == estado, Existencia.cantidad > 0)
-        query = query.filter(or_(Insumo.id.in_(con_estado), (Insumo.estado == estado) & (Insumo.cantidad_actual == 0)))
-    if solo_bajos:
-        query = query.filter(Insumo.cantidad_actual <= Insumo.stock_minimo)
-
+    args = request.args.to_dict()
+    args['tipo'] = tipo
+    query, filtros_aplicados, _meta = filtrar_insumos(args)
     insumos = query.order_by(Insumo.id.desc()).all()
     return render_template(
         'inventario.html',
         insumos=insumos,
         vista=vista,
+        hay_filtros=hay_filtros({k: v for k, v in filtros_aplicados.items() if k != 'tipo'}),
         existencias_info=datos_existencias(insumos),
         siguiente_ingreso=siguiente_codigo_movimiento('ENTRADA'),
         siguiente_salida=siguiente_codigo_movimiento('SALIDA'),
@@ -614,29 +594,7 @@ def eliminar_catalogo(id):
 
 @inventory_bp.route('/kardex')
 def kardex_general():
-    tipo = (request.args.get('tipo') or '').strip().upper()
-    insumo_id = _parse_int(request.args.get('insumo_id'), 0)
-    q = (request.args.get('q') or '').strip()
-
-    query = Movimiento.query.join(Insumo)
-    if tipo in ('ENTRADA', 'SALIDA'):
-        query = query.filter(Movimiento.tipo == tipo)
-    if insumo_id > 0:
-        query = query.filter(Movimiento.insumo_id == insumo_id)
-    if q:
-        patron = f'%{q}%'
-        query = query.filter(
-            or_(
-                Insumo.nombre.ilike(patron),
-                Insumo.codigo.ilike(patron),
-                Movimiento.motivo.ilike(patron),
-                Movimiento.obra_proyecto.ilike(patron),
-                Movimiento.responsable.ilike(patron),
-                Movimiento.responsable_nombre.ilike(patron),
-                Movimiento.documento.ilike(patron),
-            )
-        )
-
+    query, filtros, _meta = filtrar_movimientos(request.args)
     movimientos = query.order_by(Movimiento.fecha.desc(), Movimiento.id.desc()).limit(200).all()
     insumos = Insumo.query.order_by(Insumo.nombre.asc()).all()
 
@@ -644,7 +602,8 @@ def kardex_general():
         'kardex_general.html',
         movimientos=movimientos,
         insumos=insumos,
-        filtros={'tipo': tipo, 'insumo_id': insumo_id, 'q': q},
+        filtros=filtros,
+        hay_filtros=hay_filtros(filtros),
     )
 
 

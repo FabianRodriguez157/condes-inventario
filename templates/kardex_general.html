@@ -6,19 +6,19 @@
         <h2 class="fw-bold mb-0"><i class="bi bi-journal-text text-warning me-2"></i>Kardex General de Obra</h2>
         <p class="text-muted mb-0">Bitácora cronológica de todas las entradas y salidas de materiales, herramientas y equipos</p>
     </div>
-    <a href="{{ url_for('reports.panel_reportes') }}" class="btn btn-dark btn-sm">
-        <i class="bi bi-file-earmark-pdf me-1"></i>Exportar Kardex PDF
+    <a href="{{ url_for('reports.generar_pdf', tipo_reporte='kardex', **request.args.to_dict()) }}" class="btn btn-dark btn-sm" target="_blank" rel="noopener">
+        <i class="bi bi-file-earmark-pdf me-1"></i>Exportar Kardex PDF{% if hay_filtros %} <span class="badge bg-warning text-dark ms-1">con filtros</span>{% endif %}
     </a>
 </div>
 
 <div class="card shadow-sm mb-4">
     <div class="card-body">
         <form method="GET" action="{{ url_for('inventory.kardex_general') }}" class="row g-2 align-items-end">
-            <div class="col-md-4">
+            <div class="col-md-3">
                 <label class="form-label small text-muted mb-1">Buscar por ítem, guía, obra, responsable o motivo</label>
                 <input type="text" name="q" class="form-control form-control-sm" placeholder="Ej: GR-001, Cemento, Obra Sur..." value="{{ filtros.q }}">
             </div>
-            <div class="col-md-4">
+            <div class="col-md-3">
                 <label class="form-label small text-muted mb-1">Material / Equipo</label>
                 <select name="insumo_id" class="form-select form-select-sm">
                     <option value="0">Todos los ítems</option>
@@ -35,7 +35,24 @@
                     <option value="SALIDA" {% if filtros.tipo == 'SALIDA' %}selected{% endif %}>SALIDA</option>
                 </select>
             </div>
-            <div class="col-md-2 d-flex gap-1">
+            <div class="col-md-2">
+                <label class="form-label small text-muted mb-1">Obra / Almacén</label>
+                <select name="ubicacion" class="form-select form-select-sm">
+                    <option value="">Todas</option>
+                    {% for ub in ubicaciones_lista %}
+                    <option value="{{ ub }}" {% if filtros.ubicacion == ub %}selected{% endif %}>{{ ub }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-6 col-md-2">
+                <label class="form-label small text-muted mb-1" for="kDesde">Desde</label>
+                <input type="date" name="desde" id="kDesde" class="form-control form-control-sm" value="{{ filtros.desde }}">
+            </div>
+            <div class="col-6 col-md-2">
+                <label class="form-label small text-muted mb-1" for="kHasta">Hasta</label>
+                <input type="date" name="hasta" id="kHasta" class="form-control form-control-sm" value="{{ filtros.hasta }}">
+            </div>
+            <div class="col-md-2 d-flex gap-1 ms-auto">
                 <button type="submit" class="btn btn-dark btn-sm w-100">Filtrar</button>
                 <a href="{{ url_for('inventory.kardex_general') }}" class="btn btn-outline-secondary btn-sm">Limpiar</a>
             </div>

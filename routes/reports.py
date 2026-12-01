@@ -1,10 +1,11 @@
 import io
-from flask import Blueprint, make_response, render_template, request
+from flask import Blueprint, abort, g, make_response, render_template, request
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import landscape, letter
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from models.insumo import Insumo, Movimiento
+from routes.filtros import filtrar_insumos, filtrar_movimientos
 from routes.pdf_utils import (
     EMPRESA_PDF_AUTOR,
     cabecera_pdf_inline,
@@ -29,13 +30,13 @@ def panel_reportes():
     return render_template('reportes.html', insumos=insumos)
 
 
-@reports_bp.route('/descargar_pdf', methods=['POST'])
+@reports_bp.route('/descargar_pdf', methods=['GET', 'POST'])
 def generar_pdf():
-    tipo_reporte = request.form.get('tipo_reporte', 'inventario')
-    categoria = request.form.get('categoria')
-    ubicacion = (request.form.get('ubicacion') or '').strip()
-    estado = request.form.get('estado')
-    solo_criticos = request.form.get('solo_criticos') == '1'
+    # GET: desde los botones de Inventario/Kardex con los filtros de la pantalla. POST: desde Reportes.
+    params = request.values
+    tipo_reporte = params.get('tipo_reporte', 'inventario')
+    if g.usuario.es_visualizador and tipo_reporte != 'inventario':
+        abort(403)
 
     buffer = io.BytesIO()
     estilos = obtener_estilos_pdf()
@@ -56,19 +57,8 @@ def generar_pdf():
             bottomMargin=30,
         )
 
-        query = Movimiento.query.join(Insumo)
-        filtros_meta = []
-        if categoria and categoria != 'Todas':
-            query = query.filter(Insumo.categoria == categoria)
-            filtros_meta.append(f'<b>Categoría:</b> {esc(categoria)}')
-        if ubicacion and ubicacion != 'Todas':
-            query = query.filter(
-                (Insumo.ubicacion.ilike(f'%{ubicacion}%'))
-                | (Movimiento.obra_proyecto.ilike(f'%{ubicacion}%'))
-            )
-            filtros_meta.append(f'<b>Obra/Almacén:</b> {esc(ubicacion)}')
-
-        movimientos = query.order_by(Movimiento.fecha.desc(), Movimiento.id.desc()).limit(500).all()
+        query, _f, filtros_meta = filtrar_movimientos(params)
+        movimientos = query.order_by(Movimiento.fecha.desc(), Movimiento.id.desc()).limit(1000).all()
         filtros_meta.append(f'<b>Movimientos:</b> {len(movimientos)}')
 
         elements = construir_encabezado_pdf(
@@ -141,24 +131,7 @@ def generar_pdf():
         return response
 
     # --- REPORTE DE EXISTENCIAS DE INVENTARIO ---
-    query = Insumo.query
-    filtros_meta = []
-
-    if categoria and categoria != 'Todas':
-        query = query.filter_by(categoria=categoria)
-        filtros_meta.append(f'<b>Categoría:</b> {esc(categoria)}')
-
-    if ubicacion and ubicacion != 'Todas':
-        query = query.filter(Insumo.ubicacion.ilike(f'%{ubicacion}%'))
-        filtros_meta.append(f'<b>Obra/Almacén:</b> {esc(ubicacion)}')
-
-    if estado and estado != 'Todos':
-        query = query.filter_by(estado=estado)
-        filtros_meta.append(f'<b>Estado:</b> {esc(estado)}')
-
-    if solo_criticos:
-        query = query.filter(Insumo.cantidad_actual <= Insumo.stock_minimo)
-        filtros_meta.append('<b>Filtro:</b> Solo Stock Crítico')
+    query, _f, filtros_meta = filtrar_insumos(params)
 
     insumos = query.order_by(Insumo.categoria.asc(), Insumo.nombre.asc()).all()
     filtros_meta.append(f'<b>Total Ítems:</b> {len(insumos)}')

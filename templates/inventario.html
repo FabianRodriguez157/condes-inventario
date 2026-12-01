@@ -13,11 +13,18 @@
         <h2 class="fw-bold mb-0"><i class="bi bi-boxes text-warning me-2"></i>Inventario General</h2>
         <p class="text-muted mb-0">Control de existencias de materiales, herramientas, EPP y equipos de construcción</p>
     </div>
+    <div class="d-flex gap-2">
+    {% set filtros_activos = request.args.to_dict() %}
+    {% set _ = filtros_activos.pop('vista', None) %}
+    <a href="{{ url_for('reports.generar_pdf', tipo_reporte='inventario', **dict(filtros_activos, tipo=tipo)) }}" class="btn btn-dark" target="_blank" rel="noopener">
+        <i class="bi bi-file-earmark-pdf me-1"></i>Reporte PDF{% if hay_filtros %} <span class="badge bg-warning text-dark ms-1">con filtros</span>{% endif %}
+    </a>
     {% if not g.usuario.es_visualizador %}
     <a href="{{ url_for('inventory.agregar') }}" class="btn btn-warning text-dark fw-semibold">
         <i class="bi bi-plus-lg me-1"></i>Nuevo Material / Equipo
     </a>
     {% endif %}
+    </div>
 </div>
 
 <div class="d-flex justify-content-end mb-2">

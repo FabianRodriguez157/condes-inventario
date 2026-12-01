@@ -28,7 +28,7 @@ ENDPOINTS_CAMBIO_CLAVE = {'auth.cambiar_password', 'auth.logout', 'static'}
 # Módulos de inventario de obra y quién puede entrar
 BLUEPRINTS_OBRA = {'main', 'inventory', 'reports', 'solicitudes'}
 # El visualizador solo consulta el inventario y usa las solicitudes
-ENDPOINTS_VISUALIZADOR = {'inventory.lista', 'solicitudes.bandeja'}
+ENDPOINTS_VISUALIZADOR = {'inventory.lista', 'solicitudes.bandeja', 'reports.generar_pdf'}
 ROLES_OBRA = {'superadmin', 'administrador', 'jefe_inventario_obras', 'logistica_obras', 'visualizador'}
 ROLES_PATRIMONIO = {'superadmin', 'administrador', 'logistica'}
 
