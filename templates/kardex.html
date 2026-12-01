@@ -20,9 +20,6 @@
         <button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#modalKardexMov" onclick="setKardexTipo('SALIDA')">
             <i class="bi bi-dash-circle me-1"></i>Registrar Salida
         </button>
-        <a href="{{ url_for('inventory.descargar_kardex_pdf', id=insumo.id) }}" class="btn btn-dark">
-            <i class="bi bi-file-earmark-pdf me-1"></i>Kardex PDF
-        </a>
     </div>
 </div>
 
@@ -59,18 +56,100 @@
     <div class="col-md-3">
         <div class="card shadow-sm border-start border-4 border-warning h-100">
             <div class="card-body">
-                <div class="text-muted small text-uppercase">Estado y Observación</div>
-                <div class="mt-1 fw-bold">{{ insumo.estado }}</div>
-                <small class="text-muted">{{ insumo.observaciones or 'Sin observaciones' }}</small>
+                <div class="text-muted small text-uppercase">Valorización</div>
+                <div class="fs-2 fw-bold">S/ {{ "{:,.2f}".format(insumo.valor_total) }}</div>
+                <small class="text-muted">Costo promedio: S/ {{ "{:,.2f}".format(insumo.precio_unitario or 0) }} por {{ insumo.unidad }}</small>
             </div>
+        </div>
+    </div>
+</div>
+
+{% set colores = {'Operativo': 'success', 'Usado': 'secondary', 'Regular': 'warning text-dark', 'En Mantenimiento': 'info text-dark', 'Dañado': 'danger'} %}
+<div class="card shadow-sm mb-4">
+    <div class="card-header bg-dark text-white d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-boxes text-warning me-2"></i>Existencias del ítem <span class="small text-white-50">(por marca y estado)</span></span>
+        <a href="{{ url_for('inventory.descargar_existencias_pdf', id=insumo.id) }}" class="btn btn-outline-light btn-sm" target="_blank" rel="noopener">
+            <i class="bi bi-file-earmark-pdf me-1"></i>PDF resumen
+        </a>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th>Marca</th>
+                    <th>Estado</th>
+                    <th class="text-end">Cantidad</th>
+                    <th class="text-end">Valorización</th>
+                    <th class="text-end"></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for e in insumo.existencias_con_stock %}
+                <tr>
+                    <td class="fw-semibold">{{ e.marca }}</td>
+                    <td><span class="badge bg-{{ colores.get(e.estado, 'secondary') }}">{{ e.estado }}</span></td>
+                    <td class="text-end fw-bold">{{ e.cantidad }} <small class="fw-normal text-muted">{{ insumo.unidad }}</small></td>
+                    <td class="text-end">S/ {{ "{:,.2f}".format(e.valor_total) }}</td>
+                    <td class="text-end">
+                        <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-toggle="modal" data-bs-target="#modalEstado"
+                                data-id="{{ e.id }}" data-etiqueta="{{ e.etiqueta }}" data-max="{{ e.cantidad }}" data-estado="{{ e.estado }}"
+                                onclick="prepararCambioEstado(this)">
+                            <i class="bi bi-arrow-left-right me-1"></i>Cambiar estado
+                        </button>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="5" class="text-center text-muted py-4">Sin existencias. Registra un ingreso para cargar stock.</td></tr>
+                {% endfor %}
+            </tbody>
+            {% if insumo.existencias_con_stock|length > 1 %}
+            <tfoot class="table-light">
+                <tr>
+                    <th colspan="2">Total</th>
+                    <th class="text-end">{{ insumo.cantidad_actual }} <small class="fw-normal text-muted">{{ insumo.unidad }}</small></th>
+                    <th class="text-end">S/ {{ "{:,.2f}".format(insumo.valor_total) }}</th>
+                    <th></th>
+                </tr>
+            </tfoot>
+            {% endif %}
+        </table>
+    </div>
+</div>
+
+<div class="modal fade" id="modalEstado" tabindex="-1">
+    <div class="modal-dialog modal-sm">
+        <div class="modal-content">
+            <form method="POST" id="formEstado">
+                <div class="modal-header">
+                    <h6 class="modal-title fw-bold">Cambiar estado</h6>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="small text-muted mb-2" id="estadoOrigen"></div>
+                    <label class="form-label small mb-1" for="inputCantEstado">Cantidad ({{ insumo.unidad }})</label>
+                    <input type="number" name="cantidad" id="inputCantEstado" class="form-control mb-2" min="1" required>
+                    <label class="form-label small mb-1" for="selectNuevoEstado">Nuevo estado</label>
+                    <select name="estado" id="selectNuevoEstado" class="form-select" required>
+                        {% for est in (estados_equipo if insumo.tipo == 'equipos' else estados_material) %}
+                        <option value="{{ est }}">{{ est }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-dark btn-sm">Guardar</button>
+                </div>
+            </form>
         </div>
     </div>
 </div>
 
 <div class="card shadow-sm">
     <div class="card-header bg-dark text-white d-flex justify-content-between align-items-center">
-        <span><i class="bi bi-journal-check text-warning me-2"></i>Tarjeta Kardex de Movimientos</span>
-        <span class="badge bg-secondary">{{ movimientos|length }} registro(s)</span>
+        <span><i class="bi bi-journal-check text-warning me-2"></i>Tarjeta Kardex de Movimientos <span class="badge bg-secondary ms-1">{{ movimientos|length }}</span></span>
+        <a href="{{ url_for('inventory.descargar_kardex_pdf', id=insumo.id) }}" class="btn btn-outline-light btn-sm" target="_blank" rel="noopener">
+            <i class="bi bi-file-earmark-pdf me-1"></i>PDF kardex
+        </a>
     </div>
     <div class="table-responsive">
         <table class="table table-striped table-hover align-middle mb-0">
@@ -103,7 +182,7 @@
                     </td>
                     <td class="small">{{ mov.obra_proyecto or '-' }}</td>
                     <td class="small">{{ mov.responsable_texto or '-' }}</td>
-                    <td>{{ mov.motivo }}</td>
+                    <td>{{ mov.motivo }}{% if mov.marca %}<div class="small text-muted">{{ mov.marca }} · {{ mov.estado }}</div>{% endif %}</td>
                     <td class="text-end fw-bold text-success">
                         {% if mov.tipo == 'ENTRADA' %}+{{ mov.cantidad }}{% if mov.costo_unitario is not none %}<div class="small fw-normal text-muted">S/ {{ "%.2f"|format(mov.costo_unitario) }} c/u</div>{% endif %}{% else %}-{% endif %}
                     </td>
@@ -224,6 +303,16 @@
             inp.required = false;
             inp.value = '';
         }
+    }
+
+    function prepararCambioEstado(btn) {
+        document.getElementById('formEstado').action = '{{ url_for('inventory.cambiar_estado_existencia', id=0) }}'.replace('/0/', '/' + btn.dataset.id + '/');
+        document.getElementById('estadoOrigen').textContent = btn.dataset.etiqueta + ' — ' + btn.dataset.max + ' disponibles';
+        const cant = document.getElementById('inputCantEstado');
+        cant.max = btn.dataset.max; cant.value = btn.dataset.max;
+        const sel = document.getElementById('selectNuevoEstado');
+        for (const o of sel.options) { o.disabled = o.value === btn.dataset.estado; }
+        sel.value = [...sel.options].find(o => !o.disabled).value;
     }
 
     function setKardexTipo(tipo) {

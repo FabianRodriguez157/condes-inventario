@@ -32,6 +32,7 @@ from routes.pdf_utils import (
 
 from models.insumo import (
     Catalogo,
+    Existencia,
     Insumo,
     Movimiento,
     db,
@@ -137,6 +138,7 @@ def lista():
     ubicacion = (request.args.get('ubicacion') or '').strip()
     estado = (request.args.get('estado') or '').strip()
     solo_bajos = request.args.get('stock_bajo') == '1'
+    vista = 'detallada' if request.args.get('vista') == 'detallada' else 'resumen'
     tipo = request.args.get('tipo')
     if tipo not in ('materiales', 'equipos'):
         # Enlaces sin pestaña (dashboard): deducirla de la categoría o del código buscado
@@ -168,7 +170,8 @@ def lista():
     if ubicacion and ubicacion != 'Todas':
         query = query.filter_by(ubicacion=ubicacion)
     if estado and estado != 'Todos':
-        query = query.filter_by(estado=estado)
+        con_estado = db.session.query(Existencia.insumo_id).filter(Existencia.estado == estado, Existencia.cantidad > 0)
+        query = query.filter(or_(Insumo.id.in_(con_estado), (Insumo.estado == estado) & (Insumo.cantidad_actual == 0)))
     if solo_bajos:
         query = query.filter(Insumo.cantidad_actual <= Insumo.stock_minimo)
 
@@ -176,11 +179,14 @@ def lista():
     return render_template(
         'inventario.html',
         insumos=insumos,
+        vista=vista,
+        existencias_info=datos_existencias(insumos),
         siguiente_ingreso=siguiente_codigo_movimiento('ENTRADA'),
         siguiente_salida=siguiente_codigo_movimiento('SALIDA'),
         tipo=tipo,
         filtros={
             'tipo': tipo,
+            'vista': vista,
             'q': q,
             'categoria': categoria,
             'ubicacion': ubicacion,
@@ -305,9 +311,28 @@ def _datos_salida(form, insumo):
         return datos, 'Indica el nombre de la persona responsable del retiro.'
     if not datos['receptor_nombre']:
         return datos, 'Indica el nombre de la persona que recibe los materiales.'
-    if (insumo.cantidad_actual or 0) < cantidad:
-        return datos, f'Stock insuficiente para {insumo.nombre}. Disponible: {insumo.cantidad_actual or 0} {insumo.unidad}.'
+    existencia = next((e for e in insumo.existencias if e.id == _parse_int(form.get('existencia_id'), 0)), None)
+    datos['existencia'] = existencia
+    if existencia is None:
+        return datos, 'Elige de qué marca y estado salen las unidades.'
+    if (existencia.cantidad or 0) < cantidad:
+        return datos, (f'Stock insuficiente en {existencia.etiqueta}. '
+                       f'Disponible: {existencia.cantidad or 0} {insumo.unidad}.')
     return datos, None
+
+
+def datos_existencias(insumos):
+    """Datos por ítem para los formularios de ingreso/salida (marca y estado por defecto, líneas con stock)."""
+    return {
+        it.id: {
+            'marca': it.marca or MARCA_GENERICA,
+            'estado': it.estado or 'Operativo',
+            'equipo': it.tipo == 'equipos',
+            'existencias': [{'id': e.id, 'etiqueta': e.etiqueta, 'cantidad': e.cantidad}
+                            for e in it.existencias_con_stock],
+        }
+        for it in insumos
+    }
 
 
 def _verificacion_salida(numero, insumo, datos):
@@ -329,6 +354,7 @@ def vale_salida():
         numero=numero, insumo=insumo, cantidad=datos['cantidad'], obra=datos['obra'], motivo=datos['motivo'],
         responsable_nombre=datos['responsable_nombre'], responsable_cargo=datos['responsable'],
         receptor_nombre=datos['receptor_nombre'], emitido_por=g.usuario.nombre_completo,
+        detalle=datos['existencia'].etiqueta,
         verificacion=_verificacion_salida(numero, insumo, datos),
     )
     response = make_response(pdf)
@@ -381,6 +407,11 @@ def movimiento():
         if costo_unitario < 0:
             flash('Ingresa el valor unitario del ítem ingresado.', 'danger')
             return redirect(next_url)
+        marca_mov = _resolver_desplegable(form, 'marca_mov', insumo.marca or MARCA_GENERICA)[:80]
+        estado_mov = form.get('estado_mov') or insumo.estado or 'Operativo'
+        if estado_mov not in estados_para_categoria(insumo.categoria):
+            flash(f'El estado "{estado_mov}" no aplica a {insumo.categoria}.', 'danger')
+            return redirect(next_url)
     receptor_nombre = None
     verificacion = None
     if tipo == 'SALIDA':
@@ -402,15 +433,9 @@ def movimiento():
     if archivo is None or not archivo.filename:
         archivo = request.files.get('comprobante_camara')
 
+    insumo.recalcular_stock()
     saldo_anterior = insumo.cantidad_actual or 0
-
-    if tipo == 'SALIDA':
-        if saldo_anterior < cantidad:
-            flash(f'Stock insuficiente para {insumo.nombre}. Disponible: {saldo_anterior} {insumo.unidad}.', 'danger')
-            return redirect(next_url)
-        saldo_resultante = saldo_anterior - cantidad
-    else:
-        saldo_resultante = saldo_anterior + cantidad
+    saldo_resultante = saldo_anterior - cantidad if tipo == 'SALIDA' else saldo_anterior + cantidad
 
     if tipo == 'SALIDA' and (archivo is None or not archivo.filename):
         flash('Adjunta el vale de salida firmado (archivo o foto).', 'danger')
@@ -424,7 +449,13 @@ def movimiento():
         valor_previo = saldo_anterior * (insumo.precio_unitario or 0.0)
         insumo.precio_unitario = round((valor_previo + cantidad * costo_unitario) / saldo_resultante, 4)
 
-    insumo.cantidad_actual = saldo_resultante
+    if tipo == 'ENTRADA':
+        linea = insumo.existencia(marca_mov, estado_mov, crear=True)
+        linea.cantidad = (linea.cantidad or 0) + cantidad
+    else:
+        linea = datos['existencia']
+        linea.cantidad = (linea.cantidad or 0) - cantidad
+    insumo.recalcular_stock()
     documento_generado = siguiente_codigo_movimiento(tipo)
 
     nuevo_mov = Movimiento(
@@ -443,6 +474,8 @@ def movimiento():
         comprobante_archivo=comprobante_archivo,
         receptor_nombre=receptor_nombre,
         codigo_verificacion=verificacion,
+        marca=linea.marca,
+        estado=linea.estado,
     )
     db.session.add(nuevo_mov)
     solicitud_atendida = None
@@ -465,6 +498,26 @@ def movimiento():
     if solicitud_atendida:
         flash(f'La solicitud {solicitud_atendida.numero} quedó como atendida y se notificó al solicitante.', 'info')
     return redirect(next_url)
+
+
+@inventory_bp.route('/existencia/<int:id>/estado', methods=['POST'])
+def cambiar_estado_existencia(id):
+    linea = Existencia.query.get_or_404(id)
+    insumo = linea.insumo
+    destino = url_for('inventory.ver_kardex', id=insumo.id)
+    cantidad = _parse_int(request.form.get('cantidad'), 0)
+    nuevo = request.form.get('estado')
+    if nuevo not in estados_para_categoria(insumo.categoria) or nuevo == linea.estado:
+        flash('Elige un estado distinto al actual.', 'danger')
+    elif cantidad <= 0 or cantidad > (linea.cantidad or 0):
+        flash(f'Indica una cantidad entre 1 y {linea.cantidad}.', 'danger')
+    else:
+        linea.cantidad -= cantidad
+        insumo.existencia(linea.marca, nuevo, crear=True).cantidad += cantidad
+        insumo.recalcular_stock()
+        db.session.commit()
+        flash(f'{cantidad} {insumo.unidad} de {linea.marca} pasaron de {linea.estado} a {nuevo}.', 'success')
+    return redirect(destino)
 
 
 @inventory_bp.route('/comprobante/<int:mov_id>')
@@ -595,7 +648,7 @@ def kardex_general():
     )
 
 
-@inventory_bp.route('/kardex/<int:id>')
+@inventory_bp.route('/inventario/item/<int:id>')
 def ver_kardex(id):
     insumo = Insumo.query.get_or_404(id)
     movimientos = (
@@ -609,6 +662,7 @@ def ver_kardex(id):
     return render_template(
         'kardex.html',
         insumo=insumo,
+        existencias_info=datos_existencias([insumo]),
         movimientos=movimientos,
         total_entradas=total_entradas,
         total_salidas=total_salidas,
@@ -617,7 +671,66 @@ def ver_kardex(id):
     )
 
 
-@inventory_bp.route('/kardex/<int:id>/pdf')
+@inventory_bp.route('/inventario/item/<int:id>/existencias.pdf')
+def descargar_existencias_pdf(id):
+    insumo = Insumo.query.get_or_404(id)
+    buffer = io.BytesIO()
+    page_size = letter
+    margin = 28
+    ancho_util = page_size[0] - (margin * 2)  # 556pt
+    titulo_pdf, archivo_pdf = nombre_pdf('Existencias')
+    doc = SimpleDocTemplate(buffer, title=titulo_pdf, author=EMPRESA_PDF_AUTOR, pagesize=page_size,
+                            rightMargin=margin, leftMargin=margin, topMargin=24, bottomMargin=30)
+    estilos = obtener_estilos_pdf()
+    elements = construir_encabezado_pdf(
+        ancho_total=ancho_util,
+        titulo='RESUMEN DE EXISTENCIAS DEL ÍTEM',
+        subtitulo=f'{insumo.codigo} — {insumo.nombre}',
+        detalle_meta=[
+            f'<b>Categoría:</b> {esc(insumo.categoria)}',
+            f'<b>Stock total:</b> {insumo.cantidad_actual} {esc(insumo.unidad)}',
+            f'<b>Valorización:</b> S/ {insumo.valor_total:,.2f}',
+        ],
+        estilos=estilos,
+    )
+    data = [[Paragraph(h, estilos['th']) for h in ['MARCA', 'ESTADO', 'CANTIDAD', 'COSTO UNIT.', 'VALORIZACIÓN']]]
+    for e in insumo.existencias_con_stock:
+        data.append([
+            Paragraph(esc(e.marca), estilos['td_izq']),
+            Paragraph(esc(e.estado), estilos['td_izq']),
+            Paragraph(f'{e.cantidad} {esc(insumo.unidad)}', estilos['td_der']),
+            Paragraph(f'S/ {insumo.precio_unitario or 0:,.2f}', estilos['td_der']),
+            Paragraph(f'S/ {e.valor_total:,.2f}', estilos['td_der']),
+        ])
+    if len(data) == 1:
+        data.append([Paragraph('Sin existencias', estilos['td_izq']), '', '', '', ''])
+    data.append([
+        Paragraph('<b>TOTAL</b>', estilos['td_izq']), '',
+        Paragraph(f'<b>{insumo.cantidad_actual} {esc(insumo.unidad)}</b>', estilos['td_der']), '',
+        Paragraph(f'<b>S/ {insumo.valor_total:,.2f}</b>', estilos['td_der']),
+    ])
+    table = Table(data, colWidths=[150, 120, 96, 90, 100], repeatRows=1)
+    ult = len(data) - 1
+    table.setStyle(TableStyle([
+        ('BACKGROUND', (0, 0), (-1, 0), VERDE_OSCURO),
+        ('GRID', (0, 0), (-1, -1), 0.5, GRIS_BORDE),
+        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+        ('ROWBACKGROUNDS', (0, 1), (-1, ult - 1), [colors.white, VERDE_SUAVE]),
+        ('TOPPADDING', (0, 0), (-1, -1), 6),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
+        ('BACKGROUND', (0, ult), (-1, ult), VERDE_SUAVE),
+        ('LINEABOVE', (0, ult), (-1, ult), 1.2, VERDE_OSCURO),
+    ]))
+    elements.append(table)
+    elements.append(construir_firmas(ancho_util, 'Responsable de Almacén', 'V°B° Jefe de Inventario', estilos))
+    doc.build(elements, onFirstPage=dibujar_pie_pagina, onLaterPages=dibujar_pie_pagina)
+    response = make_response(buffer.getvalue())
+    response.headers['Content-Type'] = 'application/pdf'
+    response.headers['Content-Disposition'] = cabecera_pdf_inline(archivo_pdf)
+    return response
+
+
+@inventory_bp.route('/inventario/item/<int:id>/kardex.pdf')
 def descargar_kardex_pdf(id):
     insumo = Insumo.query.get_or_404(id)
     movimientos = (

@@ -20,14 +20,20 @@
     {% endif %}
 </div>
 
+<div class="d-flex justify-content-end mb-2">
+    <div class="btn-group btn-group-sm" role="group" aria-label="Tipo de vista">
+        <a href="{{ url_for('inventory.lista', tipo=tipo, vista='resumen') }}" class="btn {% if vista != 'detallada' %}btn-dark{% else %}btn-outline-dark{% endif %}"><i class="bi bi-list-ul me-1"></i>Vista resumen</a>
+        <a href="{{ url_for('inventory.lista', tipo=tipo, vista='detallada') }}" class="btn {% if vista == 'detallada' %}btn-dark{% else %}btn-outline-dark{% endif %}"><i class="bi bi-list-columns-reverse me-1"></i>Vista detallada</a>
+    </div>
+</div>
 <ul class="nav nav-pills nav-fill mb-3 tabs-inventario">
     <li class="nav-item">
-        <a class="nav-link {% if tipo == 'materiales' %}active{% endif %}" href="{{ url_for('inventory.lista', tipo='materiales') }}">
+        <a class="nav-link {% if tipo == 'materiales' %}active{% endif %}" href="{{ url_for('inventory.lista', tipo='materiales', vista=vista) }}">
             <i class="bi bi-bricks me-1"></i>Materiales y Consumibles
         </a>
     </li>
     <li class="nav-item">
-        <a class="nav-link {% if tipo == 'equipos' %}active{% endif %}" href="{{ url_for('inventory.lista', tipo='equipos') }}">
+        <a class="nav-link {% if tipo == 'equipos' %}active{% endif %}" href="{{ url_for('inventory.lista', tipo='equipos', vista=vista) }}">
             <i class="bi bi-tools me-1"></i>Equipos y Herramientas
         </a>
     </li>
@@ -37,6 +43,7 @@
     <div class="card-body">
         <form method="GET" action="{{ url_for('inventory.lista') }}" class="row g-2 align-items-end">
             <input type="hidden" name="tipo" value="{{ tipo }}">
+            <input type="hidden" name="vista" value="{{ vista }}">
             <div class="col-md-3">
                 <label class="form-label small text-muted mb-1">Buscar por nombre o código</label>
                 <input type="text" name="q" class="form-control form-control-sm" placeholder="Nombre, código o marca" value="{{ filtros.q }}">
@@ -80,6 +87,61 @@
     </div>
 </div>
 
+{% if vista == 'detallada' %}
+<div class="card shadow-sm">
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table align-middle table-hover mb-0">
+                <thead class="table-dark">
+                    <tr>
+                        <th class="text-center">ID</th>
+                        <th>Nombre</th>
+                        <th>Marca</th>
+                        <th>Estado</th>
+                        <th>Categoría</th>
+                        <th class="text-end">Cantidad</th>
+                        <th class="text-end">Valorización</th>
+                        <th class="text-end">{% if g.usuario.es_visualizador %}Pedir{% else %}Acciones{% endif %}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% set colores = {'Operativo': 'success', 'Usado': 'secondary', 'Regular': 'warning text-dark', 'En Mantenimiento': 'info text-dark', 'Dañado': 'danger'} %}
+                    {% set ns = namespace(filas=0) %}
+                    {% for item in insumos %}
+                    {% set lineas = item.existencias_con_stock %}
+                    {% for e in lineas if not filtros.estado or filtros.estado == 'Todos' or e.estado == filtros.estado %}
+                    {% set ns.filas = ns.filas + 1 %}
+                    <tr>
+                        <td class="text-center fw-bold text-muted small text-nowrap">{{ item.codigo }}</td>
+                        <td>
+                            {% if g.usuario.es_visualizador %}<span class="fw-bold">{{ item.nombre }}</span>
+                            {% else %}<a href="{{ url_for('inventory.ver_kardex', id=item.id) }}" class="link-detalle fw-bold" title="Ver detalle del ítem">{{ item.nombre }} <i class="bi bi-chevron-right small"></i></a>{% endif %}
+                        </td>
+                        <td>{{ e.marca }}</td>
+                        <td><span class="badge bg-{{ colores.get(e.estado, 'secondary') }}">{{ e.estado }}</span></td>
+                        <td><span class="badge bg-light text-dark border">{{ item.categoria }}</span></td>
+                        <td class="text-end fw-bold text-nowrap">{{ e.cantidad }} <small class="fw-normal text-muted">{{ item.unidad }}</small></td>
+                        <td class="text-end text-nowrap">S/ {{ "{:,.2f}".format(e.valor_total) }}</td>
+                        <td class="text-end text-nowrap">
+                            {% if g.usuario.es_visualizador %}
+                            <a href="{{ url_for('solicitudes.bandeja', insumo=item.id) }}" class="btn btn-outline-dark btn-sm"><i class="bi bi-send me-1"></i>Solicitar</a>
+                            {% else %}
+                            <a href="{{ url_for('inventory.ver_kardex', id=item.id) }}" class="btn btn-info btn-sm text-white" title="Ver detalle y kardex"><i class="bi bi-journal-text"></i></a>
+                            <a href="{{ url_for('inventory.editar', id=item.id) }}" class="btn btn-warning btn-sm" title="Editar"><i class="bi bi-pencil"></i></a>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                    {% endfor %}
+                    {% if ns.filas == 0 %}
+                    <tr><td colspan="8" class="text-center text-muted py-5">No hay existencias con estos filtros.</td></tr>
+                    {% endif %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% else %}
 <div class="card shadow-sm">
     <div class="card-body p-0">
         <div class="table-responsive">
@@ -182,6 +244,7 @@
         </div>
     </div>
 </div>
+{% endif %}
 
 {% if not g.usuario.es_visualizador %}
 <div class="modal fade" id="modalMov" tabindex="-1">

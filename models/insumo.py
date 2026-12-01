@@ -96,6 +96,30 @@ class Insumo(db.Model):
         lazy=True,
         cascade='all, delete-orphan',
     )
+    existencias = db.relationship(
+        'Existencia',
+        backref='insumo',
+        lazy=True,
+        cascade='all, delete-orphan',
+        order_by='Existencia.marca',
+    )
+
+    @property
+    def existencias_con_stock(self):
+        return [e for e in self.existencias if (e.cantidad or 0) > 0]
+
+    def recalcular_stock(self):
+        self.cantidad_actual = sum(e.cantidad or 0 for e in self.existencias)
+
+    def existencia(self, marca, estado, crear=False):
+        for e in self.existencias:
+            if e.marca == marca and e.estado == estado:
+                return e
+        if crear:
+            e = Existencia(marca=marca, estado=estado, cantidad=0)
+            self.existencias.append(e)
+            return e
+        return None
 
     @property
     def tipo(self):
@@ -125,6 +149,9 @@ class Movimiento(db.Model):
     responsable_nombre = db.Column(db.String(120), nullable=True)
     documento = db.Column(db.String(80), nullable=True)
     fecha = db.Column(db.DateTime, default=datetime.now)
+    # Línea de existencia afectada (marca + estado)
+    marca = db.Column(db.String(80), nullable=True)
+    estado = db.Column(db.String(50), nullable=True)
     # Conformidad de ingreso (solo ENTRADA)
     costo_unitario = db.Column(db.Float, nullable=True)
     comprobante_numero = db.Column(db.String(20), nullable=True)
@@ -142,6 +169,26 @@ class Movimiento(db.Model):
         if self.receptor_nombre:
             texto += f' — Recibe: {self.receptor_nombre}'
         return texto
+
+
+class Existencia(db.Model):
+    """Unidades de un ítem agrupadas por marca y estado (p.ej. 2 taladros Bosch operativos)."""
+    __tablename__ = 'existencias'
+    __table_args__ = (db.UniqueConstraint('insumo_id', 'marca', 'estado', name='uq_existencia'),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    insumo_id = db.Column(db.Integer, db.ForeignKey('insumos.id', ondelete='CASCADE'), nullable=False, index=True)
+    marca = db.Column(db.String(80), nullable=False)
+    estado = db.Column(db.String(50), nullable=False)
+    cantidad = db.Column(db.Integer, nullable=False, default=0)
+
+    @property
+    def valor_total(self):
+        return round((self.cantidad or 0) * (self.insumo.precio_unitario or 0.0), 2)
+
+    @property
+    def etiqueta(self):
+        return f'{self.marca} · {self.estado}'
 
 
 class Catalogo(db.Model):
@@ -332,6 +379,19 @@ def migrar_tipos_y_marcas():
         ~Insumo.categoria.in_(CATEGORIAS_EQUIPO),
         ~Insumo.estado.in_(ESTADOS_MATERIAL),
     ).update({'estado': 'Usado'}, synchronize_session=False)
+    db.session.add(Catalogo(tipo='_migracion', valor=marca_mig))
+    db.session.commit()
+
+
+def migrar_existencias():
+    """Una sola vez: cada ítem con stock pasa a tener una línea de existencia con su marca y estado."""
+    marca_mig = 'existencias_2026_12'
+    if Catalogo.query.filter_by(tipo='_migracion', valor=marca_mig).first():
+        return
+    for it in Insumo.query.all():
+        if not it.existencias and (it.cantidad_actual or 0) > 0:
+            it.existencias.append(Existencia(marca=it.marca or MARCA_GENERICA, estado=it.estado or 'Operativo',
+                                             cantidad=it.cantidad_actual))
     db.session.add(Catalogo(tipo='_migracion', valor=marca_mig))
     db.session.commit()
 

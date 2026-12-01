@@ -20,7 +20,7 @@ def codigo_verificacion(numero, insumo_id, cantidad, obra, responsable_nombre, r
 
 
 def generar_vale_pdf(numero, insumo, cantidad, obra, motivo, responsable_nombre, responsable_cargo,
-                     receptor_nombre, emitido_por, verificacion):
+                     receptor_nombre, emitido_por, verificacion, detalle=''):
     buffer = io.BytesIO()
     ancho, alto = A5
     c = canvas.Canvas(buffer, pagesize=A5)
@@ -77,6 +77,10 @@ def generar_vale_pdf(numero, insumo, cantidad, obra, motivo, responsable_nombre,
     c.drawString(col[1] + 2, y, (insumo.nombre or '')[:42])
     c.drawString(col[2] + 2, y, (insumo.unidad or '')[:10])
     c.drawRightString(col[4] - 2, y, str(cantidad))
+    if detalle:
+        y -= 11
+        c.setFont('Helvetica', 7.5)
+        c.drawString(col[1] + 2, y, detalle[:60])
     y -= 6
     c.setLineWidth(0.5)
     c.line(m, y, ancho - m, y)

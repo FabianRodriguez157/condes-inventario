@@ -7,6 +7,7 @@ from models.insumo import (
     CATEGORIAS_CONSTRUCTORA,
     ESTADOS_ITEM,
     migrar_tipos_y_marcas,
+    migrar_existencias,
     migrar_ubicaciones_obras,
     ESTADOS_EQUIPO,
     ESTADOS_MATERIAL,
@@ -48,6 +49,8 @@ def _ensure_schema_columns():
             'responsable_nombre': 'VARCHAR(120)',
             'documento': 'VARCHAR(80)',
             'costo_unitario': 'FLOAT',
+            'marca': 'VARCHAR(80)',
+            'estado': 'VARCHAR(50)',
             'comprobante_numero': 'VARCHAR(20)',
             'comprobante_archivo': 'VARCHAR(255)',
             'receptor_nombre': 'VARCHAR(120)',
@@ -110,6 +113,7 @@ def create_app():
         seed_catalogos_iniciales()
         migrar_ubicaciones_obras()
         migrar_tipos_y_marcas()
+        migrar_existencias()
         seed_superadmin_inicial()
 
     return app

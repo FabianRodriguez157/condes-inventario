@@ -101,13 +101,13 @@
                     </li>
                     {% endif %}
                     <li class="nav-item">
-                        <a class="nav-link {% if request.endpoint in ['inventory.lista', 'inventory.editar'] %}active{% endif %}" href="{{ url_for('inventory.lista') }}">
+                        <a class="nav-link {% if request.endpoint in ['inventory.lista', 'inventory.editar', 'inventory.ver_kardex'] %}active{% endif %}" href="{{ url_for('inventory.lista') }}">
                             <i class="bi bi-boxes me-1"></i>Inventario
                         </a>
                     </li>
                     {% if not es_vis %}
                     <li class="nav-item">
-                        <a class="nav-link {% if request.endpoint in ['inventory.kardex_general', 'inventory.ver_kardex'] %}active{% endif %}" href="{{ url_for('inventory.kardex_general') }}">
+                        <a class="nav-link {% if request.endpoint == 'inventory.kardex_general' %}active{% endif %}" href="{{ url_for('inventory.kardex_general') }}">
                             <i class="bi bi-journal-text me-1"></i>Kardex
                         </a>
                     </li>

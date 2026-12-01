@@ -14,6 +14,10 @@
             <div id="solicitudDetalle" class="small text-muted mt-1"></div>
         </div>
         <div class="mb-2">
+            <label class="form-label small mb-1" for="selectExistencia">Sale de (marca · estado)</label>
+            <select name="existencia_id" id="selectExistencia" class="form-select form-select-sm"></select>
+        </div>
+        <div class="mb-2">
             <label class="form-label small mb-1" for="inputReceptor">Recibido por (nombre de quien recibe los materiales)</label>
             <input type="text" name="receptor_nombre" id="inputReceptor" class="form-control" maxlength="120"
                    placeholder="Nombre de la persona que recibe" data-similar="responsable_nombre" autocomplete="off">
@@ -26,6 +30,21 @@
         <div id="valeGenerado" class="small text-success d-none"><i class="bi bi-check-circle"></i> Vale <span id="valeNumero"></span> generado. Si cambias algún dato, vuelve a generarlo.</div>
         <hr class="my-2">
         <div class="small text-muted mb-1"><strong>Paso 2:</strong> adjunta el vale firmado.</div>
+    </div>
+
+    <div class="row g-2 mb-2" id="confLineaEntrada">
+        <div class="col-7">
+            <label class="form-label small mb-1" for="selectMarcaMov">Marca</label>
+            <select name="marca_mov" id="selectMarcaMov" class="form-select form-select-sm">
+                {% for m in marcas_lista %}<option value="{{ m }}">{{ m }}</option>{% endfor %}
+                <option value="__OTRO__">Otra marca...</option>
+            </select>
+            <input type="text" name="marca_mov_otro" id="inputMarcaMovOtro" class="form-control form-control-sm mt-1 d-none" placeholder="Escribe la marca" data-similar="marca" autocomplete="off">
+        </div>
+        <div class="col-5">
+            <label class="form-label small mb-1" for="selectEstadoMov">Estado</label>
+            <select name="estado_mov" id="selectEstadoMov" class="form-select form-select-sm"></select>
+        </div>
     </div>
 
     <div class="row g-2 mb-2">
@@ -65,6 +84,9 @@
 <script>
 (function () {
     const SIGUIENTE_SALIDA = {{ siguiente_salida | tojson }};
+    const INFO_ITEMS = {{ existencias_info | tojson }};
+    const ESTADOS_EQUIPO = {{ estados_equipo | tojson }};
+    const ESTADOS_MATERIAL = {{ estados_material | tojson }};
     const $ = (id) => document.getElementById(id);
     const seccion = $('seccionConformidad');
     const numero = $('inputCompNumero');
@@ -136,8 +158,50 @@
         error.classList.add('d-none');
     });
 
+    const selMarca = $('selectMarcaMov');
+    const marcaOtro = $('inputMarcaMovOtro');
+    const selEstado = $('selectEstadoMov');
+    const selExist = $('selectExistencia');
+    const cantidadInput = form.querySelector('[name="cantidad"]');
+    selMarca.addEventListener('change', () => {
+        const otro = selMarca.value === '__OTRO__';
+        marcaOtro.classList.toggle('d-none', !otro);
+        marcaOtro.required = otro && modo === 'ENTRADA';
+        if (!otro) marcaOtro.value = '';
+    });
+    selExist.addEventListener('change', () => {
+        const op = selExist.options[selExist.selectedIndex];
+        if (cantidadInput) cantidadInput.max = op && op.dataset.max ? op.dataset.max : '';
+    });
+
+    function prepararLinea(tipo) {
+        const insumoId = (form.querySelector('[name="insumo_id"]') || {}).value;
+        const info = INFO_ITEMS[insumoId] || { marca: 'Genérico', estado: 'Operativo', equipo: false, existencias: [] };
+        if (cantidadInput) cantidadInput.max = '';
+        // Entrada: marca y estado por defecto del ítem
+        if (![...selMarca.options].some(o => o.value === info.marca)) selMarca.add(new Option(info.marca, info.marca), 0);
+        selMarca.value = info.marca;
+        marcaOtro.classList.add('d-none'); marcaOtro.value = ''; marcaOtro.required = false;
+        selEstado.innerHTML = '';
+        (info.equipo ? ESTADOS_EQUIPO : ESTADOS_MATERIAL).forEach(e => selEstado.add(new Option(e, e, false, e === info.estado)));
+        $('confLineaEntrada').classList.toggle('d-none', tipo !== 'ENTRADA');
+        selEstado.required = tipo === 'ENTRADA';
+        // Salida: líneas con stock
+        selExist.innerHTML = '';
+        if (info.existencias.length !== 1) selExist.add(new Option('Selecciona…', ''));
+        info.existencias.forEach(e => {
+            const op = new Option(`${e.etiqueta} — ${e.cantidad} disponibles`, e.id);
+            op.dataset.max = e.cantidad;
+            selExist.add(op);
+        });
+        if (!info.existencias.length) selExist.options[0].text = 'Sin stock disponible';
+        selExist.required = tipo === 'SALIDA';
+        selExist.dispatchEvent(new Event('change'));
+    }
+
     window.setConformidad = function (tipo) {
         modo = tipo;
+        prepararLinea(tipo);
         const esEntrada = tipo === 'ENTRADA';
         const esSalida = tipo === 'SALIDA';
         seccion.classList.remove('d-none');
