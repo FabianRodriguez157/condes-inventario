@@ -75,11 +75,10 @@
                 <tbody>
                     {% for item in insumos %}
                     <tr>
-                        <td class="text-center fw-bold text-muted">{{ item.id }}</td>
+                        <td class="text-center fw-bold text-muted small text-nowrap">{{ item.codigo }}</td>
                         <td>
                             <div class="fw-bold">
-                                {{ item.nombre }}
-                                <span class="text-muted fw-normal small">({{ item.codigo }})</span>
+                                <a href="{{ url_for('inventory.ver_kardex', id=item.id) }}" class="text-decoration-none text-dark" title="Ver detalle del ítem">{{ item.nombre }}</a>
                             </div>
                             <div class="mt-1">
                                 <span class="badge bg-light text-dark border">{{ item.categoria }}</span>
