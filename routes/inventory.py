@@ -211,7 +211,7 @@ def agregar():
                 db.session.add(mov_inicial)
 
             db.session.commit()
-            flash(f'Ítem registrado con código {codigo_generado} en el inventario de Condes Corporación.', 'success')
+            flash(f'Ítem registrado con código {codigo_generado} en el inventario.', 'success')
             return redirect(url_for('inventory.lista'))
         except IntegrityError:
             db.session.rollback()
