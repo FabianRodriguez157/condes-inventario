@@ -195,8 +195,9 @@
         if (!s) { solDetalle.textContent = ''; return; }
         fijarValor('cantidad', String(s.cantidad));
         fijarValor('obra_proyecto', s.obra);
+        if (s.motivo) fijarValor('motivo', s.motivo);
         receptor.value = s.solicitante;
-        solDetalle.textContent = 'Pedido por ' + s.solicitante + (s.mensaje ? ' — "' + s.mensaje + '"' : '') + '. Revisa los datos, genera el vale y adjúntalo firmado.';
+        solDetalle.textContent = 'Pedido por ' + s.solicitante + (s.motivo ? ' · ' + s.motivo : '') + (s.mensaje ? ' — "' + s.mensaje + '"' : '') + '. Revisa los datos, genera el vale y adjúntalo firmado.';
     });
 
     // Compatibilidad con el nombre anterior

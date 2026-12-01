@@ -62,9 +62,16 @@
                     </select>
                 </div>
                 <div class="col-md-5">
-                    <label class="form-label small mb-1" for="inputMensaje">Mensaje (opcional)</label>
-                    <input type="text" name="mensaje" id="inputMensaje" class="form-control" maxlength="1000" placeholder="Ej: lo necesito para el vaciado del lunes">
+                    <label class="form-label small mb-1" for="selectMotivoSol">Motivo</label>
+                    <select name="motivo" id="selectMotivoSol" class="form-select" required>
+                        <option value="">Selecciona…</option>
+                        {% for m in motivos_salida_lista %}<option value="{{ m }}">{{ m }}</option>{% endfor %}
+                    </select>
                 </div>
+            </div>
+            <div class="mb-3">
+                <label class="form-label small mb-1" for="inputMensaje">Descripción (opcional)</label>
+                <textarea name="mensaje" id="inputMensaje" class="form-control" rows="2" maxlength="1000" placeholder="Ej: lo necesito para el vaciado de losa del lunes en el bloque B"></textarea>
             </div>
             <button type="submit" class="btn btn-warning text-dark fw-semibold"><i class="bi bi-send me-1"></i>Enviar solicitud</button>
         </form>
@@ -72,22 +79,7 @@
 </div>
 {% endif %}
 
-<div class="card shadow-sm">
-    <div class="card-header bg-white">
-        <form method="GET" class="row g-2 align-items-center">
-            <div class="col-12 col-md-auto fw-bold me-auto"><i class="bi bi-inbox me-1 text-condes"></i>{% if es_visualizador %}Mis solicitudes{% else %}Solicitudes recibidas{% endif %}</div>
-            <div class="col-6 col-md-3"><input type="search" name="q" value="{{ filtro_q }}" class="form-control form-control-sm" placeholder="Buscar material u obra"></div>
-            <div class="col-4 col-md-2">
-                <select name="estado" class="form-select form-select-sm">
-                    <option value="">Todos</option>
-                    {% for key, (etq, _c) in estados.items() %}<option value="{{ key }}" {% if filtro_estado == key %}selected{% endif %}>{{ etq }}</option>{% endfor %}
-                </select>
-            </div>
-            <div class="col-2 col-md-auto"><button class="btn btn-dark btn-sm w-100"><i class="bi bi-search"></i></button></div>
-        </form>
-    </div>
-    <div class="list-group list-group-flush">
-        {% for s in solicitudes %}
+{% macro tarjeta(s) %}
         <div class="list-group-item py-3">
             <div class="d-flex flex-wrap justify-content-between gap-2">
                 <div>
@@ -101,29 +93,63 @@
                     <div class="small text-muted">
                         Para <strong>{{ s.obra }}</strong> · {% if not es_visualizador %}Pide {{ s.solicitante.nombre_completo }} · {% endif %}{{ s.fecha.strftime('%d/%m/%Y %H:%M') }}
                     </div>
-                    {% if s.mensaje %}<div class="small mt-1"><i class="bi bi-chat-quote text-muted"></i> {{ s.mensaje }}</div>{% endif %}
+                    {% if s.motivo %}<div class="small mt-1"><i class="bi bi-tag text-muted"></i> <strong>Motivo:</strong> {{ s.motivo }}</div>{% endif %}
+                    {% if s.mensaje %}<div class="small"><i class="bi bi-chat-quote text-muted"></i> {{ s.mensaje }}</div>{% endif %}
                     {% if s.respuesta or s.respondido_por %}
                     <div class="small mt-2 p-2 rounded" style="background:#f1f5f9; white-space: pre-line;"><i class="bi bi-reply text-muted"></i> <strong>{{ s.respondido_por.nombre_completo if s.respondido_por else 'Logística' }}</strong>{% if s.fecha_respuesta %} · {{ s.fecha_respuesta.strftime('%d/%m/%Y %H:%M') }}{% endif %}{% if s.respuesta %}
 {{ s.respuesta }}{% endif %}</div>
                     {% endif %}
                 </div>
-                {% if not es_visualizador and s.estado != 'atendida' %}
-                <form method="POST" action="{{ url_for('solicitudes.responder', id=s.id) }}" class="d-flex flex-column gap-1" style="min-width: 260px; max-width: 360px;">
-                    <input type="hidden" name="next" value="{{ request.full_path }}">
-                    <input type="text" name="respuesta" class="form-control form-control-sm" maxlength="1000" placeholder="Respuesta para el residente (opcional)" value="{{ s.respuesta or '' }}">
-                    <div class="btn-group btn-group-sm">
-                        <button name="estado" value="aceptada" class="btn btn-outline-success">Aceptar</button>
-                        <button name="estado" value="en_espera" class="btn btn-outline-warning">En espera</button>
-                        <button name="estado" value="negada" class="btn btn-outline-danger">Negar</button>
-                    </div>
-                    {% if s.estado == 'aceptada' %}
+                {% if not es_visualizador %}
+                <div class="d-flex flex-column gap-1" style="min-width: 260px; max-width: 360px;">
+                    {% if s.abierta %}
+                    <form method="POST" action="{{ url_for('solicitudes.responder', id=s.id) }}" class="d-flex flex-column gap-1">
+                        <input type="hidden" name="next" value="{{ request.full_path }}">
+                        <input type="text" name="respuesta" class="form-control form-control-sm" maxlength="1000" placeholder="Respuesta para el residente (opcional)" value="{{ s.respuesta or '' }}">
+                        <div class="btn-group btn-group-sm">
+                            <button name="estado" value="aceptada" class="btn btn-outline-success" onclick="return confirm('¿Aceptar {{ s.numero }}? Una vez aceptada no se puede cambiar.')">Aceptar</button>
+                            <button name="estado" value="en_espera" class="btn btn-outline-warning">En espera</button>
+                            <button name="estado" value="negada" class="btn btn-outline-danger" onclick="return confirm('¿Negar {{ s.numero }}? Una vez negada no se puede cambiar.')">Negar</button>
+                        </div>
+                    </form>
+                    {% elif s.estado == 'aceptada' %}
                     <a href="{{ url_for('inventory.ver_kardex', id=s.insumo_id, solicitud=s.id) }}" class="btn btn-success btn-sm"><i class="bi bi-box-arrow-up me-1"></i>Atender (registrar salida)</a>
                     {% endif %}
-                </form>
+                </div>
                 {% endif %}
             </div>
         </div>
-        {% else %}
+{% endmacro %}
+
+{% if not es_visualizador %}
+<div class="card shadow-sm mb-4 border border-warning">
+    <div class="card-header bg-warning-subtle fw-bold">
+        <i class="bi bi-bell me-1"></i>Nuevas solicitudes <span class="badge bg-warning text-dark">{{ pendientes|length }}</span>
+    </div>
+    <div class="list-group list-group-flush">
+        {% for s in pendientes %}{{ tarjeta(s) }}{% else %}
+        <div class="list-group-item text-center text-muted py-4">No hay solicitudes nuevas por responder.</div>
+        {% endfor %}
+    </div>
+</div>
+{% endif %}
+
+<div class="card shadow-sm">
+    <div class="card-header bg-white">
+        <form method="GET" class="row g-2 align-items-center">
+            <div class="col-12 col-md-auto fw-bold me-auto"><i class="bi bi-inbox me-1 text-condes"></i>{% if es_visualizador %}Mis solicitudes{% else %}Solicitudes gestionadas{% endif %}</div>
+            <div class="col-6 col-md-3"><input type="search" name="q" value="{{ filtro_q }}" class="form-control form-control-sm" placeholder="Buscar material u obra"></div>
+            <div class="col-4 col-md-2">
+                <select name="estado" class="form-select form-select-sm">
+                    <option value="">Todos</option>
+                    {% for key, (etq, _c) in estados.items() %}{% if es_visualizador or key != 'pendiente' %}<option value="{{ key }}" {% if filtro_estado == key %}selected{% endif %}>{{ etq }}</option>{% endif %}{% endfor %}
+                </select>
+            </div>
+            <div class="col-2 col-md-auto"><button class="btn btn-dark btn-sm w-100"><i class="bi bi-search"></i></button></div>
+        </form>
+    </div>
+    <div class="list-group list-group-flush">
+        {% for s in solicitudes %}{{ tarjeta(s) }}{% else %}
         <div class="list-group-item text-center text-muted py-5">No hay solicitudes{% if filtro_estado or filtro_q %} con estos filtros{% endif %}.</div>
         {% endfor %}
     </div>

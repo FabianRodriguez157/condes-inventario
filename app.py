@@ -25,6 +25,9 @@ def _ensure_schema_columns():
     """Agrega columnas nuevas si se conecta a una base de datos existente de versiones previas."""
     inspector = inspect(db.engine)
     migrations = {
+        'solicitudes': {
+            'motivo': 'VARCHAR(200)',
+        },
         'usuarios': {
             'ubicacion_asignada': 'VARCHAR(120)',
         },

@@ -1,6 +1,53 @@
 {% extends "base.html" %}
 
 {% block content %}
+<!-- Gestión de almaceneros: sección separada, por encima de los catálogos -->
+<div class="card shadow-sm mb-5" style="border-left: 6px solid var(--condes-amber); background: #fffbeb;">
+    <div class="card-body p-4">
+        <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 mb-3">
+            <div>
+                <h4 class="fw-bold mb-0"><i class="bi bi-person-gear text-warning me-2"></i>Gestión de Almaceneros</h4>
+                <p class="text-muted small mb-0">Asigna cada almacenero a la obra o almacén donde registrará sus ingresos y salidas. Las cuentas las crea el Super Administrador.</p>
+            </div>
+            <span class="badge bg-dark fs-6">{{ almaceneros|selectattr('ubicacion_asignada')|list|length }} / {{ almaceneros|length }} asignados</span>
+        </div>
+        {% if almaceneros %}
+        <div class="row g-3">
+            {% for alm in almaceneros %}
+            <div class="col-md-6 col-xl-4">
+                <form method="POST" action="{{ url_for('inventory.asignar_almacenero') }}" class="bg-white rounded-3 border p-3 h-100 d-flex flex-column gap-2">
+                    <input type="hidden" name="usuario_id" value="{{ alm.id }}">
+                    <div class="d-flex align-items-center gap-2">
+                        <i class="bi bi-person-circle fs-3 text-condes"></i>
+                        <div class="lh-sm">
+                            <div class="fw-semibold">{{ alm.nombre_completo }}</div>
+                            <div class="small text-muted">{{ alm.username }}{% if not alm.activo %} · <span class="badge bg-secondary">Inactivo</span>{% endif %}</div>
+                        </div>
+                        {% if alm.ubicacion_asignada %}
+                        <span class="badge bg-success ms-auto"><i class="bi bi-geo-alt"></i> {{ alm.ubicacion_asignada }}</span>
+                        {% else %}
+                        <span class="badge bg-danger-subtle text-danger border border-danger-subtle ms-auto">Sin asignar</span>
+                        {% endif %}
+                    </div>
+                    <div class="input-group input-group-sm mt-auto">
+                        <select name="ubicacion" class="form-select" aria-label="Obra o almacén de {{ alm.nombre_completo }}">
+                            <option value="">— Sin asignar —</option>
+                            {% for ub in ubicaciones_lista %}
+                            <option value="{{ ub }}" {% if alm.ubicacion_asignada == ub %}selected{% endif %}>{{ ub }}</option>
+                            {% endfor %}
+                        </select>
+                        <button type="submit" class="btn btn-dark">Asignar</button>
+                    </div>
+                </form>
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <div class="text-muted">Aún no hay usuarios con rol Almacenero. Pide al Super Administrador que los cree.</div>
+        {% endif %}
+    </div>
+</div>
+
 <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 gap-2">
     <div>
         <h2 class="fw-bold mb-0"><i class="bi bi-list-ul text-warning me-2"></i>Catálogos y Desplegables</h2>
@@ -120,41 +167,6 @@
                 </div>
             </div>
             {% endfor %}
-
-            <!-- Almaceneros asignados a obra / almacén -->
-            <div class="col-12">
-                <div class="card shadow-sm">
-                    <div class="card-header bg-dark text-white fw-semibold small">
-                        <i class="bi bi-person-gear text-warning me-1"></i>Almaceneros por Obra / Almacén
-                    </div>
-                    <div class="card-body">
-                        <p class="small text-muted mb-2">Cada almacenero registra ingresos y salidas solo en la obra o almacén que se le asigne aquí. Las cuentas las crea el Super Administrador.</p>
-                        {% for alm in almaceneros %}
-                        <form method="POST" action="{{ url_for('inventory.asignar_almacenero') }}" class="row g-2 align-items-center py-1 border-bottom">
-                            <input type="hidden" name="usuario_id" value="{{ alm.id }}">
-                            <div class="col-md-5 small">
-                                <span class="fw-semibold">{{ alm.nombre_completo }}</span>
-                                <span class="text-muted">({{ alm.username }})</span>
-                                {% if not alm.activo %}<span class="badge bg-secondary ms-1">Inactivo</span>{% endif %}
-                            </div>
-                            <div class="col-8 col-md-5">
-                                <select name="ubicacion" class="form-select form-select-sm" aria-label="Obra o almacén de {{ alm.nombre_completo }}">
-                                    <option value="">— Sin asignar —</option>
-                                    {% for ub in ubicaciones_lista %}
-                                    <option value="{{ ub }}" {% if alm.ubicacion_asignada == ub %}selected{% endif %}>{{ ub }}</option>
-                                    {% endfor %}
-                                </select>
-                            </div>
-                            <div class="col-4 col-md-2">
-                                <button type="submit" class="btn btn-dark btn-sm w-100">Asignar</button>
-                            </div>
-                        </form>
-                        {% else %}
-                        <div class="small text-muted">Aún no hay usuarios con rol Almacenero. Pide al Super Administrador que los cree.</div>
-                        {% endfor %}
-                    </div>
-                </div>
-            </div>
         </div>
     </div>
 </div>

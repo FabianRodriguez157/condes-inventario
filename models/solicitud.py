@@ -11,6 +11,8 @@ ESTADOS_SOLICITUD = {
 }
 # Estados que puede poner el almacenero / jefe al responder
 ESTADOS_RESPUESTA = ('aceptada', 'en_espera', 'negada')
+# Solo se puede responder (o cambiar la respuesta) mientras esté pendiente o en espera
+ESTADOS_ABIERTOS = ('pendiente', 'en_espera')
 
 
 class Solicitud(db.Model):
@@ -22,7 +24,8 @@ class Solicitud(db.Model):
     insumo_id = db.Column(db.Integer, db.ForeignKey('insumos.id', ondelete='CASCADE'), nullable=False)
     cantidad = db.Column(db.Integer, nullable=False)
     obra = db.Column(db.String(120), nullable=False)  # destino de los materiales
-    mensaje = db.Column(db.Text, nullable=True)
+    motivo = db.Column(db.String(200), nullable=True)  # del catálogo de motivos de salida
+    mensaje = db.Column(db.Text, nullable=True)  # descripción libre
     estado = db.Column(db.String(20), nullable=False, default='pendiente', index=True)
     respuesta = db.Column(db.Text, nullable=True)
     respondido_por_id = db.Column(db.Integer, db.ForeignKey('usuarios.id'), nullable=True)
@@ -40,6 +43,10 @@ class Solicitud(db.Model):
     @property
     def numero(self):
         return f'SOL-{self.id:04d}'
+
+    @property
+    def abierta(self):
+        return self.estado in ESTADOS_ABIERTOS
 
     @property
     def estado_etiqueta(self):
