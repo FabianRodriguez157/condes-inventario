@@ -85,20 +85,12 @@
                     </div>
 
                     <div class="row g-3 mb-3">
-                        {% if accion == 'Agregar' %}
-                        <div class="col-md-4">
-                            <label class="form-label fw-semibold">Stock Inicial (Opcional)</label>
-                            <input type="number" name="cantidad_inicial" class="form-control" min="0" value="0">
-                            <div class="form-text">Si es &gt; 0 genera entrada automática en Kardex.</div>
-                        </div>
-                        {% endif %}
                         <div class="col-md-4">
                             <label class="form-label fw-semibold">Stock Mínimo (Alerta)</label>
                             <input type="number" name="stock_minimo" class="form-control" min="0" value="{{ insumo.stock_minimo if insumo else 10 }}">
                         </div>
-                        <div class="col-md-4">
-                            <label class="form-label fw-semibold">Costo Unitario Ref. (S/)</label>
-                            <input type="number" name="precio_unitario" class="form-control" min="0" step="0.01" value="{{ insumo.precio_unitario if insumo else 0 }}">
+                        <div class="col-md-8 d-flex align-items-end">
+                            <div class="form-text"><i class="bi bi-info-circle me-1"></i>El stock y el costo se cargan con cada <strong>Ingreso</strong>, adjuntando su comprobante. El valor del ítem es el costo promedio de sus ingresos.</div>
                         </div>
                     </div>
 

@@ -102,6 +102,10 @@ class Movimiento(db.Model):
     responsable_nombre = db.Column(db.String(120), nullable=True)
     documento = db.Column(db.String(80), nullable=True)
     fecha = db.Column(db.DateTime, default=datetime.now)
+    # Conformidad de ingreso (solo ENTRADA)
+    costo_unitario = db.Column(db.Float, nullable=True)
+    comprobante_numero = db.Column(db.String(20), nullable=True)
+    comprobante_archivo = db.Column(db.String(255), nullable=True)
 
     @property
     def responsable_texto(self):

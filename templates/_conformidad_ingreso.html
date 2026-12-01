@@ -1,0 +1,89 @@
+{# Sección de conformidad de ingreso: se muestra solo para ENTRADA. Requiere enctype multipart en el form. #}
+<div id="seccionConformidad" class="border border-success-subtle rounded-3 p-3 mb-3 d-none" style="background:#f0fdf4">
+    <div class="fw-semibold text-success mb-2"><i class="bi bi-patch-check me-1"></i>Conformidad de ingreso</div>
+
+    <div class="row g-2 mb-2">
+        <div class="col-7">
+            <label class="form-label small mb-1" for="inputCompNumero">N° Comprobante / Guía de remisión</label>
+            <div class="input-group">
+                <span class="input-group-text">N°</span>
+                <input type="text" name="comprobante_numero" id="inputCompNumero" class="form-control"
+                       placeholder="000-000000" inputmode="numeric" maxlength="10"
+                       pattern="\d{3}-\d{6}" title="Formato 000-000000" autocomplete="off">
+            </div>
+        </div>
+        <div class="col-5">
+            <label class="form-label small mb-1" for="inputCostoUnit">Valor unitario (S/)</label>
+            <input type="number" name="costo_unitario" id="inputCostoUnit" class="form-control"
+                   min="0" step="0.01" placeholder="0.00">
+        </div>
+    </div>
+
+    <label class="form-label small mb-1">Archivo del comprobante</label>
+    <input type="file" name="comprobante_archivo" id="inputCompArchivo" class="d-none"
+           accept="application/pdf,image/*,.pdf,.jpg,.jpeg,.png,.webp,.heic,.heif">
+    <input type="file" name="comprobante_camara" id="inputCompCamara" class="d-none"
+           accept="image/*" capture="environment">
+    <div class="d-flex gap-2 flex-wrap">
+        <button type="button" class="btn btn-outline-dark btn-sm" onclick="document.getElementById('inputCompArchivo').click()">
+            <i class="bi bi-upload me-1"></i>Subir archivo
+        </button>
+        <button type="button" class="btn btn-outline-dark btn-sm" onclick="document.getElementById('inputCompCamara').click()">
+            <i class="bi bi-camera me-1"></i>Tomar foto
+        </button>
+    </div>
+    <div id="compSeleccionado" class="small mt-2 text-muted">Ningún archivo adjunto.</div>
+    <div id="compError" class="small mt-1 text-danger d-none">Adjunta el comprobante (archivo o foto) para registrar el ingreso.</div>
+</div>
+
+<script>
+(function () {
+    const seccion = document.getElementById('seccionConformidad');
+    const numero = document.getElementById('inputCompNumero');
+    const costo = document.getElementById('inputCostoUnit');
+    const archivo = document.getElementById('inputCompArchivo');
+    const camara = document.getElementById('inputCompCamara');
+    const info = document.getElementById('compSeleccionado');
+    const error = document.getElementById('compError');
+    const form = seccion.closest('form');
+
+    numero.addEventListener('input', () => {
+        const d = numero.value.replace(/\D/g, '').slice(0, 9);
+        numero.value = d.length > 3 ? d.slice(0, 3) + '-' + d.slice(3) : d;
+    });
+
+    function alElegir(origen, otro) {
+        if (origen.files.length) {
+            otro.value = '';
+            const f = origen.files[0];
+            const mb = (f.size / 1048576).toFixed(1);
+            info.className = 'small mt-2 text-success';
+            info.textContent = '📎 ' + f.name + ' (' + mb + ' MB)';
+            error.classList.add('d-none');
+        }
+    }
+    archivo.addEventListener('change', () => alElegir(archivo, camara));
+    camara.addEventListener('change', () => alElegir(camara, archivo));
+
+    window.setConformidadIngreso = function (activo) {
+        seccion.classList.toggle('d-none', !activo);
+        numero.required = activo;
+        costo.required = activo;
+        if (!activo) {
+            numero.value = ''; costo.value = ''; archivo.value = ''; camara.value = '';
+            info.className = 'small mt-2 text-muted';
+            info.textContent = 'Ningún archivo adjunto.';
+            error.classList.add('d-none');
+        }
+    };
+
+    form.addEventListener('submit', (ev) => {
+        if (seccion.classList.contains('d-none')) return;
+        if (!archivo.files.length && !camara.files.length) {
+            ev.preventDefault();
+            error.classList.remove('d-none');
+            error.scrollIntoView({ block: 'center' });
+        }
+    });
+})();
+</script>

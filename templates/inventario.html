@@ -165,7 +165,7 @@
 <div class="modal fade" id="modalMov" tabindex="-1">
     <div class="modal-dialog">
         <div class="modal-content">
-            <form action="{{ url_for('inventory.movimiento') }}" method="POST">
+            <form action="{{ url_for('inventory.movimiento') }}" method="POST" enctype="multipart/form-data">
                 <div class="modal-header">
                     <h5 class="modal-title fw-bold" id="modalTitle">Movimiento de Kardex</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
@@ -188,6 +188,8 @@
                             <input type="text" name="documento" id="inputDocumento" class="form-control bg-light fw-bold" readonly>
                         </div>
                     </div>
+
+                    {% include '_conformidad_ingreso.html' %}
 
                     <div class="mb-3">
                         <label class="form-label">Obra / Almacén</label>
@@ -298,6 +300,7 @@
         toggleModalOtro('selectObra', 'wrapObraOtro', 'inputObraOtro');
         toggleModalOtro('selectResponsable', 'wrapRespOtro', 'inputRespOtro');
         cargarMotivos(tipo);
+        setConformidadIngreso(tipo === 'ENTRADA');
 
         const titleEl = document.getElementById('modalTitle');
         const submitBtn = document.getElementById('btnGuardarMov');

@@ -1,7 +1,8 @@
 import difflib
 import io
+import os
 import unicodedata
-from flask import Blueprint, flash, g, jsonify, make_response, redirect, render_template, request, url_for
+from flask import Blueprint, abort, flash, g, jsonify, make_response, redirect, render_template, request, send_file, url_for
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import landscape, letter
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
@@ -10,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 
 from models.usuario import ROLES_SELECTOR
 from routes.auth import solo_roles
+from routes.comprobantes import MIMETYPES, guardar_comprobante, numero_valido, ruta_comprobante
 from routes.pdf_utils import (
     EMPRESA_PDF_AUTOR,
     cabecera_pdf_inline,
@@ -175,9 +177,7 @@ def agregar():
                 flash('Debes seleccionar o especificar un material/equipo.', 'danger')
                 return redirect(url_for('inventory.agregar'))
 
-            cantidad_inicial = max(0, _parse_int(request.form.get('cantidad_inicial'), 0))
             stock_minimo = max(0, _parse_int(request.form.get('stock_minimo'), 10))
-            precio_unitario = max(0.0, _parse_float(request.form.get('precio_unitario'), 0.0))
             codigo_generado = siguiente_codigo_insumo(categoria)
 
             nuevo = Insumo(
@@ -188,30 +188,14 @@ def agregar():
                 ubicacion=ubicacion,
                 observaciones=(request.form.get('observaciones') or '').strip(),
                 estado=request.form['estado'],
-                cantidad_actual=cantidad_inicial,
+                cantidad_actual=0,
                 stock_minimo=stock_minimo,
-                precio_unitario=precio_unitario,
+                precio_unitario=0.0,
             )
             db.session.add(nuevo)
-            db.session.flush()
-
-            if cantidad_inicial > 0:
-                mov_inicial = Movimiento(
-                    insumo_id=nuevo.id,
-                    tipo='ENTRADA',
-                    cantidad=cantidad_inicial,
-                    saldo_anterior=0,
-                    saldo_resultante=cantidad_inicial,
-                    motivo='Stock inicial de almacén',
-                    obra_proyecto=nuevo.ubicacion or 'Almacén Central',
-                    responsable='Jefe de Almacén',
-                    responsable_nombre=g.usuario.nombre_completo,
-                    documento=siguiente_codigo_movimiento('ENTRADA'),
-                )
-                db.session.add(mov_inicial)
 
             db.session.commit()
-            flash(f'Ítem registrado con código {codigo_generado} en el inventario.', 'success')
+            flash(f'Ítem registrado con código {codigo_generado}. Carga su stock con un Ingreso adjuntando el comprobante.', 'success')
             return redirect(url_for('inventory.lista'))
         except IntegrityError:
             db.session.rollback()
@@ -242,7 +226,6 @@ def editar(id):
             insumo.observaciones = (request.form.get('observaciones') or '').strip()
             insumo.estado = request.form['estado']
             insumo.stock_minimo = max(0, _parse_int(request.form.get('stock_minimo'), insumo.stock_minimo or 10))
-            insumo.precio_unitario = max(0.0, _parse_float(request.form.get('precio_unitario'), insumo.precio_unitario or 0.0))
 
             db.session.commit()
             flash('Datos del ítem actualizados correctamente.', 'info')
@@ -283,6 +266,21 @@ def movimiento():
         flash('Indica el nombre de la persona responsable del movimiento.', 'danger')
         return redirect(next_url)
 
+    costo_unitario = None
+    comprobante_numero = None
+    if tipo == 'ENTRADA':
+        comprobante_numero = (request.form.get('comprobante_numero') or '').strip()
+        if not numero_valido(comprobante_numero):
+            flash('Ingresa el N° del comprobante o guía con el formato 000-000000.', 'danger')
+            return redirect(next_url)
+        costo_unitario = _parse_float(request.form.get('costo_unitario'), -1.0)
+        if costo_unitario < 0:
+            flash('Ingresa el valor unitario del ítem ingresado.', 'danger')
+            return redirect(next_url)
+        archivo = request.files.get('comprobante_archivo')
+        if archivo is None or not archivo.filename:
+            archivo = request.files.get('comprobante_camara')
+
     saldo_anterior = insumo.cantidad_actual or 0
 
     if tipo == 'SALIDA':
@@ -292,6 +290,16 @@ def movimiento():
         saldo_resultante = saldo_anterior - cantidad
     else:
         saldo_resultante = saldo_anterior + cantidad
+
+    comprobante_archivo = None
+    if tipo == 'ENTRADA':
+        comprobante_archivo, error = guardar_comprobante(archivo)
+        if error:
+            flash(error, 'danger')
+            return redirect(next_url)
+        # Costo promedio ponderado: el valor del ítem se actualiza con cada ingreso
+        valor_previo = saldo_anterior * (insumo.precio_unitario or 0.0)
+        insumo.precio_unitario = round((valor_previo + cantidad * costo_unitario) / saldo_resultante, 4)
 
     insumo.cantidad_actual = saldo_resultante
     documento_generado = siguiente_codigo_movimiento(tipo)
@@ -307,15 +315,43 @@ def movimiento():
         responsable=responsable,
         responsable_nombre=responsable_nombre,
         documento=documento_generado,
+        costo_unitario=costo_unitario,
+        comprobante_numero=comprobante_numero,
+        comprobante_archivo=comprobante_archivo,
     )
     db.session.add(nuevo_mov)
-    db.session.commit()
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        ruta = ruta_comprobante(comprobante_archivo)
+        if ruta:
+            os.remove(ruta)
+        flash('No se pudo registrar el movimiento. Intenta nuevamente.', 'danger')
+        return redirect(next_url)
 
     flash(
         f'Kardex actualizado ({documento_generado}): {tipo} de {cantidad} {insumo.unidad} en "{insumo.nombre}". Saldo actual: {saldo_resultante}.',
         'success',
     )
     return redirect(next_url)
+
+
+@inventory_bp.route('/comprobante/<int:mov_id>')
+def ver_comprobante(mov_id):
+    mov = Movimiento.query.get_or_404(mov_id)
+    ruta = ruta_comprobante(mov.comprobante_archivo)
+    if not ruta:
+        abort(404)
+    ext = mov.comprobante_archivo.rsplit('.', 1)[-1].lower()
+    nombre = f"Comprobante {mov.comprobante_numero or mov.documento}.{ext}"
+    return send_file(ruta, mimetype=MIMETYPES.get(ext, 'application/octet-stream'), download_name=nombre)
+
+
+@inventory_bp.app_errorhandler(413)
+def archivo_muy_grande(_err):
+    flash('El archivo adjunto es demasiado grande (máximo 15 MB).', 'danger')
+    return redirect(request.referrer or url_for('inventory.lista'))
 
 
 @inventory_bp.route('/catalogos', methods=['GET', 'POST'])

@@ -31,6 +31,9 @@ services:
       SUPERADMIN_USER: ${SUPERADMIN_USER:-equipoti}
       SUPERADMIN_INITIAL_PASSWORD: ${SUPERADMIN_INITIAL_PASSWORD:-}
       SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
+      COMPROBANTES_DIR: /app/comprobantes
+    volumes:
+      - comprobantes_data:/app/comprobantes
 
   cloudflared:
     image: cloudflare/cloudflared:latest
@@ -43,3 +46,4 @@ services:
 
 volumes:
   postgres_data:
+  comprobantes_data:

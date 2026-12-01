@@ -30,3 +30,7 @@ class Config:
     SESSION_COOKIE_SECURE = os.environ.get('SESSION_COOKIE_SECURE', 'false').lower() == 'true'
     PERMANENT_SESSION_LIFETIME = timedelta(hours=8)
     SQLALCHEMY_TRACK_MODIFICATIONS = False
+
+    # Comprobantes de ingreso (guías / facturas). En Docker va en un volumen persistente.
+    COMPROBANTES_DIR = os.environ.get('COMPROBANTES_DIR', '')
+    MAX_CONTENT_LENGTH = 15 * 1024 * 1024  # 15 MB por envío

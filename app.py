@@ -35,6 +35,9 @@ def _ensure_schema_columns():
             'responsable': 'VARCHAR(100)',
             'responsable_nombre': 'VARCHAR(120)',
             'documento': 'VARCHAR(80)',
+            'costo_unitario': 'FLOAT',
+            'comprobante_numero': 'VARCHAR(20)',
+            'comprobante_archivo': 'VARCHAR(255)',
         },
     }
     with db.engine.begin() as conn:

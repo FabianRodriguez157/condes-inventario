@@ -67,7 +67,16 @@
                         <span class="fw-semibold">{{ mov.insumo.nombre }}</span>
                         <small class="text-muted d-block">{{ mov.insumo.codigo }}</small>
                     </td>
-                    <td class="small">{{ mov.documento or '-' }}</td>
+                    <td class="small">
+                        {{ mov.documento or '-' }}
+                        {% if mov.comprobante_numero %}
+                        <div>
+                            {% if mov.comprobante_archivo %}
+                            <a href="{{ url_for('inventory.ver_comprobante', mov_id=mov.id) }}" target="_blank" rel="noopener" class="text-decoration-none"><i class="bi bi-paperclip"></i>N° {{ mov.comprobante_numero }}</a>
+                            {% else %}N° {{ mov.comprobante_numero }}{% endif %}
+                        </div>
+                        {% endif %}
+                    </td>
                     <td class="small">{{ mov.obra_proyecto or '-' }}</td>
                     <td class="small">{{ mov.responsable_texto or '-' }}</td>
                     <td class="small">{{ mov.motivo }}</td>
