@@ -299,7 +299,7 @@
         toggleModalOtro('selectObra', 'wrapObraOtro', 'inputObraOtro');
         toggleModalOtro('selectResponsable', 'wrapRespOtro', 'inputRespOtro');
         cargarMotivos(tipo);
-        setConformidadIngreso(tipo === 'ENTRADA');
+        setConformidad(tipo);
 
         const titleEl = document.getElementById('modalTitle');
         const submitBtn = document.getElementById('btnGuardarMov');

@@ -1,10 +1,28 @@
-{# Sección de conformidad de ingreso: se muestra solo para ENTRADA. Requiere enctype multipart en el form. #}
+{# Conformidad del movimiento. ENTRADA: comprobante del proveedor. SALIDA: vale emitido por el sistema, firmado y adjuntado.
+   Requiere enctype multipart en el form y la variable siguiente_salida en el contexto. #}
 <div id="seccionConformidad" class="border border-success-subtle rounded-3 p-3 mb-3 d-none" style="background:#f0fdf4">
-    <div class="fw-semibold text-success mb-2"><i class="bi bi-patch-check me-1"></i>Conformidad de ingreso</div>
+    <div class="fw-semibold text-success mb-2" id="confTitulo"><i class="bi bi-patch-check me-1"></i>Conformidad de ingreso</div>
+
+    {# --- Solo SALIDA: quién recibe y paso 1 generar vale --- #}
+    <div id="confSalida" class="d-none">
+        <div class="mb-2">
+            <label class="form-label small mb-1" for="inputReceptor">Recibido por (nombre de quien recibe los materiales)</label>
+            <input type="text" name="receptor_nombre" id="inputReceptor" class="form-control" maxlength="120"
+                   placeholder="Nombre de la persona que recibe" data-similar="responsable_nombre" autocomplete="off">
+        </div>
+        <div class="small text-muted mb-1"><strong>Paso 1:</strong> genera el vale, imprímelo y hazlo firmar.</div>
+        <button type="button" class="btn btn-dark btn-sm mb-1" id="btnGenerarVale">
+            <i class="bi bi-file-earmark-pdf me-1"></i>Generar vale de salida (PDF)
+        </button>
+        <button type="submit" id="btnValeOculto" class="d-none" formaction="{{ url_for('inventory.vale_salida') }}" formtarget="_blank" formnovalidate></button>
+        <div id="valeGenerado" class="small text-success d-none"><i class="bi bi-check-circle"></i> Vale <span id="valeNumero"></span> generado. Si cambias algún dato, vuelve a generarlo.</div>
+        <hr class="my-2">
+        <div class="small text-muted mb-1"><strong>Paso 2:</strong> adjunta el vale firmado.</div>
+    </div>
 
     <div class="row g-2 mb-2">
         <div class="col-7">
-            <label class="form-label small mb-1" for="inputCompNumero">N° Comprobante / Guía de remisión</label>
+            <label class="form-label small mb-1" for="inputCompNumero" id="confNumeroLabel">N° Comprobante / Guía de remisión</label>
             <div class="input-group">
                 <span class="input-group-text">N°</span>
                 <input type="text" name="comprobante_numero" id="inputCompNumero" class="form-control"
@@ -12,77 +30,146 @@
                        pattern="\d{3}-\d{6}" title="Formato 000-000000" autocomplete="off">
             </div>
         </div>
-        <div class="col-5">
+        <div class="col-5" id="confCostoWrap">
             <label class="form-label small mb-1" for="inputCostoUnit">Valor unitario (S/)</label>
             <input type="number" name="costo_unitario" id="inputCostoUnit" class="form-control"
                    min="0" step="0.01" placeholder="0.00">
         </div>
     </div>
 
-    <label class="form-label small mb-1">Archivo del comprobante</label>
+    <label class="form-label small mb-1" id="confArchivoLabel">Archivo del comprobante</label>
     <input type="file" name="comprobante_archivo" id="inputCompArchivo" class="d-none"
            accept="application/pdf,image/*,.pdf,.jpg,.jpeg,.png,.webp,.heic,.heif">
     <input type="file" name="comprobante_camara" id="inputCompCamara" class="d-none"
            accept="image/*" capture="environment">
     <div class="d-flex gap-2 flex-wrap">
-        <button type="button" class="btn btn-outline-dark btn-sm" onclick="document.getElementById('inputCompArchivo').click()">
+        <button type="button" class="btn btn-outline-dark btn-sm conf-adjuntar" onclick="document.getElementById('inputCompArchivo').click()">
             <i class="bi bi-upload me-1"></i>Subir archivo
         </button>
-        <button type="button" class="btn btn-outline-dark btn-sm" onclick="document.getElementById('inputCompCamara').click()">
+        <button type="button" class="btn btn-outline-dark btn-sm conf-adjuntar" onclick="document.getElementById('inputCompCamara').click()">
             <i class="bi bi-camera me-1"></i>Tomar foto
         </button>
     </div>
     <div id="compSeleccionado" class="small mt-2 text-muted">Ningún archivo adjunto.</div>
-    <div id="compError" class="small mt-1 text-danger d-none">Adjunta el comprobante (archivo o foto) para registrar el ingreso.</div>
+    <div id="compError" class="small mt-1 text-danger d-none"></div>
 </div>
 
 <script>
 (function () {
-    const seccion = document.getElementById('seccionConformidad');
-    const numero = document.getElementById('inputCompNumero');
-    const costo = document.getElementById('inputCostoUnit');
-    const archivo = document.getElementById('inputCompArchivo');
-    const camara = document.getElementById('inputCompCamara');
-    const info = document.getElementById('compSeleccionado');
-    const error = document.getElementById('compError');
+    const SIGUIENTE_SALIDA = {{ siguiente_salida | tojson }};
+    const $ = (id) => document.getElementById(id);
+    const seccion = $('seccionConformidad');
+    const numero = $('inputCompNumero');
+    const costo = $('inputCostoUnit');
+    const receptor = $('inputReceptor');
+    const archivo = $('inputCompArchivo');
+    const camara = $('inputCompCamara');
+    const info = $('compSeleccionado');
+    const error = $('compError');
+    const btnVale = $('btnGenerarVale');
+    const btnValeOculto = $('btnValeOculto');
     const form = seccion.closest('form');
+    let modo = null;
+    let valeGenerado = false;
 
     numero.addEventListener('input', () => {
+        if (modo !== 'ENTRADA') return;
         const d = numero.value.replace(/\D/g, '').slice(0, 9);
         numero.value = d.length > 3 ? d.slice(0, 3) + '-' + d.slice(3) : d;
     });
+
+    function mostrarError(msg) {
+        error.textContent = msg;
+        error.classList.remove('d-none');
+        error.scrollIntoView({ block: 'center' });
+    }
+
+    function limpiarArchivo() {
+        archivo.value = ''; camara.value = '';
+        info.className = 'small mt-2 text-muted';
+        info.textContent = 'Ningún archivo adjunto.';
+    }
 
     function alElegir(origen, otro) {
         if (origen.files.length) {
             otro.value = '';
             const f = origen.files[0];
-            const mb = (f.size / 1048576).toFixed(1);
             info.className = 'small mt-2 text-success';
-            info.textContent = '📎 ' + f.name + ' (' + mb + ' MB)';
+            info.textContent = '📎 ' + f.name + ' (' + (f.size / 1048576).toFixed(1) + ' MB)';
             error.classList.add('d-none');
         }
     }
     archivo.addEventListener('change', () => alElegir(archivo, camara));
     camara.addEventListener('change', () => alElegir(camara, archivo));
 
-    window.setConformidadIngreso = function (activo) {
-        seccion.classList.toggle('d-none', !activo);
-        numero.required = activo;
-        costo.required = activo;
-        if (!activo) {
-            numero.value = ''; costo.value = ''; archivo.value = ''; camara.value = '';
-            info.className = 'small mt-2 text-muted';
-            info.textContent = 'Ningún archivo adjunto.';
-            error.classList.add('d-none');
-        }
+    // Si cambian los datos del retiro después de generar el vale, hay que regenerarlo
+    function alCambiarDatos(ev) {
+        if (modo === 'SALIDA' && valeGenerado && ev.target.type !== 'file' && ev.target !== numero) marcarValePendiente();
+    }
+    form.addEventListener('input', alCambiarDatos);
+    form.addEventListener('change', alCambiarDatos);
+
+    function marcarValePendiente() {
+        valeGenerado = false;
+        numero.value = '';
+        $('valeGenerado').classList.add('d-none');
+        document.querySelectorAll('.conf-adjuntar').forEach(b => b.disabled = true);
+    }
+
+    btnVale.addEventListener('click', () => {
+        receptor.required = true;
+        if (!form.reportValidity()) return;
+        form.requestSubmit(btnValeOculto);
+        valeGenerado = true;
+        numero.value = SIGUIENTE_SALIDA;
+        $('valeNumero').textContent = SIGUIENTE_SALIDA;
+        $('valeGenerado').classList.remove('d-none');
+        document.querySelectorAll('.conf-adjuntar').forEach(b => b.disabled = false);
+        error.classList.add('d-none');
+    });
+
+    window.setConformidad = function (tipo) {
+        modo = tipo;
+        const esEntrada = tipo === 'ENTRADA';
+        const esSalida = tipo === 'SALIDA';
+        seccion.classList.remove('d-none');
+        numero.value = ''; costo.value = ''; receptor.value = '';
+        limpiarArchivo();
+        error.classList.add('d-none');
+        valeGenerado = false;
+        $('valeGenerado').classList.add('d-none');
+
+        $('confSalida').classList.toggle('d-none', !esSalida);
+        $('confCostoWrap').classList.toggle('d-none', !esEntrada);
+        costo.required = esEntrada;
+        receptor.required = esSalida;
+        numero.required = esEntrada;
+        numero.readOnly = esSalida;
+        numero.classList.toggle('bg-light', esSalida);
+        numero.pattern = esEntrada ? '\\d{3}-\\d{6}' : '.*';
+        numero.placeholder = esEntrada ? '000-000000' : 'Se asigna al generar el vale';
+        $('confNumeroLabel').textContent = esEntrada ? 'N° Comprobante / Guía de remisión' : 'N° Vale de salida';
+        $('confArchivoLabel').textContent = esEntrada ? 'Archivo del comprobante' : 'Vale firmado';
+        $('confTitulo').innerHTML = esEntrada
+            ? '<i class="bi bi-patch-check me-1"></i>Conformidad de ingreso'
+            : '<i class="bi bi-patch-check me-1"></i>Conformidad de salida';
+        document.querySelectorAll('.conf-adjuntar').forEach(b => b.disabled = esSalida);
     };
+    // Compatibilidad con el nombre anterior
+    window.setConformidadIngreso = (activo) => window.setConformidad(activo ? 'ENTRADA' : 'SALIDA');
 
     form.addEventListener('submit', (ev) => {
-        if (seccion.classList.contains('d-none')) return;
+        if (ev.submitter === btnValeOculto) return;
+        if (modo === 'SALIDA' && !valeGenerado) {
+            ev.preventDefault();
+            mostrarError('Primero genera el vale de salida, hazlo firmar y adjúntalo.');
+            return;
+        }
         if (!archivo.files.length && !camara.files.length) {
             ev.preventDefault();
-            error.classList.remove('d-none');
-            error.scrollIntoView({ block: 'center' });
+            mostrarError(modo === 'SALIDA'
+                ? 'Adjunta el vale firmado (archivo o foto) para registrar la salida.'
+                : 'Adjunta el comprobante (archivo o foto) para registrar el ingreso.');
         }
     });
 })();

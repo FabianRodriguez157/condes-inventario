@@ -38,6 +38,8 @@ def _ensure_schema_columns():
             'costo_unitario': 'FLOAT',
             'comprobante_numero': 'VARCHAR(20)',
             'comprobante_archivo': 'VARCHAR(255)',
+            'receptor_nombre': 'VARCHAR(120)',
+            'codigo_verificacion': 'VARCHAR(20)',
         },
     }
     with db.engine.begin() as conn:

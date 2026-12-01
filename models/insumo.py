@@ -106,12 +106,19 @@ class Movimiento(db.Model):
     costo_unitario = db.Column(db.Float, nullable=True)
     comprobante_numero = db.Column(db.String(20), nullable=True)
     comprobante_archivo = db.Column(db.String(255), nullable=True)
+    # Vale de salida (solo SALIDA)
+    receptor_nombre = db.Column(db.String(120), nullable=True)
+    codigo_verificacion = db.Column(db.String(20), nullable=True)
 
     @property
     def responsable_texto(self):
         if self.responsable_nombre and self.responsable:
-            return f'{self.responsable_nombre} ({self.responsable})'
-        return self.responsable_nombre or self.responsable or ''
+            texto = f'{self.responsable_nombre} ({self.responsable})'
+        else:
+            texto = self.responsable_nombre or self.responsable or ''
+        if self.receptor_nombre:
+            texto += f' — Recibe: {self.receptor_nombre}'
+        return texto
 
 
 class Catalogo(db.Model):

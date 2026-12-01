@@ -95,7 +95,8 @@
                         {% if mov.comprobante_numero %}
                         <div>
                             {% if mov.comprobante_archivo %}
-                            <a href="{{ url_for('inventory.ver_comprobante', mov_id=mov.id) }}" target="_blank" rel="noopener" class="text-decoration-none"><i class="bi bi-paperclip"></i>N° {{ mov.comprobante_numero }}</a>
+                            <a href="{{ url_for('inventory.ver_comprobante', mov_id=mov.id) }}" target="_blank" rel="noopener" class="text-decoration-none"><i class="bi bi-paperclip"></i>{% if mov.tipo == 'SALIDA' %}Vale firmado{% else %}N° {{ mov.comprobante_numero }}{% endif %}</a>
+                            {% if mov.codigo_verificacion %}<div class="text-muted" style="font-size:.7rem" title="Código de verificación impreso en el vale">Verif. {{ mov.codigo_verificacion }}</div>{% endif %}
                             {% else %}N° {{ mov.comprobante_numero }}{% endif %}
                         </div>
                         {% endif %}
@@ -229,7 +230,7 @@
         lista.forEach(m => selectMotivo.add(new Option(m, m)));
         selectMotivo.add(new Option('Otro (especificar)...', '__OTRO__'));
         toggleKardexOtro('kardexSelectMotivo', 'wrapKardexMotivoOtro', 'inputKardexMotivoOtro');
-        setConformidadIngreso(tipo === 'ENTRADA');
+        setConformidad(tipo);
 
         if (tipo === 'ENTRADA') {
             title.innerText = 'Registrar Entrada — {{ insumo.nombre|e }}';

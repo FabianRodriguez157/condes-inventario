@@ -12,6 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from models.usuario import ROLES_SELECTOR
 from routes.auth import solo_roles
 from routes.comprobantes import MIMETYPES, guardar_comprobante, numero_valido, ruta_comprobante
+from routes.vale_salida import codigo_verificacion, generar_vale_pdf
 from routes.pdf_utils import (
     EMPRESA_PDF_AUTOR,
     cabecera_pdf_inline,
@@ -237,6 +238,52 @@ def editar(id):
     return render_template('agregar.html', accion='Editar', insumo=insumo, codigos_categoria={})
 
 
+def _datos_salida(form, insumo):
+    """Lee y valida los datos comunes de una salida. Devuelve (datos, error)."""
+    cantidad = _parse_int(form.get('cantidad'), 0)
+    datos = {
+        'cantidad': cantidad,
+        'motivo': _resolver_desplegable(form, 'motivo', 'Despacho a frente de obra'),
+        'obra': _resolver_desplegable(form, 'obra_proyecto', insumo.ubicacion or 'Almacén Central'),
+        'responsable': _resolver_desplegable(form, 'responsable', 'Jefe de Almacén'),
+        'responsable_nombre': ' '.join((form.get('responsable_nombre') or '').split())[:120],
+        'receptor_nombre': ' '.join((form.get('receptor_nombre') or '').split())[:120],
+    }
+    if cantidad <= 0:
+        return datos, 'Cantidad inválida.'
+    if not datos['responsable_nombre']:
+        return datos, 'Indica el nombre de la persona responsable del retiro.'
+    if not datos['receptor_nombre']:
+        return datos, 'Indica el nombre de la persona que recibe los materiales.'
+    if (insumo.cantidad_actual or 0) < cantidad:
+        return datos, f'Stock insuficiente para {insumo.nombre}. Disponible: {insumo.cantidad_actual or 0} {insumo.unidad}.'
+    return datos, None
+
+
+def _verificacion_salida(numero, insumo, datos):
+    return codigo_verificacion(numero, insumo.id, datos['cantidad'], datos['obra'],
+                               datos['responsable_nombre'], datos['receptor_nombre'])
+
+
+@inventory_bp.route('/salida/vale', methods=['POST'])
+def vale_salida():
+    insumo = Insumo.query.get_or_404(request.form.get('insumo_id'))
+    datos, error = _datos_salida(request.form, insumo)
+    if error:
+        return make_response(f'No se pudo generar el vale: {error}', 400, {'Content-Type': 'text/plain; charset=utf-8'})
+    numero = siguiente_codigo_movimiento('SALIDA')
+    pdf = generar_vale_pdf(
+        numero=numero, insumo=insumo, cantidad=datos['cantidad'], obra=datos['obra'], motivo=datos['motivo'],
+        responsable_nombre=datos['responsable_nombre'], responsable_cargo=datos['responsable'],
+        receptor_nombre=datos['receptor_nombre'], emitido_por=g.usuario.nombre_completo,
+        verificacion=_verificacion_salida(numero, insumo, datos),
+    )
+    response = make_response(pdf)
+    response.headers['Content-Type'] = 'application/pdf'
+    response.headers['Content-Disposition'] = cabecera_pdf_inline(f'Vale de salida {numero}.pdf')
+    return response
+
+
 @inventory_bp.route('/movimiento', methods=['POST'])
 def movimiento():
     insumo_id = request.form.get('insumo_id')
@@ -277,9 +324,26 @@ def movimiento():
         if costo_unitario < 0:
             flash('Ingresa el valor unitario del ítem ingresado.', 'danger')
             return redirect(next_url)
-        archivo = request.files.get('comprobante_archivo')
-        if archivo is None or not archivo.filename:
-            archivo = request.files.get('comprobante_camara')
+    receptor_nombre = None
+    verificacion = None
+    if tipo == 'SALIDA':
+        datos, error = _datos_salida(request.form, insumo)
+        if error:
+            flash(error, 'danger')
+            return redirect(next_url)
+        receptor_nombre = datos['receptor_nombre']
+        comprobante_numero = (request.form.get('comprobante_numero') or '').strip()
+        if not comprobante_numero:
+            flash('Primero genera el vale de salida, fírmalo y adjúntalo.', 'danger')
+            return redirect(next_url)
+        if comprobante_numero != siguiente_codigo_movimiento('SALIDA'):
+            flash(f'El vale {comprobante_numero} ya no es válido porque se registró otra salida mientras tanto. Genera un vale nuevo.', 'danger')
+            return redirect(next_url)
+        verificacion = _verificacion_salida(comprobante_numero, insumo, datos)
+
+    archivo = request.files.get('comprobante_archivo')
+    if archivo is None or not archivo.filename:
+        archivo = request.files.get('comprobante_camara')
 
     saldo_anterior = insumo.cantidad_actual or 0
 
@@ -291,12 +355,14 @@ def movimiento():
     else:
         saldo_resultante = saldo_anterior + cantidad
 
-    comprobante_archivo = None
+    if tipo == 'SALIDA' and (archivo is None or not archivo.filename):
+        flash('Adjunta el vale de salida firmado (archivo o foto).', 'danger')
+        return redirect(next_url)
+    comprobante_archivo, error = guardar_comprobante(archivo)
+    if error:
+        flash(error, 'danger')
+        return redirect(next_url)
     if tipo == 'ENTRADA':
-        comprobante_archivo, error = guardar_comprobante(archivo)
-        if error:
-            flash(error, 'danger')
-            return redirect(next_url)
         # Costo promedio ponderado: el valor del ítem se actualiza con cada ingreso
         valor_previo = saldo_anterior * (insumo.precio_unitario or 0.0)
         insumo.precio_unitario = round((valor_previo + cantidad * costo_unitario) / saldo_resultante, 4)
@@ -318,6 +384,8 @@ def movimiento():
         costo_unitario=costo_unitario,
         comprobante_numero=comprobante_numero,
         comprobante_archivo=comprobante_archivo,
+        receptor_nombre=receptor_nombre,
+        codigo_verificacion=verificacion,
     )
     db.session.add(nuevo_mov)
     try:
