@@ -141,11 +141,6 @@
                             <a href="{{ url_for('inventory.editar', id=item.id) }}" class="btn btn-warning btn-sm" title="Editar">
                                 <i class="bi bi-pencil"></i>
                             </a>
-                            <form action="{{ url_for('inventory.eliminar', id=item.id) }}" method="POST" class="d-inline" onsubmit="return confirm('¿Eliminar este ítem y todo su historial de Kardex?')">
-                                <button type="submit" class="btn btn-danger btn-sm" title="Eliminar">
-                                    <i class="bi bi-trash"></i>
-                                </button>
-                            </form>
                         </td>
                     </tr>
                     {% else %}

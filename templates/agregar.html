@@ -104,8 +104,20 @@
                             <i class="bi bi-check-lg me-1"></i>Guardar Cambios
                         </button>
                         <a href="{{ url_for('inventory.lista') }}" class="btn btn-outline-secondary">Cancelar</a>
+                        {% if accion == 'Editar' %}
+                        <button type="submit" form="formEliminar" class="btn btn-outline-danger ms-auto">
+                            <i class="bi bi-trash me-1"></i>Eliminar registro
+                        </button>
+                        {% endif %}
                     </div>
                 </form>
+                {% if accion == 'Editar' %}
+                <form id="formEliminar" action="{{ url_for('inventory.eliminar', id=insumo.id) }}" method="POST"
+                      data-nombre="{{ insumo.codigo }} — {{ insumo.nombre }}"
+                      onsubmit="return confirm('¿Estás seguro de que quieres eliminar el registro ' + this.dataset.nombre + '?
+
+Se borrará también todo su historial de Kardex y no se puede deshacer.')"></form>
+                {% endif %}
             </div>
         </div>
     </div>
