@@ -28,13 +28,14 @@
     </div>
 </div>
 
-<div class="d-flex justify-content-end mb-2">
+<div class="d-flex flex-column">
+<div class="d-flex justify-content-end mb-3 mb-md-2 order-2 order-md-1 selector-vista">
     <div class="btn-group btn-group-sm" role="group" aria-label="Tipo de vista">
         <a href="{{ url_for('inventory.lista', tipo=tipo, vista='resumen') }}" class="btn {% if vista != 'detallada' %}btn-dark{% else %}btn-outline-dark{% endif %}"><i class="bi bi-list-ul me-1"></i>Vista resumen</a>
         <a href="{{ url_for('inventory.lista', tipo=tipo, vista='detallada') }}" class="btn {% if vista == 'detallada' %}btn-dark{% else %}btn-outline-dark{% endif %}"><i class="bi bi-list-columns-reverse me-1"></i>Vista detallada</a>
     </div>
 </div>
-<ul class="nav nav-pills nav-fill mb-3 tabs-inventario">
+<ul class="nav nav-pills nav-fill mb-3 tabs-inventario order-1 order-md-2">
     <li class="nav-item">
         <a class="nav-link {% if tipo == 'materiales' %}active{% endif %}" href="{{ url_for('inventory.lista', tipo='materiales', vista=vista) }}">
             <i class="bi bi-bricks me-1"></i>Materiales y Consumibles
@@ -46,6 +47,7 @@
         </a>
     </li>
 </ul>
+</div>
 
 <button class="btn btn-outline-dark w-100 mb-2 d-md-none d-flex justify-content-between align-items-center" type="button"
         data-bs-toggle="collapse" data-bs-target="#filtrosInventario" aria-expanded="false" aria-controls="filtrosInventario">
@@ -161,7 +163,7 @@
 <div class="card shadow-sm">
     <div class="card-body p-0">
         <div class="table-responsive">
-            <table class="table tabla-tarjetas align-middle table-hover mb-0">
+            <table class="table tabla-tarjetas tabla-plegable align-middle table-hover mb-0">
                 <thead class="table-dark">
                     <tr>
                         <th class="text-center">ID</th>
@@ -178,30 +180,30 @@
                 <tbody>
                     {% for item in insumos %}
                     <tr>
-                        <td class="text-center fw-bold text-muted small text-nowrap">{{ item.codigo }}</td>
-                        <td>
+                        <td class="text-center fw-bold text-muted small text-nowrap extra">{{ item.codigo }}</td>
+                        <td class="c-nombre">
                             {% if g.usuario.solo_consulta %}
                             <span class="fw-bold">{{ item.nombre }}</span>
                             {% else %}
                             <a href="{{ url_for('inventory.ver_kardex', id=item.id) }}" class="link-detalle fw-bold" title="Ver detalle del ítem">{{ item.nombre }} <i class="bi bi-chevron-right small"></i></a>
                             {% endif %}
                             {% set colores = {'Operativo': 'success', 'Usado': 'secondary', 'Regular': 'warning text-dark', 'En Mantenimiento': 'info text-dark', 'Dañado': 'danger'} %}
-                            <div class="small text-muted mt-1">
+                            <div class="small text-muted mt-1 extra-movil">
                                 <i class="bi bi-award"></i> {{ item.marca or 'Genérico' }}
                                 <span class="badge bg-{{ colores.get(item.estado, 'secondary') }} ms-1">{{ item.estado }}</span>
                             </div>
                         </td>
-                        <td class="small">
+                        <td class="small c-ubic">
                             {% for ub in item.ubicaciones %}<div class="text-nowrap"><i class="bi bi-geo-alt text-muted"></i> {{ ub }}</div>
                             {% else %}<span class="text-muted">Sin stock</span>{% endfor %}
                         </td>
-                        <td><span class="badge bg-light text-dark border">{{ item.categoria }}</span></td>
-                        <td class="text-center">
+                        <td class="extra"><span class="badge bg-light text-dark border">{{ item.categoria }}</span></td>
+                        <td class="text-center c-cant">
                             <div class="fs-5 fw-bold {% if item.stock_bajo %}text-danger{% else %}text-dark{% endif %}">
                                 {{ item.cantidad_actual }} <small class="fs-6 fw-normal text-muted">{{ 'und.' if item.es_equipo else item.unidad }}</small>
                             </div>
                             {% if not item.es_equipo %}
-                            <small class="{% if item.stock_bajo %}text-danger fw-semibold{% else %}text-muted{% endif %}">
+                            <small class="extra-movil {% if item.stock_bajo %}text-danger fw-semibold{% else %}text-muted{% endif %}">
                                 {% if item.stock_bajo %}
                                     <i class="bi bi-exclamation-circle"></i> Bajo mínimo ({{ item.stock_minimo }})
                                 {% else %}
@@ -211,16 +213,16 @@
                             </small>
                             {% endif %}
                         </td>
-                        <td class="text-end text-nowrap">
+                        <td class="text-end text-nowrap extra">
                             <div class="fw-bold">S/ {{ "{:,.2f}".format(item.valor_total) }}</div>
                             <small class="text-muted">S/ {{ "{:,.2f}".format(item.precio_unitario or 0) }} c/u</small>
                         </td>
                         {% if g.usuario.solo_consulta %}
-                        <td class="text-end" colspan="2">
+                        <td class="text-end extra" colspan="2">
                             {% if g.usuario.puede_solicitar %}<a href="{{ url_for('solicitudes.bandeja', insumo=item.id) }}" class="btn btn-outline-dark btn-sm"><i class="bi bi-send me-1"></i>Solicitar</a>{% endif %}
                         </td>
                         {% else %}
-                        <td class="text-center">
+                        <td class="text-center extra">
                             <button type="button"
                                     class="btn btn-outline-success btn-sm"
                                     data-bs-toggle="modal"
@@ -246,7 +248,7 @@
                                 <i class="bi bi-dash-lg"></i> Salida
                             </button>
                         </td>
-                        <td class="text-end">
+                        <td class="text-end extra">
                             <a href="{{ url_for('inventory.ver_kardex', id=item.id) }}" class="btn btn-info btn-sm" title="Ver Kardex">
                                 <i class="bi bi-journal-text"></i>
                             </a>
@@ -255,6 +257,12 @@
                             </a>
                         </td>
                         {% endif %}
+                        {# Solo celular: flecha para desplegar el resto de la información #}
+                        <td class="c-toggle d-md-none">
+                            <button type="button" class="btn btn-outline-secondary btn-sm btn-plegar" aria-expanded="false" aria-label="Ver detalle de {{ item.nombre }}">
+                                <i class="bi bi-chevron-down"></i>
+                            </button>
+                        </td>
                     </tr>
                     {% else %}
                     <tr>

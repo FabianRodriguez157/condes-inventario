@@ -298,3 +298,35 @@ footer { background-color: var(--c-negro); color: #9fb3a9; }
     table.tabla-tarjetas > tbody > tr > td:first-child { justify-content: flex-start; font-weight: 700; color: var(--c-oscuro) !important; }
     table.tabla-tarjetas > tbody > tr > td:first-child::before { content: none; }
 }
+
+/* ---------- Vista resumen plegable (solo celular) ----------
+   Cerrada: nombre, ubicación y cantidad. La flecha despliega el resto de datos y los botones. */
+@media (max-width: 767.98px) {
+    table.tabla-plegable > tbody > tr:has(> td.c-nombre) {
+        display: grid; grid-template-columns: minmax(0, 1fr) auto 2.4rem;
+        grid-template-areas: "nom nom tog" "ubi can tog"; column-gap: .6rem; align-items: center;
+        padding: .6rem .75rem;
+    }
+    table.tabla-plegable > tbody > tr > td.c-nombre { grid-area: nom; padding: 0 0 .2rem; border: 0; justify-content: flex-start; text-align: left !important; font-weight: 400; }
+    table.tabla-plegable > tbody > tr > td.c-nombre > * { text-align: left; }
+    table.tabla-plegable > tbody > tr > td.c-ubic { grid-area: ubi; border: 0; padding: 0; display: block; text-align: left !important; }
+    table.tabla-plegable > tbody > tr > td.c-ubic > * { text-align: left; }
+    table.tabla-plegable > tbody > tr > td.c-cant { grid-area: can; border: 0; padding: 0; display: block; }
+    table.tabla-plegable > tbody > tr > td.c-cant .fs-5 { font-size: 1.1rem !important; white-space: nowrap; }
+    table.tabla-plegable > tbody > tr > td.c-toggle { grid-area: tog; border: 0; padding: 0; justify-content: center; }
+    table.tabla-plegable > tbody > tr > td:is(.c-nombre, .c-ubic, .c-cant, .c-toggle)::before { content: none; }
+    table.tabla-plegable .btn-plegar { width: 2.2rem; height: 2.2rem; padding: 0; border-radius: 50%;
+        display: inline-flex !important; align-items: center; justify-content: center; text-align: center !important; }
+    table.tabla-plegable > tbody > tr > td.c-nombre { display: block; }
+    table.tabla-plegable .btn-plegar i { display: inline-block; transition: transform .2s; }
+    table.tabla-plegable tr.abierta .btn-plegar i { transform: rotate(180deg); }
+    /* Cerrada: se ocultan los datos extra */
+    table.tabla-plegable > tbody > tr:not(.abierta) > td.extra,
+    table.tabla-plegable > tbody > tr:not(.abierta) .extra-movil { display: none !important; }
+    /* Abierta: el resto de datos en filas etiquetadas a lo ancho */
+    table.tabla-plegable > tbody > tr.abierta { border-color: var(--c-acento); }
+    table.tabla-plegable > tbody > tr.abierta > td.extra { grid-column: 1 / -1; }
+    table.tabla-plegable > tbody > tr.abierta > td.extra:first-of-type { margin-top: .5rem; border-top: 1px solid var(--c-borde); padding-top: .5rem; }
+    table.tabla-plegable > tbody > tr > td.extra:first-child { justify-content: space-between; font-weight: 600; }
+    table.tabla-plegable > tbody > tr > td.extra:first-child::before { content: attr(data-label); }
+}

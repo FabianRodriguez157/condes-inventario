@@ -99,6 +99,13 @@
     <script>
         // Botones de información (i): explicación emergente
         document.querySelectorAll('[data-bs-toggle="popover"]').forEach(el => new bootstrap.Popover(el));
+        // Filas plegables (celular): la flecha muestra u oculta el detalle del registro
+        document.addEventListener('click', ev => {
+            const btn = ev.target.closest('.btn-plegar');
+            if (!btn) return;
+            const abierta = btn.closest('tr').classList.toggle('abierta');
+            btn.setAttribute('aria-expanded', abierta);
+        });
         // Tablas en modo tarjeta (celular): cada celda lleva el nombre de su columna
         document.querySelectorAll('table.tabla-tarjetas, table.tabla-tarjetas-lg').forEach(tabla => {
             const titulos = [...tabla.querySelectorAll('thead th')].flatMap(th =>
