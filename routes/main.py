@@ -1,6 +1,6 @@
 from flask import Blueprint, render_template
 from sqlalchemy import func
-from models.insumo import Insumo, Movimiento, db
+from models.insumo import CATEGORIAS_EQUIPO, Insumo, Movimiento, db
 
 main_bp = Blueprint('main', __name__)
 
@@ -13,7 +13,7 @@ def dashboard():
 
     items_bajos = (
         Insumo.query
-        .filter(Insumo.cantidad_actual <= Insumo.stock_minimo)
+        .filter(~Insumo.categoria.in_(CATEGORIAS_EQUIPO), Insumo.cantidad_actual <= Insumo.stock_minimo)
         .order_by(Insumo.cantidad_actual.asc())
         .all()
     )

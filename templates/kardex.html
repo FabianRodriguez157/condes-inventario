@@ -10,7 +10,7 @@
         <p class="text-muted mb-0">
             Código: <strong>{{ insumo.codigo }}</strong> |
             Categoría: <strong>{{ insumo.categoria }}</strong> |
-            Ubicación: <strong>{{ insumo.ubicacion or 'Almacén Central' }}</strong>
+            Ubicación: <strong>{{ insumo.ubicaciones_texto }}</strong>
         </p>
     </div>
     <div class="d-flex gap-2">
@@ -31,7 +31,8 @@
                 <div class="fs-2 fw-bold {% if insumo.stock_bajo %}text-danger{% endif %}">
                     {{ insumo.cantidad_actual }} <small class="fs-6 fw-normal">{{ insumo.unidad }}</small>
                 </div>
-                <small class="text-muted">Mínimo requerido: {{ insumo.stock_minimo }} {{ insumo.unidad }}</small>
+                {% if insumo.es_equipo %}<small class="text-muted">Herramienta / equipo (sin stock mínimo)</small>
+                {% else %}<small class="text-muted">Mínimo requerido: {{ insumo.stock_minimo }} {{ insumo.unidad }}</small>{% endif %}
             </div>
         </div>
     </div>
@@ -67,7 +68,7 @@
 {% set colores = {'Operativo': 'success', 'Usado': 'secondary', 'Regular': 'warning text-dark', 'En Mantenimiento': 'info text-dark', 'Dañado': 'danger'} %}
 <div class="card shadow-sm mb-4">
     <div class="card-header bg-dark text-white d-flex justify-content-between align-items-center">
-        <span><i class="bi bi-boxes text-warning me-2"></i>Existencias del ítem <span class="small text-white-50">(por marca y estado)</span></span>
+        <span><i class="bi bi-boxes text-warning me-2"></i>Existencias del ítem <span class="small text-white-50">(por marca, estado y ubicación)</span></span>
         <a href="{{ url_for('inventory.descargar_existencias_pdf', id=insumo.id) }}" class="btn btn-outline-light btn-sm" target="_blank" rel="noopener">
             <i class="bi bi-file-earmark-pdf me-1"></i>PDF resumen
         </a>
@@ -78,6 +79,7 @@
                 <tr>
                     <th>Marca</th>
                     <th>Estado</th>
+                    <th>Ubicación</th>
                     <th class="text-end">Cantidad</th>
                     <th class="text-end">Valorización</th>
                     <th class="text-end"></th>
@@ -88,6 +90,7 @@
                 <tr>
                     <td class="fw-semibold">{{ e.marca }}</td>
                     <td><span class="badge bg-{{ colores.get(e.estado, 'secondary') }}">{{ e.estado }}</span></td>
+                    <td class="text-nowrap"><i class="bi bi-geo-alt text-muted"></i> {{ e.ubicacion or 'Sin ubicación' }}</td>
                     <td class="text-end fw-bold">{{ e.cantidad }} <small class="fw-normal text-muted">{{ insumo.unidad }}</small></td>
                     <td class="text-end">S/ {{ "{:,.2f}".format(e.valor_total) }}</td>
                     <td class="text-end">
@@ -99,13 +102,13 @@
                     </td>
                 </tr>
                 {% else %}
-                <tr><td colspan="5" class="text-center text-muted py-4">Sin existencias. Registra un ingreso para cargar stock.</td></tr>
+                <tr><td colspan="6" class="text-center text-muted py-4">Sin existencias. Registra un ingreso para cargar stock.</td></tr>
                 {% endfor %}
             </tbody>
             {% if insumo.existencias_con_stock|length > 1 %}
             <tfoot class="table-light">
                 <tr>
-                    <th colspan="2">Total</th>
+                    <th colspan="3">Total</th>
                     <th class="text-end">{{ insumo.cantidad_actual }} <small class="fw-normal text-muted">{{ insumo.unidad }}</small></th>
                     <th class="text-end">S/ {{ "{:,.2f}".format(insumo.valor_total) }}</th>
                     <th></th>
@@ -242,11 +245,8 @@
                         <label class="form-label">Obra / Almacén</label>
                         <select name="obra_proyecto" id="kardexSelectObra" class="form-select" required onchange="toggleKardexOtro('kardexSelectObra', 'wrapKardexObraOtro', 'inputKardexObraOtro')">
                             {% for ub in ubicaciones_lista %}
-                            <option value="{{ ub }}" {% if insumo.ubicacion == ub %}selected{% endif %}>{{ ub }}</option>
+                            <option value="{{ ub }}" {% if insumo.ubicaciones and insumo.ubicaciones[0] == ub %}selected{% endif %}>{{ ub }}</option>
                             {% endfor %}
-                            {% if insumo.ubicacion and insumo.ubicacion not in ubicaciones_lista %}
-                            <option value="{{ insumo.ubicacion }}" selected>{{ insumo.ubicacion }}</option>
-                            {% endif %}
                             <option value="__OTRO__">Otra obra / especificar...</option>
                         </select>
                         <div class="mt-2 d-none" id="wrapKardexObraOtro">

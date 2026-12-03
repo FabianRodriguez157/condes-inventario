@@ -81,7 +81,7 @@
 
     <nav class="navbar navbar-expand-lg navbar-dark navbar-condes mb-4 shadow-sm py-2">
         <div class="container">
-            <a class="navbar-brand d-flex align-items-center gap-3 py-1" href="{{ url_for('inventory.lista') if g.usuario and g.usuario.es_visualizador else url_for('main.dashboard') }}">
+            <a class="navbar-brand d-flex align-items-center gap-3 py-1" href="{{ url_for('inventory.lista') if g.usuario and g.usuario.solo_consulta else url_for('main.dashboard') }}">
                 <img src="{{ url_for('static', filename='img/logo_condes_blanco.png') }}" alt="Logo" style="height: 72px; width: auto;">
                 <div class="lh-sm border-start border-success ps-3 d-none d-sm-block">
                     <div class="brand-subtitle text-uppercase fw-semibold">Sistema de Inventario</div>
@@ -92,7 +92,7 @@
             </button>
             <div class="collapse navbar-collapse" id="navbarNav">
                 <ul class="navbar-nav mx-auto align-items-lg-center gap-lg-3">
-                    {% set es_vis = g.usuario and g.usuario.es_visualizador %}
+                    {% set es_vis = g.usuario and g.usuario.solo_consulta %}
                     {% if not es_vis %}
                     <li class="nav-item">
                         <a class="nav-link {% if request.endpoint == 'main.dashboard' %}active{% endif %}" href="{{ url_for('main.dashboard') }}">
@@ -117,16 +117,18 @@
                         </a>
                     </li>
                     {% endif %}
+                    {% if not (g.usuario and g.usuario.es_visualizador) %}
                     <li class="nav-item">
                         {% set pend = contar_solicitudes_pendientes(g.usuario) %}
                         <a class="nav-link {% if request.blueprint == 'solicitudes' %}active{% endif %}" href="{{ url_for('solicitudes.bandeja') }}">
                             <i class="bi bi-chat-left-text me-1"></i>Solicitudes{% if pend %} <span class="badge rounded-pill bg-warning text-dark">{{ pend }}</span>{% endif %}
                         </a>
                     </li>
+                    {% endif %}
                     {% if g.usuario and g.usuario.puede_ver_catalogo %}
                     <li class="nav-item">
                         <a class="nav-link {% if request.endpoint == 'inventory.catalogos' %}active{% endif %}" href="{{ url_for('inventory.catalogos') }}">
-                            <i class="bi bi-list-ul me-1"></i>Catálogos
+                            <i class="bi bi-sliders me-1"></i>Gestión
                         </a>
                     </li>
                     {% endif %}

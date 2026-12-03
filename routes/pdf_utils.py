@@ -199,7 +199,7 @@ def construir_ficha_insumo(ancho_total, insumo, total_entradas, total_salidas, e
         ],
         [
             Paragraph('ALMACÉN / OBRA:', estilos['ficha_label']),
-            Paragraph(esc(insumo.ubicacion or 'Almacén Central'), estilos['ficha_valor']),
+            Paragraph(esc(insumo.ubicaciones_texto), estilos['ficha_valor']),
             Paragraph('UNIDAD / ESTADO:', estilos['ficha_label']),
             Paragraph(f'{esc(insumo.unidad)} — <b>{esc(insumo.estado)}</b>', estilos['ficha_valor']),
             Paragraph('STOCK ACTUAL / MÍN.:', estilos['ficha_label']),

@@ -19,7 +19,7 @@
     <a href="{{ url_for('reports.generar_pdf', tipo_reporte='inventario', **dict(filtros_activos, tipo=tipo)) }}" class="btn btn-dark" target="_blank" rel="noopener">
         <i class="bi bi-file-earmark-pdf me-1"></i>Reporte PDF{% if hay_filtros %} <span class="badge bg-warning text-dark ms-1">con filtros</span>{% endif %}
     </a>
-    {% if not g.usuario.es_visualizador %}
+    {% if not g.usuario.solo_consulta %}
     <a href="{{ url_for('inventory.agregar') }}" class="btn btn-warning text-dark fw-semibold">
         <i class="bi bi-plus-lg me-1"></i>Nuevo Material / Equipo
     </a>
@@ -105,10 +105,11 @@
                         <th>Nombre</th>
                         <th>Marca</th>
                         <th>Estado</th>
+                        <th>Ubicación</th>
                         <th>Categoría</th>
                         <th class="text-end">Cantidad</th>
                         <th class="text-end">Valorización</th>
-                        <th class="text-end">{% if g.usuario.es_visualizador %}Pedir{% else %}Acciones{% endif %}</th>
+                        <th class="text-end">{% if g.usuario.solo_consulta %}{% if g.usuario.puede_solicitar %}Pedir{% endif %}{% else %}Acciones{% endif %}</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -116,22 +117,24 @@
                     {% set ns = namespace(filas=0) %}
                     {% for item in insumos %}
                     {% set lineas = item.existencias_con_stock %}
-                    {% for e in lineas if not filtros.estado or filtros.estado == 'Todos' or e.estado == filtros.estado %}
+                    {% for e in lineas if (not filtros.estado or filtros.estado == 'Todos' or e.estado == filtros.estado)
+                                          and (not filtros.ubicacion or filtros.ubicacion == 'Todas' or e.ubicacion == filtros.ubicacion) %}
                     {% set ns.filas = ns.filas + 1 %}
                     <tr>
                         <td class="text-center fw-bold text-muted small text-nowrap">{{ item.codigo }}</td>
                         <td>
-                            {% if g.usuario.es_visualizador %}<span class="fw-bold">{{ item.nombre }}</span>
+                            {% if g.usuario.solo_consulta %}<span class="fw-bold">{{ item.nombre }}</span>
                             {% else %}<a href="{{ url_for('inventory.ver_kardex', id=item.id) }}" class="link-detalle fw-bold" title="Ver detalle del ítem">{{ item.nombre }} <i class="bi bi-chevron-right small"></i></a>{% endif %}
                         </td>
                         <td>{{ e.marca }}</td>
                         <td><span class="badge bg-{{ colores.get(e.estado, 'secondary') }}">{{ e.estado }}</span></td>
+                        <td class="small text-nowrap"><i class="bi bi-geo-alt text-muted"></i> {{ e.ubicacion or 'Sin ubicación' }}</td>
                         <td><span class="badge bg-light text-dark border">{{ item.categoria }}</span></td>
-                        <td class="text-end fw-bold text-nowrap">{{ e.cantidad }} <small class="fw-normal text-muted">{{ item.unidad }}</small></td>
+                        <td class="text-end fw-bold text-nowrap">{{ e.cantidad }} <small class="fw-normal text-muted">{{ 'und.' if item.es_equipo else item.unidad }}</small></td>
                         <td class="text-end text-nowrap">S/ {{ "{:,.2f}".format(e.valor_total) }}</td>
                         <td class="text-end text-nowrap">
-                            {% if g.usuario.es_visualizador %}
-                            <a href="{{ url_for('solicitudes.bandeja', insumo=item.id) }}" class="btn btn-outline-dark btn-sm"><i class="bi bi-send me-1"></i>Solicitar</a>
+                            {% if g.usuario.solo_consulta %}
+                            {% if g.usuario.puede_solicitar %}<a href="{{ url_for('solicitudes.bandeja', insumo=item.id) }}" class="btn btn-outline-dark btn-sm"><i class="bi bi-send me-1"></i>Solicitar</a>{% endif %}
                             {% else %}
                             <a href="{{ url_for('inventory.ver_kardex', id=item.id) }}" class="btn btn-info btn-sm text-white" title="Ver detalle y kardex"><i class="bi bi-journal-text"></i></a>
                             <a href="{{ url_for('inventory.editar', id=item.id) }}" class="btn btn-warning btn-sm" title="Editar"><i class="bi bi-pencil"></i></a>
@@ -141,7 +144,7 @@
                     {% endfor %}
                     {% endfor %}
                     {% if ns.filas == 0 %}
-                    <tr><td colspan="8" class="text-center text-muted py-5">No hay existencias con estos filtros.</td></tr>
+                    <tr><td colspan="9" class="text-center text-muted py-5">No hay existencias con estos filtros.</td></tr>
                     {% endif %}
                 </tbody>
             </table>
@@ -157,10 +160,11 @@
                     <tr>
                         <th class="text-center">ID</th>
                         <th>Nombre</th>
+                        <th>Ubicación</th>
                         <th>Categoría</th>
                         <th class="text-center">Stock</th>
                         <th class="text-end">Valorización</th>
-                        {% if g.usuario.es_visualizador %}<th class="text-end" colspan="2">Pedir</th>{% else %}
+                        {% if g.usuario.solo_consulta %}<th class="text-end" colspan="2">{% if g.usuario.puede_solicitar %}Pedir{% endif %}</th>{% else %}
                         <th class="text-center">Movimiento Rápido</th>
                         <th class="text-end">Acciones</th>{% endif %}
                     </tr>
@@ -170,7 +174,7 @@
                     <tr>
                         <td class="text-center fw-bold text-muted small text-nowrap">{{ item.codigo }}</td>
                         <td>
-                            {% if g.usuario.es_visualizador %}
+                            {% if g.usuario.solo_consulta %}
                             <span class="fw-bold">{{ item.nombre }}</span>
                             {% else %}
                             <a href="{{ url_for('inventory.ver_kardex', id=item.id) }}" class="link-detalle fw-bold" title="Ver detalle del ítem">{{ item.nombre }} <i class="bi bi-chevron-right small"></i></a>
@@ -181,11 +185,16 @@
                                 <span class="badge bg-{{ colores.get(item.estado, 'secondary') }} ms-1">{{ item.estado }}</span>
                             </div>
                         </td>
+                        <td class="small">
+                            {% for ub in item.ubicaciones %}<div class="text-nowrap"><i class="bi bi-geo-alt text-muted"></i> {{ ub }}</div>
+                            {% else %}<span class="text-muted">Sin stock</span>{% endfor %}
+                        </td>
                         <td><span class="badge bg-light text-dark border">{{ item.categoria }}</span></td>
                         <td class="text-center">
                             <div class="fs-5 fw-bold {% if item.stock_bajo %}text-danger{% else %}text-dark{% endif %}">
-                                {{ item.cantidad_actual }} <small class="fs-6 fw-normal text-muted">{{ item.unidad }}</small>
+                                {{ item.cantidad_actual }} <small class="fs-6 fw-normal text-muted">{{ 'und.' if item.es_equipo else item.unidad }}</small>
                             </div>
+                            {% if not item.es_equipo %}
                             <small class="{% if item.stock_bajo %}text-danger fw-semibold{% else %}text-muted{% endif %}">
                                 {% if item.stock_bajo %}
                                     <i class="bi bi-exclamation-circle"></i> Bajo mínimo ({{ item.stock_minimo }})
@@ -193,14 +202,15 @@
                                     Mín: {{ item.stock_minimo }}
                                 {% endif %}
                             </small>
+                            {% endif %}
                         </td>
                         <td class="text-end text-nowrap">
                             <div class="fw-bold">S/ {{ "{:,.2f}".format(item.valor_total) }}</div>
                             <small class="text-muted">S/ {{ "{:,.2f}".format(item.precio_unitario or 0) }} c/u</small>
                         </td>
-                        {% if g.usuario.es_visualizador %}
+                        {% if g.usuario.solo_consulta %}
                         <td class="text-end" colspan="2">
-                            <a href="{{ url_for('solicitudes.bandeja', insumo=item.id) }}" class="btn btn-outline-dark btn-sm"><i class="bi bi-send me-1"></i>Solicitar</a>
+                            {% if g.usuario.puede_solicitar %}<a href="{{ url_for('solicitudes.bandeja', insumo=item.id) }}" class="btn btn-outline-dark btn-sm"><i class="bi bi-send me-1"></i>Solicitar</a>{% endif %}
                         </td>
                         {% else %}
                         <td class="text-center">
@@ -210,8 +220,8 @@
                                     data-bs-target="#modalMov"
                                     data-id="{{ item.id }}"
                                     data-nombre="{{ item.nombre }}"
-                                    data-unidad="{{ item.unidad }}"
-                                    data-ubicacion="{{ item.ubicacion or 'Almacén Central' }}"
+                                    data-unidad="{{ 'und.' if item.es_equipo else item.unidad }}"
+                                    data-ubicacion="{{ item.ubicaciones[0] if item.ubicaciones else '' }}"
                                     data-tipo="ENTRADA"
                                     onclick="setupModal(this)">
                                 <i class="bi bi-plus-lg"></i> Ingreso
@@ -222,8 +232,8 @@
                                     data-bs-target="#modalMov"
                                     data-id="{{ item.id }}"
                                     data-nombre="{{ item.nombre }}"
-                                    data-unidad="{{ item.unidad }}"
-                                    data-ubicacion="{{ item.ubicacion or 'Almacén Central' }}"
+                                    data-unidad="{{ 'und.' if item.es_equipo else item.unidad }}"
+                                    data-ubicacion="{{ item.ubicaciones[0] if item.ubicaciones else '' }}"
                                     data-tipo="SALIDA"
                                     onclick="setupModal(this)">
                                 <i class="bi bi-dash-lg"></i> Salida
@@ -241,7 +251,7 @@
                     </tr>
                     {% else %}
                     <tr>
-                        <td colspan="8" class="text-center text-muted py-5">
+                        <td colspan="9" class="text-center text-muted py-5">
                             No se encontraron materiales o equipos registrados con los filtros actuales.
                         </td>
                     </tr>
@@ -253,7 +263,7 @@
 </div>
 {% endif %}
 
-{% if not g.usuario.es_visualizador %}
+{% if not g.usuario.solo_consulta %}
 <div class="modal fade" id="modalMov" tabindex="-1">
     <div class="modal-dialog">
         <div class="modal-content">
@@ -270,7 +280,7 @@
                     <div class="row g-2 mb-3">
                         <div class="col-6">
                             <label class="form-label">Cantidad (<span id="labelUnidad">Und</span>)</label>
-                            <input type="number" name="cantidad" class="form-control" required min="1">
+                            <input type="number" name="cantidad" class="form-control" required min="1" max="99999">
                         </div>
                         <div class="col-6">
                             <label class="form-label d-flex justify-content-between align-items-center">
@@ -339,7 +349,7 @@
 {% endblock %}
 
 {% block scripts %}
-{% if not g.usuario.es_visualizador %}
+{% if not g.usuario.solo_consulta %}
 <script>
     const motivosEntrada = {{ motivos_entrada_lista | tojson }};
     const motivosSalida = {{ motivos_salida_lista | tojson }};

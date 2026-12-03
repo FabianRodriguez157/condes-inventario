@@ -35,7 +35,7 @@ def generar_pdf():
     # GET: desde los botones de Inventario/Kardex con los filtros de la pantalla. POST: desde Reportes.
     params = request.values
     tipo_reporte = params.get('tipo_reporte', 'inventario')
-    if g.usuario.es_visualizador and tipo_reporte != 'inventario':
+    if g.usuario.solo_consulta and tipo_reporte != 'inventario':
         abort(403)
 
     buffer = io.BytesIO()
@@ -183,7 +183,7 @@ def generar_pdf():
             Paragraph(f'<b>{esc(item.codigo)}</b>', estilos['td_centro']),
             Paragraph(esc(item.nombre), estilos['td_izq']),
             Paragraph(esc(item.categoria), estilos['td_izq']),
-            Paragraph(esc(item.ubicacion or 'Almacén Central'), estilos['td_izq']),
+            Paragraph(esc(item.ubicaciones_texto), estilos['td_izq']),
             Paragraph(stock_html, estilos['td_centro']),
             Paragraph(f'<font color="{color_est}"><b>{esc(item.estado)}</b></font>', estilos['td_centro']),
         ])

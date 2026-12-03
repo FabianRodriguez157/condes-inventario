@@ -111,15 +111,33 @@ class Insumo(db.Model):
     def recalcular_stock(self):
         self.cantidad_actual = sum(e.cantidad or 0 for e in self.existencias)
 
-    def existencia(self, marca, estado, crear=False):
+    def existencia(self, marca, estado, ubicacion, crear=False):
         for e in self.existencias:
-            if e.marca == marca and e.estado == estado:
+            if e.marca == marca and e.estado == estado and e.ubicacion == ubicacion:
                 return e
         if crear:
-            e = Existencia(marca=marca, estado=estado, cantidad=0)
+            e = Existencia(marca=marca, estado=estado, ubicacion=ubicacion, cantidad=0)
             self.existencias.append(e)
             return e
         return None
+
+    @property
+    def ubicaciones(self):
+        """Obras/almacenes donde hay stock de este ítem."""
+        return sorted({e.ubicacion for e in self.existencias_con_stock if e.ubicacion})
+
+    @property
+    def ubicaciones_texto(self):
+        return ', '.join(self.ubicaciones) or 'Sin stock'
+
+    @property
+    def es_equipo(self):
+        return self.tipo == 'equipos'
+
+    @property
+    def max_cantidad(self):
+        """Tope por operación: 5 cifras en materiales, 3 en herramientas/equipos."""
+        return 999 if self.es_equipo else 99999
 
     @property
     def tipo(self):
@@ -127,6 +145,9 @@ class Insumo(db.Model):
 
     @property
     def stock_bajo(self):
+        # Las herramientas y equipos no manejan stock mínimo
+        if self.es_equipo:
+            return False
         return (self.cantidad_actual or 0) <= (self.stock_minimo or 0)
 
     @property
@@ -172,14 +193,15 @@ class Movimiento(db.Model):
 
 
 class Existencia(db.Model):
-    """Unidades de un ítem agrupadas por marca y estado (p.ej. 2 taladros Bosch operativos)."""
+    """Unidades de un ítem agrupadas por marca, estado y ubicación (p.ej. 2 taladros Bosch operativos en Marin)."""
     __tablename__ = 'existencias'
-    __table_args__ = (db.UniqueConstraint('insumo_id', 'marca', 'estado', name='uq_existencia'),)
+    __table_args__ = (db.UniqueConstraint('insumo_id', 'marca', 'estado', 'ubicacion', name='uq_existencia_ub'),)
 
     id = db.Column(db.Integer, primary_key=True)
     insumo_id = db.Column(db.Integer, db.ForeignKey('insumos.id', ondelete='CASCADE'), nullable=False, index=True)
     marca = db.Column(db.String(80), nullable=False)
     estado = db.Column(db.String(50), nullable=False)
+    ubicacion = db.Column(db.String(120), nullable=True, index=True)
     cantidad = db.Column(db.Integer, nullable=False, default=0)
 
     @property
@@ -188,7 +210,7 @@ class Existencia(db.Model):
 
     @property
     def etiqueta(self):
-        return f'{self.marca} · {self.estado}'
+        return f'{self.marca} · {self.estado} · {self.ubicacion or "Sin ubicación"}'
 
 
 class Catalogo(db.Model):
@@ -392,6 +414,42 @@ def migrar_existencias():
         if not it.existencias and (it.cantidad_actual or 0) > 0:
             it.existencias.append(Existencia(marca=it.marca or MARCA_GENERICA, estado=it.estado or 'Operativo',
                                              cantidad=it.cantidad_actual))
+    db.session.add(Catalogo(tipo='_migracion', valor=marca_mig))
+    db.session.commit()
+
+
+def migrar_ubicacion_existencias():
+    """Una sola vez: la ubicación pasa a ser parte de cada línea de existencia."""
+    marca_mig = 'existencias_ubicacion_2026_12'
+    if Catalogo.query.filter_by(tipo='_migracion', valor=marca_mig).first():
+        return
+    from sqlalchemy import text
+    dialecto = db.engine.dialect.name
+    with db.engine.begin() as conn:
+        if dialecto == 'postgresql':
+            conn.execute(text('ALTER TABLE existencias DROP CONSTRAINT IF EXISTS uq_existencia'))
+            conn.execute(text(
+                'DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = \'uq_existencia_ub\') THEN '
+                'ALTER TABLE existencias ADD CONSTRAINT uq_existencia_ub UNIQUE (insumo_id, marca, estado, ubicacion); '
+                'END IF; END $$;'))
+        elif dialecto == 'sqlite':
+            # SQLite no permite quitar restricciones: se reconstruye la tabla
+            sql = conn.execute(text("SELECT sql FROM sqlite_master WHERE name = 'existencias'")).scalar() or ''
+            if 'uq_existencia_ub' not in sql:
+                conn.execute(text('ALTER TABLE existencias RENAME TO existencias_old'))
+                conn.execute(text(
+                    'CREATE TABLE existencias (id INTEGER PRIMARY KEY, insumo_id INTEGER NOT NULL REFERENCES insumos(id) ON DELETE CASCADE, '
+                    'marca VARCHAR(80) NOT NULL, estado VARCHAR(50) NOT NULL, ubicacion VARCHAR(120), cantidad INTEGER NOT NULL, '
+                    'CONSTRAINT uq_existencia_ub UNIQUE (insumo_id, marca, estado, ubicacion))'))
+                conn.execute(text('INSERT INTO existencias (id, insumo_id, marca, estado, ubicacion, cantidad) '
+                                  'SELECT id, insumo_id, marca, estado, ubicacion, cantidad FROM existencias_old'))
+                conn.execute(text('DROP TABLE existencias_old'))
+                conn.execute(text('CREATE INDEX IF NOT EXISTS ix_existencias_insumo_id ON existencias (insumo_id)'))
+                conn.execute(text('CREATE INDEX IF NOT EXISTS ix_existencias_ubicacion ON existencias (ubicacion)'))
+    for e in Existencia.query.filter(Existencia.ubicacion.is_(None)).all():
+        e.ubicacion = e.insumo.ubicacion or 'Almacén Central'
+    # Herramientas y equipos: sin stock mínimo
+    Insumo.query.filter(Insumo.categoria.in_(CATEGORIAS_EQUIPO)).update({'stock_minimo': 0, 'unidad': 'Und'}, synchronize_session=False)
     db.session.add(Catalogo(tipo='_migracion', valor=marca_mig))
     db.session.commit()
 

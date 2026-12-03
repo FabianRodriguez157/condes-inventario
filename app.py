@@ -8,6 +8,7 @@ from models.insumo import (
     ESTADOS_ITEM,
     migrar_tipos_y_marcas,
     migrar_existencias,
+    migrar_ubicacion_existencias,
     migrar_ubicaciones_obras,
     ESTADOS_EQUIPO,
     ESTADOS_MATERIAL,
@@ -29,6 +30,9 @@ def _ensure_schema_columns():
     """Agrega columnas nuevas si se conecta a una base de datos existente de versiones previas."""
     inspector = inspect(db.engine)
     migrations = {
+        'existencias': {
+            'ubicacion': 'VARCHAR(120)',
+        },
         'solicitudes': {
             'motivo': 'VARCHAR(200)',
         },
@@ -114,6 +118,7 @@ def create_app():
         migrar_ubicaciones_obras()
         migrar_tipos_y_marcas()
         migrar_existencias()
+        migrar_ubicacion_existencias()
         seed_superadmin_inicial()
 
     return app

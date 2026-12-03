@@ -41,14 +41,16 @@ def filtrar_insumos(args):
         meta.append('<b>Vista:</b> Materiales y Consumibles')
     if f['q']:
         patron = f"%{f['q']}%"
+        en_ubic = db.session.query(Existencia.insumo_id).filter(Existencia.ubicacion.ilike(patron), Existencia.cantidad > 0)
         query = query.filter(or_(Insumo.nombre.ilike(patron), Insumo.codigo.ilike(patron),
-                                 Insumo.ubicacion.ilike(patron), Insumo.marca.ilike(patron)))
+                                 Insumo.id.in_(en_ubic), Insumo.marca.ilike(patron)))
         meta.append(f"<b>Búsqueda:</b> {esc(f['q'])}")
     if f['categoria'] and f['categoria'] != 'Todas':
         query = query.filter(Insumo.categoria == f['categoria'])
         meta.append(f"<b>Categoría:</b> {esc(f['categoria'])}")
     if f['ubicacion'] and f['ubicacion'] != 'Todas':
-        query = query.filter(Insumo.ubicacion == f['ubicacion'])
+        en_ubic = db.session.query(Existencia.insumo_id).filter(Existencia.ubicacion == f['ubicacion'], Existencia.cantidad > 0)
+        query = query.filter(Insumo.id.in_(en_ubic))
         meta.append(f"<b>Obra/Almacén:</b> {esc(f['ubicacion'])}")
     if f['estado'] and f['estado'] != 'Todos':
         con_estado = db.session.query(Existencia.insumo_id).filter(Existencia.estado == f['estado'], Existencia.cantidad > 0)
@@ -56,7 +58,7 @@ def filtrar_insumos(args):
                                  (Insumo.estado == f['estado']) & (Insumo.cantidad_actual == 0)))
         meta.append(f"<b>Estado:</b> {esc(f['estado'])}")
     if f['stock_bajo']:
-        query = query.filter(Insumo.cantidad_actual <= Insumo.stock_minimo)
+        query = query.filter(~Insumo.categoria.in_(CATEGORIAS_EQUIPO), Insumo.cantidad_actual <= Insumo.stock_minimo)
         meta.append('<b>Filtro:</b> Solo stock bajo')
     return query, f, meta
 

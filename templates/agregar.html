@@ -68,22 +68,7 @@
                     </div>
 
                     <div class="row g-3 mb-3">
-                        <div class="col-md-6">
-                            <label class="form-label fw-semibold">Almacén / Obra Asignada</label>
-                            <select name="ubicacion" id="selectUbicacion" class="form-select" required onchange="toggleOtro('selectUbicacion', 'wrapUbicacionOtro', 'inputUbicacionOtro')">
-                                {% for ub in ubicaciones_lista %}
-                                <option value="{{ ub }}" {% if insumo and insumo.ubicacion == ub %}selected{% endif %}>{{ ub }}</option>
-                                {% endfor %}
-                                {% if insumo and insumo.ubicacion and insumo.ubicacion not in ubicaciones_lista %}
-                                <option value="{{ insumo.ubicacion }}" selected>{{ insumo.ubicacion }}</option>
-                                {% endif %}
-                                <option value="__OTRO__">Otro (especificar)...</option>
-                            </select>
-                            <div class="mt-2 d-none" id="wrapUbicacionOtro">
-                                <input type="text" name="ubicacion_otro" id="inputUbicacionOtro" class="form-control" placeholder="Especifica el almacén u obra" data-similar="ubicacion" autocomplete="off">
-                            </div>
-                        </div>
-                        <div class="col-md-6">
+                        <div class="col-md-6 solo-material">
                             <label class="form-label fw-semibold">Unidad de Medida</label>
                             <select name="unidad" id="selectUnidad" class="form-select" required onchange="toggleOtro('selectUnidad', 'wrapUnidadOtro', 'inputUnidadOtro')">
                                 {% for u in unidades_lista %}
@@ -101,12 +86,13 @@
                     </div>
 
                     <div class="row g-3 mb-3">
-                        <div class="col-md-4">
+                        <div class="col-md-4 solo-material">
                             <label class="form-label fw-semibold">Stock Mínimo (Alerta)</label>
-                            <input type="number" name="stock_minimo" class="form-control" min="0" value="{{ insumo.stock_minimo if insumo else 10 }}">
+                            <input type="number" name="stock_minimo" class="form-control" min="0" max="99999" value="{{ insumo.stock_minimo if insumo and insumo.stock_minimo else 10 }}">
                         </div>
-                        <div class="col-md-8 d-flex align-items-end">
-                            <div class="form-text"><i class="bi bi-info-circle me-1"></i>El stock y el costo se cargan con cada <strong>Ingreso</strong>, adjuntando su comprobante. El valor del ítem es el costo promedio de sus ingresos.</div>
+                        <div class="col d-flex align-items-end">
+                            <div class="form-text"><i class="bi bi-info-circle me-1"></i>El stock, el costo y la <strong>ubicación</strong> se cargan con cada <strong>Ingreso</strong> (la obra/almacén donde se recibe), adjuntando su comprobante. El valor del ítem es el costo promedio de sus ingresos.
+                                <span class="solo-equipo d-none"><br><i class="bi bi-tools me-1"></i>Las herramientas y equipos se cuentan por unidad y no manejan stock mínimo.</span></div>
                         </div>
                     </div>
 
@@ -158,6 +144,10 @@ Se borrará también todo su historial de Kardex y no se puede deshacer.')"></fo
         const previo = sel.value || estadoActual;
         sel.innerHTML = '';
         lista.forEach(e => sel.add(new Option(e, e, false, e === previo)));
+        // Herramientas y equipos: sin unidad de medida ni stock mínimo
+        document.querySelectorAll('.solo-material').forEach(el => el.classList.toggle('d-none', esEquipo));
+        document.querySelectorAll('.solo-equipo').forEach(el => el.classList.toggle('d-none', !esEquipo));
+        selectUnidad.required = !esEquipo;
         document.getElementById('ayudaEstado').textContent = esEquipo
             ? 'Equipos y herramientas: 4 estados posibles.'
             : 'Materiales y consumibles: solo Operativo o Usado.';

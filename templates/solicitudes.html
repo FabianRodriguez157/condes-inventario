@@ -6,13 +6,13 @@
     <div>
         <h2 class="fw-bold mb-0"><i class="bi bi-chat-left-text text-warning me-2"></i>Solicitudes de Material</h2>
         <p class="text-muted mb-0">
-            {% if es_visualizador %}Pide materiales o equipos a logística de obras y revisa sus respuestas.
+            {% if es_solicitante %}Pide materiales o equipos a logística de obras y revisa sus respuestas.
             {% else %}Pedidos de los residentes de obra. Respóndelos y atiéndelos desde el formulario de salida.{% endif %}
         </p>
     </div>
 </div>
 
-{% if es_visualizador %}
+{% if es_solicitante %}
 <div class="card shadow-sm mb-4">
     <div class="card-header bg-dark text-white fw-semibold"><i class="bi bi-send text-warning me-1"></i>Nueva solicitud</div>
     <div class="card-body">
@@ -42,9 +42,9 @@
                 <select name="insumo_id" id="selectInsumo" class="form-select" size="6" required>
                     {% for it in insumos %}
                     <option value="{{ it.id }}" data-texto="{{ (it.nombre ~ ' ' ~ it.codigo)|lower }}" data-categoria="{{ it.categoria }}"
-                            data-ubicacion="{{ it.ubicacion or 'Almacén Central' }}" data-unidad="{{ it.unidad }}"
+                            data-ubicaciones="{{ it.ubicaciones|join('|') }}" data-unidad="{{ it.unidad }}" data-max="{{ it.max_cantidad }}"
                             {% if preseleccion == it.id %}selected{% endif %}>
-                        {{ it.codigo }} — {{ it.nombre }} · Stock: {{ it.cantidad_actual }} {{ it.unidad }} · {{ it.ubicacion or 'Almacén Central' }}
+                        {{ it.codigo }} — {{ it.nombre }} · Stock: {{ it.cantidad_actual }} {{ it.unidad }} · {{ it.ubicaciones_texto }}
                     </option>
                     {% endfor %}
                 </select>
@@ -52,14 +52,12 @@
             <div class="row g-2 mb-3">
                 <div class="col-6 col-md-3">
                     <label class="form-label small mb-1" for="inputCantSol">Cantidad (<span id="unidadSol">Und</span>)</label>
-                    <input type="number" name="cantidad" id="inputCantSol" class="form-control" min="1" required>
+                    <input type="number" name="cantidad" id="inputCantSol" class="form-control" min="1" max="99999" required>
                 </div>
                 <div class="col-6 col-md-4">
-                    <label class="form-label small mb-1" for="selectObraSol">Obra destino</label>
-                    <select name="obra" id="selectObraSol" class="form-select" required>
-                        <option value="">Selecciona…</option>
-                        {% for ub in ubicaciones_lista %}<option value="{{ ub }}">{{ ub }}</option>{% endfor %}
-                    </select>
+                    <label class="form-label small mb-1">Obra destino</label>
+                    <div class="form-control bg-light fw-semibold"><i class="bi bi-geo-alt me-1"></i>{{ g.usuario.ubicacion_asignada or 'Sin asignar' }}</div>
+                    {% if not g.usuario.ubicacion_asignada %}<div class="small text-danger mt-1">Pide al administrador que te asigne una obra.</div>{% endif %}
                 </div>
                 <div class="col-md-5">
                     <label class="form-label small mb-1" for="selectMotivoSol">Motivo</label>
@@ -91,7 +89,7 @@
                         <span class="text-muted small">({{ s.insumo.codigo }} · stock {{ s.insumo.cantidad_actual }})</span>
                     </div>
                     <div class="small text-muted">
-                        Para <strong>{{ s.obra }}</strong> · {% if not es_visualizador %}Pide {{ s.solicitante.nombre_completo }} · {% endif %}{{ s.fecha.strftime('%d/%m/%Y %H:%M') }}
+                        Para <strong>{{ s.obra }}</strong> · {% if not es_solicitante %}Pide {{ s.solicitante.nombre_completo }} · {% endif %}{{ s.fecha.strftime('%d/%m/%Y %H:%M') }}
                     </div>
                     {% if s.motivo %}<div class="small mt-1"><i class="bi bi-tag text-muted"></i> <strong>Motivo:</strong> {{ s.motivo }}</div>{% endif %}
                     {% if s.mensaje %}<div class="small"><i class="bi bi-chat-quote text-muted"></i> {{ s.mensaje }}</div>{% endif %}
@@ -100,7 +98,7 @@
 {{ s.respuesta }}{% endif %}</div>
                     {% endif %}
                 </div>
-                {% if not es_visualizador %}
+                {% if not es_solicitante %}
                 <div class="d-flex flex-column gap-1" style="min-width: 260px; max-width: 360px;">
                     {% if s.abierta %}
                     <form method="POST" action="{{ url_for('solicitudes.responder', id=s.id) }}" class="d-flex flex-column gap-1">
@@ -121,7 +119,7 @@
         </div>
 {% endmacro %}
 
-{% if not es_visualizador %}
+{% if not es_solicitante %}
 <div class="card shadow-sm mb-4 border border-warning">
     <div class="card-header bg-warning-subtle fw-bold">
         <i class="bi bi-bell me-1"></i>Nuevas solicitudes <span class="badge bg-warning text-dark">{{ pendientes|length }}</span>
@@ -137,12 +135,12 @@
 <div class="card shadow-sm">
     <div class="card-header bg-white">
         <form method="GET" class="row g-2 align-items-center">
-            <div class="col-12 col-md-auto fw-bold me-auto"><i class="bi bi-inbox me-1 text-condes"></i>{% if es_visualizador %}Mis solicitudes{% else %}Solicitudes gestionadas{% endif %}</div>
+            <div class="col-12 col-md-auto fw-bold me-auto"><i class="bi bi-inbox me-1 text-condes"></i>{% if es_solicitante %}Mis solicitudes{% else %}Solicitudes gestionadas{% endif %}</div>
             <div class="col-6 col-md-3"><input type="search" name="q" value="{{ filtro_q }}" class="form-control form-control-sm" placeholder="Buscar material u obra"></div>
             <div class="col-4 col-md-2">
                 <select name="estado" class="form-select form-select-sm">
                     <option value="">Todos</option>
-                    {% for key, (etq, _c) in estados.items() %}{% if es_visualizador or key != 'pendiente' %}<option value="{{ key }}" {% if filtro_estado == key %}selected{% endif %}>{{ etq }}</option>{% endif %}{% endfor %}
+                    {% for key, (etq, _c) in estados.items() %}{% if es_solicitante or key != 'pendiente' %}<option value="{{ key }}" {% if filtro_estado == key %}selected{% endif %}>{{ etq }}</option>{% endif %}{% endfor %}
                 </select>
             </div>
             <div class="col-2 col-md-auto"><button class="btn btn-dark btn-sm w-100"><i class="bi bi-search"></i></button></div>
@@ -157,7 +155,7 @@
 {% endblock %}
 
 {% block scripts %}
-{% if es_visualizador %}
+{% if es_solicitante %}
 <script>
 (function () {
     const buscar = document.getElementById('buscarInsumo');
@@ -174,7 +172,7 @@
         for (const opt of sel.options) {
             const ok = (!q || norm(opt.dataset.texto).includes(q))
                 && (!fCat.value || opt.dataset.categoria === fCat.value)
-                && (!fUb.value || opt.dataset.ubicacion === fUb.value);
+                && (!fUb.value || opt.dataset.ubicaciones.split('|').includes(fUb.value));
             opt.hidden = !ok;
             if (ok) visibles++;
             if (!ok && opt.selected) opt.selected = false;
@@ -184,6 +182,7 @@
     function actualizarUnidad() {
         const o = sel.options[sel.selectedIndex];
         unidad.textContent = o ? o.dataset.unidad : 'Und';
+        document.getElementById('inputCantSol').max = o ? o.dataset.max : 99999;
     }
     [buscar, fCat, fUb].forEach(el => el.addEventListener('input', filtrar));
     sel.addEventListener('change', actualizarUnidad);

@@ -1,4 +1,4 @@
-"""Solicitudes de material: el visualizador (residente) pide, logística de obras responde y atiende."""
+"""Solicitudes de material: el residente de obra pide, logística de obras responde y atiende."""
 from datetime import datetime
 
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
@@ -15,7 +15,7 @@ ROLES_ATIENDEN = {'superadmin', 'administrador', 'jefe_inventario_obras', 'logis
 def _query_visibles(usuario):
     """Solicitudes que le corresponden al usuario."""
     q = Solicitud.query
-    if usuario.rol == 'visualizador':
+    if usuario.es_residente:
         return q.filter(Solicitud.solicitante_id == usuario.id)
     if usuario.es_almacenero:
         return q.filter(Solicitud.obra == (usuario.ubicacion_asignada or '__ninguna__'))
@@ -23,10 +23,10 @@ def _query_visibles(usuario):
 
 
 def contar_pendientes(usuario):
-    """Para logística: pendientes o en espera. Para el visualizador: respuestas nuevas sin ver."""
+    """Para logística: pendientes. Para el residente: respuestas nuevas sin ver."""
     if usuario is None:
         return 0
-    if usuario.rol == 'visualizador':
+    if usuario.es_residente:
         return _query_visibles(usuario).filter_by(visto_solicitante=False).count()
     if usuario.rol not in ROLES_ATIENDEN:
         return 0
@@ -69,19 +69,20 @@ def marcar_atendida(solicitud_id, movimiento, usuario):
 @solicitudes_bp.route('/solicitudes', methods=['GET', 'POST'])
 def bandeja():
     usuario = g.usuario
-    es_visualizador = usuario.rol == 'visualizador'
-    if not es_visualizador and usuario.rol not in ROLES_ATIENDEN:
+    es_solicitante = usuario.es_residente
+    if not es_solicitante and usuario.rol not in ROLES_ATIENDEN:
         abort(403)
 
     if request.method == 'POST':
-        if not es_visualizador:
+        if not es_solicitante:
             abort(403)
         insumo = db.session.get(Insumo, int(request.form.get('insumo_id') or 0))
         try:
             cantidad = int(request.form.get('cantidad') or 0)
         except ValueError:
             cantidad = 0
-        obra = (request.form.get('obra') or '').strip()
+        # El residente siempre pide para la obra a la que está asignado
+        obra = usuario.ubicacion_asignada or ''
         mensaje = (request.form.get('mensaje') or '').strip()[:1000]
         motivo = (request.form.get('motivo') or '').strip()
         from models.insumo import obtener_datos_catalogos
@@ -90,8 +91,10 @@ def bandeja():
             flash('Selecciona el material o equipo que necesitas.', 'danger')
         elif cantidad <= 0:
             flash('Indica una cantidad mayor a cero.', 'danger')
-        elif obra not in cats['ubicaciones_lista']:
-            flash('Selecciona la obra a donde se enviará el material.', 'danger')
+        elif cantidad > insumo.max_cantidad:
+            flash(f'La cantidad máxima por solicitud para {insumo.nombre} es {insumo.max_cantidad:,}.', 'danger')
+        elif not obra:
+            flash('No tienes una obra asignada; pide al administrador que te asigne una.', 'danger')
         elif motivo not in cats['motivos_salida']:
             flash('Selecciona el motivo de la solicitud.', 'danger')
         else:
@@ -111,26 +114,26 @@ def bandeja():
         patron = f'%{q}%'
         consulta = consulta.filter(or_(Insumo.nombre.ilike(patron), Insumo.codigo.ilike(patron), Solicitud.obra.ilike(patron)))
     todas = consulta.order_by(Solicitud.fecha.desc()).limit(300).all()
-    if es_visualizador:
+    if es_solicitante:
         pendientes, solicitudes = [], todas
     else:
         # Las nuevas (pendientes) van arriba; las ya gestionadas pasan a la lista inferior
         pendientes = [s for s in todas if s.estado == 'pendiente']
         solicitudes = [s for s in todas if s.estado != 'pendiente']
     nuevas = set()
-    if es_visualizador:
+    if es_solicitante:
         nuevas = {s.id for s in solicitudes if not s.visto_solicitante}
         if nuevas:
             Solicitud.query.filter(Solicitud.id.in_(nuevas)).update({'visto_solicitante': True}, synchronize_session=False)
             db.session.commit()
 
-    insumos = Insumo.query.order_by(Insumo.categoria.asc(), Insumo.nombre.asc()).all() if es_visualizador else []
+    insumos = Insumo.query.order_by(Insumo.categoria.asc(), Insumo.nombre.asc()).all() if es_solicitante else []
     return render_template(
         'solicitudes.html',
         solicitudes=solicitudes,
         pendientes=pendientes,
         nuevas=nuevas,
-        es_visualizador=es_visualizador,
+        es_solicitante=es_solicitante,
         insumos=insumos,
         estados=ESTADOS_SOLICITUD,
         filtro_estado=estado,

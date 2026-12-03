@@ -169,15 +169,18 @@
         marcaOtro.required = otro && modo === 'ENTRADA';
         if (!otro) marcaOtro.value = '';
     });
+    let maxItem = 99999;
     selExist.addEventListener('change', () => {
         const op = selExist.options[selExist.selectedIndex];
-        if (cantidadInput) cantidadInput.max = op && op.dataset.max ? op.dataset.max : '';
+        if (cantidadInput) cantidadInput.max = op && op.dataset.max ? Math.min(+op.dataset.max, maxItem) : maxItem;
     });
 
     function prepararLinea(tipo) {
         const insumoId = (form.querySelector('[name="insumo_id"]') || {}).value;
-        const info = INFO_ITEMS[insumoId] || { marca: 'Genérico', estado: 'Operativo', equipo: false, existencias: [] };
-        if (cantidadInput) cantidadInput.max = '';
+        const info = INFO_ITEMS[insumoId] || { marca: 'Genérico', estado: 'Operativo', equipo: false, max: 99999, existencias: [] };
+        // Tope: 5 cifras en materiales, 3 en herramientas/equipos
+        maxItem = info.max || 99999;
+        if (cantidadInput) cantidadInput.max = maxItem;
         // Entrada: marca y estado por defecto del ítem
         if (![...selMarca.options].some(o => o.value === info.marca)) selMarca.add(new Option(info.marca, info.marca), 0);
         selMarca.value = info.marca;

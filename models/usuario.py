@@ -9,7 +9,8 @@ ROLES_USUARIO = {
     'logistica': 'Logística (Patrimonio)',
     'jefe_inventario_obras': 'Jefe de Inventario (Obras)',
     'logistica_obras': 'Almacenero (Logística de Obras)',
-    'visualizador': 'Visualizador (Residente de Obra)',
+    'residente': 'Residente de Obra',
+    'visualizador': 'Visualizador',
 }
 
 ROLES_SELECTOR = {'superadmin', 'administrador'}
@@ -29,7 +30,7 @@ class Usuario(db.Model):
     activo = db.Column(db.Boolean, default=True, nullable=False)
     fecha_creacion = db.Column(db.DateTime, default=datetime.now)
     ultimo_acceso = db.Column(db.DateTime, nullable=True)
-    # Solo almaceneros: obra/almacén fijo donde registran sus movimientos
+    # Almaceneros y residentes: obra/almacén fijo al que están asignados
     ubicacion_asignada = db.Column(db.String(120), nullable=True)
 
     def set_password(self, raw_password, debe_cambiar=False):
@@ -65,6 +66,20 @@ class Usuario(db.Model):
     @property
     def es_almacenero(self):
         return self.rol == 'logistica_obras'
+
+    @property
+    def es_residente(self):
+        return self.rol == 'residente'
+
+    @property
+    def solo_consulta(self):
+        """Residente y visualizador: ven el inventario sin registrar movimientos."""
+        return self.rol in ('residente', 'visualizador')
+
+    @property
+    def puede_solicitar(self):
+        """Solo el residente pide material (para la obra a la que está asignado)."""
+        return self.rol == 'residente'
 
 
 def seed_superadmin_inicial():

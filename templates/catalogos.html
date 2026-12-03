@@ -1,57 +1,133 @@
 {% extends "base.html" %}
+{% block title %}Gestión | Sistema de Inventario{% endblock %}
 
 {% block content %}
-<!-- Gestión de almaceneros: sección separada, por encima de los catálogos -->
-<div class="card shadow-sm mb-5" style="border-left: 6px solid var(--condes-amber); background: #fffbeb;">
-    <div class="card-body p-4">
-        <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 mb-3">
-            <div>
-                <h4 class="fw-bold mb-0"><i class="bi bi-person-gear text-warning me-2"></i>Gestión de Almaceneros</h4>
-                <p class="text-muted small mb-0">Asigna cada almacenero a la obra o almacén donde registrará sus ingresos y salidas. Las cuentas las crea el Super Administrador.</p>
-            </div>
-            <span class="badge bg-dark fs-6">{{ almaceneros|selectattr('ubicacion_asignada')|list|length }} / {{ almaceneros|length }} asignados</span>
+<style>
+    .gestion-zona { background: linear-gradient(180deg, #0f3d2e 0, #145a43 100%); border-radius: 1rem; }
+    .gestion-card { border: 0; border-left: 6px solid var(--condes-amber); border-radius: .75rem; }
+    .gestion-card.residentes { border-left-color: #0dcaf0; }
+    .gestion-card.ubicaciones { border-left-color: #20c997; }
+</style>
+
+<!-- ============ GESTIÓN: ubicaciones y asignación de personal (separada de los catálogos) ============ -->
+<section class="gestion-zona text-white p-3 p-md-4 mb-5 shadow">
+    <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 mb-4">
+        <div>
+            <h2 class="fw-bold mb-0"><i class="bi bi-diagram-3 text-warning me-2"></i>Gestión</h2>
+            <p class="mb-0 text-white-50">Obras y almacenes del sistema, y el personal asignado a cada uno. La ubicación de cada ingreso queda ligada a estas obras.</p>
         </div>
-        {% if almaceneros %}
-        <div class="row g-3">
-            {% for alm in almaceneros %}
-            <div class="col-md-6 col-xl-4">
-                <form method="POST" action="{{ url_for('inventory.asignar_almacenero') }}" class="bg-white rounded-3 border p-3 h-100 d-flex flex-column gap-2">
-                    <input type="hidden" name="usuario_id" value="{{ alm.id }}">
-                    <div class="d-flex align-items-center gap-2">
-                        <i class="bi bi-person-circle fs-3 text-condes"></i>
-                        <div class="lh-sm">
-                            <div class="fw-semibold">{{ alm.nombre_completo }}</div>
-                            <div class="small text-muted">{{ alm.username }}{% if not alm.activo %} · <span class="badge bg-secondary">Inactivo</span>{% endif %}</div>
-                        </div>
-                        {% if alm.ubicacion_asignada %}
-                        <span class="badge bg-success ms-auto"><i class="bi bi-geo-alt"></i> {{ alm.ubicacion_asignada }}</span>
-                        {% else %}
-                        <span class="badge bg-danger-subtle text-danger border border-danger-subtle ms-auto">Sin asignar</span>
-                        {% endif %}
-                    </div>
-                    <div class="input-group input-group-sm mt-auto">
-                        <select name="ubicacion" class="form-select" aria-label="Obra o almacén de {{ alm.nombre_completo }}">
-                            <option value="">— Sin asignar —</option>
-                            {% for ub in ubicaciones_lista %}
-                            <option value="{{ ub }}" {% if alm.ubicacion_asignada == ub %}selected{% endif %}>{{ ub }}</option>
-                            {% endfor %}
-                        </select>
-                        <button type="submit" class="btn btn-dark">Asignar</button>
-                    </div>
+    </div>
+
+    <!-- 1. Obras y almacenes -->
+    <div class="card gestion-card ubicaciones shadow-sm mb-4 text-body">
+        <div class="card-body p-4">
+            <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 mb-3">
+                <div>
+                    <h4 class="fw-bold mb-0"><i class="bi bi-geo-alt-fill text-success me-2"></i>Obras y Almacenes</h4>
+                    <p class="text-muted small mb-0">Ubicaciones donde se recibe y guarda el stock. No se puede eliminar una obra con stock o con personal asignado.</p>
+                </div>
+                <form method="POST" action="{{ url_for('inventory.catalogos') }}" class="input-group input-group-sm" style="max-width: 360px;">
+                    <input type="hidden" name="tipo" value="ubicacion">
+                    <input type="text" name="valor" class="form-control" placeholder="Nueva obra o almacén, ej: Obra Puente Sur" required data-similar="ubicacion" autocomplete="off">
+                    <button type="submit" class="btn btn-success"><i class="bi bi-plus-lg me-1"></i>Agregar</button>
                 </form>
             </div>
-            {% endfor %}
+            <div class="row g-2">
+                {% for item in grupos.ubicacion %}
+                {% set stock = stock_por_ub.get(item.valor, 0) %}
+                {% set personal = asignados_por_ub.get(item.valor, []) %}
+                <div class="col-sm-6 col-lg-4 col-xl-3">
+                    <div class="border rounded-3 p-2 h-100 d-flex align-items-start gap-2 bg-white">
+                        <i class="bi bi-building fs-4 text-success"></i>
+                        <div class="lh-sm flex-grow-1">
+                            <div class="fw-semibold">{{ item.valor }}</div>
+                            <div class="small text-muted">{{ stock }} unid. en stock · {{ personal|length }} asignado{{ 's' if personal|length != 1 }}</div>
+                            {% if personal %}<div class="small text-muted text-truncate" title="{{ personal|map(attribute='nombre_completo')|join(', ') }}"><i class="bi bi-people"></i> {{ personal|map(attribute='nombre_completo')|join(', ') }}</div>{% endif %}
+                        </div>
+                        {% if not stock and not personal %}
+                        <form method="POST" action="{{ url_for('inventory.eliminar_catalogo', id=item.id) }}" data-nombre="{{ item.valor }}"
+                              onsubmit="return confirm('¿Eliminar la obra/almacén ' + this.dataset.nombre + '?')">
+                            <button type="submit" class="btn btn-outline-danger btn-sm py-0 px-1" title="Eliminar"><i class="bi bi-x"></i></button>
+                        </form>
+                        {% else %}
+                        <span class="text-muted small" title="En uso: no se puede eliminar"><i class="bi bi-lock"></i></span>
+                        {% endif %}
+                    </div>
+                </div>
+                {% else %}
+                <div class="col-12 text-muted">Aún no hay obras ni almacenes registrados.</div>
+                {% endfor %}
+            </div>
         </div>
-        {% else %}
-        <div class="text-muted">Aún no hay usuarios con rol Almacenero. Pide al Super Administrador que los cree.</div>
-        {% endif %}
     </div>
-</div>
+
+    {% macro bloque_asignacion(titulo, icono, clase, descripcion, personas, accion, rol_txt, vacio) %}
+    <div class="card gestion-card {{ clase }} shadow-sm mb-4 text-body" style="background: #fffbeb;">
+        <div class="card-body p-4">
+            <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 mb-3">
+                <div>
+                    <h4 class="fw-bold mb-0"><i class="bi {{ icono }} text-warning me-2"></i>{{ titulo }}</h4>
+                    <p class="text-muted small mb-0">{{ descripcion }}</p>
+                </div>
+                <span class="badge bg-dark fs-6">{{ personas|selectattr('ubicacion_asignada')|list|length }} / {{ personas|length }} asignados</span>
+            </div>
+            {% if personas %}
+            <div class="row g-3">
+                {% for p in personas %}
+                <div class="col-md-6 col-xl-4">
+                    <form method="POST" action="{{ url_for(accion) }}" class="bg-white rounded-3 border p-3 h-100 d-flex flex-column gap-2">
+                        <input type="hidden" name="usuario_id" value="{{ p.id }}">
+                        <div class="d-flex align-items-center gap-2">
+                            <i class="bi bi-person-circle fs-3 text-condes"></i>
+                            <div class="lh-sm">
+                                <div class="fw-semibold">{{ p.nombre_completo }}</div>
+                                <div class="small text-muted">{{ p.username }}{% if not p.activo %} · <span class="badge bg-secondary">Inactivo</span>{% endif %}</div>
+                            </div>
+                            {% if p.ubicacion_asignada %}
+                            <span class="badge bg-success ms-auto"><i class="bi bi-geo-alt"></i> {{ p.ubicacion_asignada }}</span>
+                            {% else %}
+                            <span class="badge bg-danger-subtle text-danger border border-danger-subtle ms-auto">Sin asignar</span>
+                            {% endif %}
+                        </div>
+                        <div class="input-group input-group-sm mt-auto">
+                            <select name="ubicacion" class="form-select" aria-label="Obra o almacén de {{ p.nombre_completo }}">
+                                <option value="">— Sin asignar —</option>
+                                {% for ub in ubicaciones_lista %}
+                                <option value="{{ ub }}" {% if p.ubicacion_asignada == ub %}selected{% endif %}>{{ ub }}</option>
+                                {% endfor %}
+                            </select>
+                            <button type="submit" class="btn btn-dark">Asignar</button>
+                        </div>
+                    </form>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <div class="text-muted">{{ vacio }}</div>
+            {% endif %}
+        </div>
+    </div>
+    {% endmacro %}
+
+    <!-- 2. Almaceneros -->
+    {{ bloque_asignacion('Gestión de Almaceneros', 'bi-person-gear', '',
+        'Asigna cada almacenero a la obra o almacén donde registrará sus ingresos y salidas. Las cuentas las crea el Super Administrador.',
+        almaceneros, 'inventory.asignar_almacenero', 'almacenero',
+        'Aún no hay usuarios con rol Almacenero. Pide al Super Administrador que los cree.') }}
+
+    <!-- 3. Residentes (solo administrador y super administrador) -->
+    {% if g.usuario.puede_elegir_inventario %}
+    {{ bloque_asignacion('Gestión de Residentes', 'bi-person-badge', 'residentes',
+        'Asigna cada residente de obra a su obra: verá el inventario y podrá hacer solicitudes de material para esa obra. Solo el Administrador y el Super Administrador pueden asignarlos.',
+        residentes, 'inventory.asignar_residente', 'residente',
+        'Aún no hay usuarios con rol Residente de Obra. Pide al Super Administrador que los cree.') }}
+    {% endif %}
+</section>
 
 <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 gap-2">
     <div>
         <h2 class="fw-bold mb-0"><i class="bi bi-list-ul text-warning me-2"></i>Catálogos y Desplegables</h2>
-        <p class="text-muted mb-0">Administra las opciones predefinidas para materiales, almacenes, obras, unidades, motivos y responsables.</p>
+        <p class="text-muted mb-0">Opciones predefinidas de los formularios: materiales, unidades, motivos, responsables y marcas.</p>
     </div>
     <a href="{{ url_for('inventory.agregar') }}" class="btn btn-warning text-dark fw-semibold btn-sm">
         <i class="bi bi-plus-circle me-1"></i>Ir a Nuevo Material
@@ -130,7 +206,6 @@
     <div class="col-lg-7">
         <div class="row g-4">
             {% set bloques = [
-                ('ubicacion', 'Almacenes y Obras', 'bi-geo-alt', 'Ej: Obra Puente Sur', grupos.ubicacion),
                 ('unidad', 'Unidades de Medida', 'bi-rulers', 'Ej: Toneladas', grupos.unidad),
                 ('motivo_entrada', 'Motivos de Entrada', 'bi-box-arrow-in-down', 'Ej: Donación / Reposición', grupos.motivo_entrada),
                 ('motivo_salida', 'Motivos de Salida', 'bi-box-arrow-up', 'Ej: Despacho a Excavación', grupos.motivo_salida),

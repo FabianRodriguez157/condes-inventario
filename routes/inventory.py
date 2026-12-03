@@ -9,7 +9,7 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, Tabl
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 
-from models.usuario import ROLES_CATALOGO, Usuario
+from models.usuario import ROLES_CATALOGO, ROLES_SELECTOR, Usuario
 from routes.auth import solo_roles
 from routes.comprobantes import MIMETYPES, guardar_comprobante, numero_valido, ruta_comprobante
 from routes.vale_salida import codigo_verificacion, generar_vale_pdf
@@ -87,7 +87,7 @@ def _valores_catalogo(*tipos):
 FUENTES_SIMILARES = {
     'material': lambda: _valores_columna(Insumo.nombre) + _valores_catalogo('material'),
     'ubicacion': lambda: (
-        _valores_columna(Insumo.ubicacion)
+        _valores_columna(Existencia.ubicacion)
         + _valores_columna(Movimiento.obra_proyecto)
         + _valores_catalogo('ubicacion')
     ),
@@ -182,8 +182,8 @@ def agregar():
         try:
             categoria = request.form['categoria']
             nombre = _resolver_desplegable(request.form, 'nombre')
-            unidad = _resolver_desplegable(request.form, 'unidad', 'Und')
-            ubicacion = _resolver_desplegable(request.form, 'ubicacion', 'Almacén Central')
+            es_equipo = tipo_de_categoria(categoria) == 'equipos'
+            unidad = 'Und' if es_equipo else _resolver_desplegable(request.form, 'unidad', 'Und')
             marca = _resolver_desplegable(request.form, 'marca', MARCA_GENERICA)
             estado = request.form.get('estado')
             if estado not in estados_para_categoria(categoria):
@@ -194,7 +194,7 @@ def agregar():
                 flash('Debes seleccionar o especificar un material/equipo.', 'danger')
                 return redirect(url_for('inventory.agregar'))
 
-            stock_minimo = max(0, _parse_int(request.form.get('stock_minimo'), 10))
+            stock_minimo = 0 if es_equipo else min(99999, max(0, _parse_int(request.form.get('stock_minimo'), 10)))
             codigo_generado = siguiente_codigo_insumo(categoria)
 
             nuevo = Insumo(
@@ -202,7 +202,7 @@ def agregar():
                 codigo=codigo_generado,
                 categoria=categoria,
                 unidad=unidad,
-                ubicacion=ubicacion,
+                ubicacion=None,
                 observaciones=(request.form.get('observaciones') or '').strip(),
                 estado=estado,
                 marca=marca,
@@ -239,15 +239,15 @@ def editar(id):
             nombre = _resolver_desplegable(request.form, 'nombre', insumo.nombre)
             insumo.nombre = nombre
             insumo.categoria = request.form['categoria']
-            insumo.unidad = _resolver_desplegable(request.form, 'unidad', insumo.unidad)
-            insumo.ubicacion = _resolver_desplegable(request.form, 'ubicacion', insumo.ubicacion or 'Almacén Central')
+            es_equipo = insumo.es_equipo
+            insumo.unidad = 'Und' if es_equipo else _resolver_desplegable(request.form, 'unidad', insumo.unidad)
             insumo.observaciones = (request.form.get('observaciones') or '').strip()
             if request.form.get('estado') not in estados_para_categoria(insumo.categoria):
                 flash(f'El estado "{request.form.get("estado")}" no aplica a la categoría {insumo.categoria}.', 'danger')
                 return redirect(url_for('inventory.editar', id=insumo.id))
             insumo.estado = request.form['estado']
             insumo.marca = _resolver_desplegable(request.form, 'marca', insumo.marca or MARCA_GENERICA)
-            insumo.stock_minimo = max(0, _parse_int(request.form.get('stock_minimo'), insumo.stock_minimo or 10))
+            insumo.stock_minimo = 0 if es_equipo else min(99999, max(0, _parse_int(request.form.get('stock_minimo'), insumo.stock_minimo or 10)))
 
             db.session.commit()
             flash('Datos del ítem actualizados correctamente.', 'info')
@@ -280,7 +280,7 @@ def _datos_salida(form, insumo):
     datos = {
         'cantidad': cantidad,
         'motivo': _resolver_desplegable(form, 'motivo', 'Despacho a frente de obra'),
-        'obra': _resolver_desplegable(form, 'obra_proyecto', insumo.ubicacion or 'Almacén Central'),
+        'obra': _resolver_desplegable(form, 'obra_proyecto', 'Almacén Central'),
         'responsable': _resolver_desplegable(form, 'responsable', 'Jefe de Almacén'),
         'responsable_nombre': ' '.join((form.get('responsable_nombre') or '').split())[:120],
         'receptor_nombre': ' '.join((form.get('receptor_nombre') or '').split())[:120],
@@ -291,14 +291,24 @@ def _datos_salida(form, insumo):
         return datos, 'Indica el nombre de la persona responsable del retiro.'
     if not datos['receptor_nombre']:
         return datos, 'Indica el nombre de la persona que recibe los materiales.'
-    existencia = next((e for e in insumo.existencias if e.id == _parse_int(form.get('existencia_id'), 0)), None)
+    existencia = next((e for e in _lineas_permitidas(insumo) if e.id == _parse_int(form.get('existencia_id'), 0)), None)
     datos['existencia'] = existencia
+    if cantidad > insumo.max_cantidad:
+        return datos, f'La cantidad máxima por movimiento es {insumo.max_cantidad:,}.'
     if existencia is None:
-        return datos, 'Elige de qué marca y estado salen las unidades.'
+        return datos, 'Elige de qué marca, estado y ubicación salen las unidades.'
     if (existencia.cantidad or 0) < cantidad:
         return datos, (f'Stock insuficiente en {existencia.etiqueta}. '
                        f'Disponible: {existencia.cantidad or 0} {insumo.unidad}.')
     return datos, None
+
+
+def _lineas_permitidas(insumo):
+    """Líneas con stock de las que el usuario puede sacar: el almacenero, solo las de su obra."""
+    lineas = insumo.existencias_con_stock
+    if g.usuario.es_almacenero:
+        lineas = [e for e in lineas if e.ubicacion == g.usuario.ubicacion_asignada]
+    return lineas
 
 
 def datos_existencias(insumos):
@@ -307,9 +317,10 @@ def datos_existencias(insumos):
         it.id: {
             'marca': it.marca or MARCA_GENERICA,
             'estado': it.estado or 'Operativo',
-            'equipo': it.tipo == 'equipos',
-            'existencias': [{'id': e.id, 'etiqueta': e.etiqueta, 'cantidad': e.cantidad}
-                            for e in it.existencias_con_stock],
+            'equipo': it.es_equipo,
+            'max': it.max_cantidad,
+            'existencias': [{'id': e.id, 'etiqueta': e.etiqueta, 'cantidad': e.cantidad, 'ubicacion': e.ubicacion}
+                            for e in _lineas_permitidas(it)],
         }
         for it in insumos
     }
@@ -364,11 +375,14 @@ def movimiento():
     obra_proyecto = _resolver_desplegable(
         form,
         'obra_proyecto',
-        insumo.ubicacion or 'Almacén Central',
+        'Almacén Central',
     )
     responsable = _resolver_desplegable(form, 'responsable', 'Jefe de Almacén')
     responsable_nombre = ' '.join((form.get('responsable_nombre') or '').split())[:120]
 
+    if cantidad > insumo.max_cantidad:
+        flash(f'La cantidad máxima por movimiento para {insumo.nombre} es {insumo.max_cantidad:,}.', 'danger')
+        return redirect(next_url)
     if tipo not in ('ENTRADA', 'SALIDA') or cantidad <= 0:
         flash('Tipo de movimiento o cantidad inválida.', 'danger')
         return redirect(next_url)
@@ -430,7 +444,7 @@ def movimiento():
         insumo.precio_unitario = round((valor_previo + cantidad * costo_unitario) / saldo_resultante, 4)
 
     if tipo == 'ENTRADA':
-        linea = insumo.existencia(marca_mov, estado_mov, crear=True)
+        linea = insumo.existencia(marca_mov, estado_mov, obra_proyecto, crear=True)
         linea.cantidad = (linea.cantidad or 0) + cantidad
     else:
         linea = datos['existencia']
@@ -487,13 +501,15 @@ def cambiar_estado_existencia(id):
     destino = url_for('inventory.ver_kardex', id=insumo.id)
     cantidad = _parse_int(request.form.get('cantidad'), 0)
     nuevo = request.form.get('estado')
-    if nuevo not in estados_para_categoria(insumo.categoria) or nuevo == linea.estado:
+    if g.usuario.es_almacenero and linea.ubicacion != g.usuario.ubicacion_asignada:
+        flash('Solo puedes cambiar el estado de las unidades de tu obra/almacén.', 'danger')
+    elif nuevo not in estados_para_categoria(insumo.categoria) or nuevo == linea.estado:
         flash('Elige un estado distinto al actual.', 'danger')
     elif cantidad <= 0 or cantidad > (linea.cantidad or 0):
         flash(f'Indica una cantidad entre 1 y {linea.cantidad}.', 'danger')
     else:
         linea.cantidad -= cantidad
-        insumo.existencia(linea.marca, nuevo, crear=True).cantidad += cantidad
+        insumo.existencia(linea.marca, nuevo, linea.ubicacion, crear=True).cantidad += cantidad
         insumo.recalcular_stock()
         db.session.commit()
         flash(f'{cantidad} {insumo.unidad} de {linea.marca} pasaron de {linea.estado} a {nuevo}.', 'success')
@@ -558,15 +574,24 @@ def catalogos():
         'marca': [r for r in registros if r.tipo == 'marca'],
     }
     almaceneros = Usuario.query.filter_by(rol='logistica_obras').order_by(Usuario.nombre_completo.asc()).all()
-    return render_template('catalogos.html', grupos=grupos, almaceneros=almaceneros)
+    residentes = (Usuario.query.filter_by(rol='residente').order_by(Usuario.nombre_completo.asc()).all()
+                  if g.usuario.rol in ROLES_SELECTOR else [])
+    # Uso de cada obra/almacén: stock y personas asignadas (no se puede borrar si está en uso)
+    stock_por_ub = dict(
+        db.session.query(Existencia.ubicacion, db.func.sum(Existencia.cantidad))
+        .filter(Existencia.cantidad > 0).group_by(Existencia.ubicacion).all()
+    )
+    asignados_por_ub = {}
+    for u in Usuario.query.filter(Usuario.ubicacion_asignada.isnot(None)).all():
+        asignados_por_ub.setdefault(u.ubicacion_asignada, []).append(u)
+    return render_template('catalogos.html', grupos=grupos, almaceneros=almaceneros, residentes=residentes,
+                           stock_por_ub=stock_por_ub, asignados_por_ub=asignados_por_ub)
 
 
-@inventory_bp.route('/catalogos/almacenero', methods=['POST'])
-@solo_roles(*ROLES_CATALOGO)
-def asignar_almacenero():
-    usuario = Usuario.query.filter_by(id=_parse_int(request.form.get('usuario_id'), 0), rol='logistica_obras').first()
+def _asignar_ubicacion(rol, etiqueta_rol):
+    usuario = Usuario.query.filter_by(id=_parse_int(request.form.get('usuario_id'), 0), rol=rol).first()
     if usuario is None:
-        flash('Selecciona un almacenero válido.', 'danger')
+        flash(f'Selecciona un {etiqueta_rol} válido.', 'danger')
         return redirect(url_for('inventory.catalogos'))
     ubicacion = (request.form.get('ubicacion') or '').strip()
     if ubicacion and ubicacion not in obtener_datos_catalogos()['ubicaciones_lista']:
@@ -575,10 +600,23 @@ def asignar_almacenero():
     usuario.ubicacion_asignada = ubicacion or None
     db.session.commit()
     if ubicacion:
-        flash(f'{usuario.nombre_completo} quedó asignado como almacenero de {ubicacion}.', 'success')
+        flash(f'{usuario.nombre_completo} quedó asignado como {etiqueta_rol} de {ubicacion}.', 'success')
     else:
         flash(f'Se quitó la asignación de {usuario.nombre_completo}.', 'info')
     return redirect(url_for('inventory.catalogos'))
+
+
+@inventory_bp.route('/catalogos/residente', methods=['POST'])
+@solo_roles(*ROLES_SELECTOR)
+def asignar_residente():
+    # Solo el administrador y el super administrador asignan residentes
+    return _asignar_ubicacion('residente', 'residente')
+
+
+@inventory_bp.route('/catalogos/almacenero', methods=['POST'])
+@solo_roles(*ROLES_CATALOGO)
+def asignar_almacenero():
+    return _asignar_ubicacion('logistica_obras', 'almacenero')
 
 
 @inventory_bp.route('/catalogos/eliminar/<int:id>', methods=['POST'])
@@ -586,6 +624,12 @@ def asignar_almacenero():
 def eliminar_catalogo(id):
     registro = Catalogo.query.get_or_404(id)
     valor = registro.valor
+    if registro.tipo == 'ubicacion':
+        con_stock = Existencia.query.filter(Existencia.ubicacion == valor, Existencia.cantidad > 0).count()
+        asignados = Usuario.query.filter_by(ubicacion_asignada=valor).count()
+        if con_stock or asignados:
+            flash(f'No se puede eliminar "{valor}": tiene stock o personal asignado. Traslada el stock y reasigna al personal primero.', 'danger')
+            return redirect(url_for('inventory.catalogos'))
     db.session.delete(registro)
     db.session.commit()
     flash(f'Se eliminó "{valor}" del catálogo.', 'info')
@@ -652,23 +696,24 @@ def descargar_existencias_pdf(id):
         ],
         estilos=estilos,
     )
-    data = [[Paragraph(h, estilos['th']) for h in ['MARCA', 'ESTADO', 'CANTIDAD', 'COSTO UNIT.', 'VALORIZACIÓN']]]
+    data = [[Paragraph(h, estilos['th']) for h in ['MARCA', 'ESTADO', 'UBICACIÓN', 'CANTIDAD', 'COSTO UNIT.', 'VALORIZACIÓN']]]
     for e in insumo.existencias_con_stock:
         data.append([
             Paragraph(esc(e.marca), estilos['td_izq']),
             Paragraph(esc(e.estado), estilos['td_izq']),
+            Paragraph(esc(e.ubicacion or 'Sin ubicación'), estilos['td_izq']),
             Paragraph(f'{e.cantidad} {esc(insumo.unidad)}', estilos['td_der']),
             Paragraph(f'S/ {insumo.precio_unitario or 0:,.2f}', estilos['td_der']),
             Paragraph(f'S/ {e.valor_total:,.2f}', estilos['td_der']),
         ])
     if len(data) == 1:
-        data.append([Paragraph('Sin existencias', estilos['td_izq']), '', '', '', ''])
+        data.append([Paragraph('Sin existencias', estilos['td_izq']), '', '', '', '', ''])
     data.append([
-        Paragraph('<b>TOTAL</b>', estilos['td_izq']), '',
+        Paragraph('<b>TOTAL</b>', estilos['td_izq']), '', '',
         Paragraph(f'<b>{insumo.cantidad_actual} {esc(insumo.unidad)}</b>', estilos['td_der']), '',
         Paragraph(f'<b>S/ {insumo.valor_total:,.2f}</b>', estilos['td_der']),
     ])
-    table = Table(data, colWidths=[150, 120, 96, 90, 100], repeatRows=1)
+    table = Table(data, colWidths=[110, 90, 116, 80, 75, 85], repeatRows=1)
     ult = len(data) - 1
     table.setStyle(TableStyle([
         ('BACKGROUND', (0, 0), (-1, 0), VERDE_OSCURO),
