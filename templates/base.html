@@ -163,6 +163,10 @@
     </footer>
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        // Botones de información (i): explicación emergente
+        document.querySelectorAll('[data-bs-toggle="popover"]').forEach(el => new bootstrap.Popover(el));
+    </script>
     {% include 'auth/_csrf_script.html' %}
     {% include '_sugerencias_script.html' %}
     {% block scripts %}{% endblock %}

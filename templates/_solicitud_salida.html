@@ -1,0 +1,12 @@
+{# Bloque "Atender una solicitud" del formulario de salida. Va al inicio del cuerpo del modal; lo controla _conformidad_ingreso.html. #}
+<div id="wrapSolicitud" class="rounded-3 p-3 mb-3 d-none" style="background:#eff6ff; border:1px solid #bfdbfe; border-left:5px solid #2563eb;">
+    <div class="d-flex justify-content-between align-items-center mb-2">
+        <div class="fw-semibold text-primary"><i class="bi bi-chat-left-text me-1"></i>Atender una solicitud</div>
+        <span class="badge bg-primary-subtle text-primary border border-primary-subtle">Opcional</span>
+    </div>
+    <select id="selectSolicitud" class="form-select form-select-sm" aria-label="Solicitud a atender">
+        <option value="">— Sin solicitud (salida manual) —</option>
+    </select>
+    <input type="hidden" name="solicitud_id" id="inputSolicitudId">
+    <div id="solicitudDetalle" class="small mt-2 d-none"></div>
+</div>

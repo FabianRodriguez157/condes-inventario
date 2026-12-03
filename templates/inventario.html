@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from '_info.html' import info %}
 
 {% block content %}
 <style>
@@ -201,6 +202,7 @@
                                 {% else %}
                                     Mín: {{ item.stock_minimo }}
                                 {% endif %}
+                                {{ info('stock_minimo', 'text-muted small') }}
                             </small>
                             {% endif %}
                         </td>
@@ -276,6 +278,7 @@
                     <input type="hidden" name="insumo_id" id="inputId">
                     <input type="hidden" name="tipo" id="inputTipo">
                     <input type="hidden" name="next" value="{{ request.full_path }}">
+                    {% include '_solicitud_salida.html' %}
 
                     <div class="row g-2 mb-3">
                         <div class="col-6">

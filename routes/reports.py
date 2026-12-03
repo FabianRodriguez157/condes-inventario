@@ -26,7 +26,7 @@ reports_bp = Blueprint('reports', __name__)
 
 @reports_bp.route('/reportes')
 def panel_reportes():
-    insumos = Insumo.query.order_by(Insumo.nombre.asc()).all()
+    insumos = Insumo.activos().order_by(Insumo.nombre.asc()).all()
     return render_template('reportes.html', insumos=insumos)
 
 

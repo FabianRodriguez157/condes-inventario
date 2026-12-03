@@ -89,6 +89,13 @@ class Insumo(db.Model):
     stock_minimo = db.Column(db.Integer, default=10)
     precio_unitario = db.Column(db.Float, default=0.0)
     fecha_creacion = db.Column(db.DateTime, default=datetime.now)
+    # Borrado lógico: el ítem sale del inventario pero sus movimientos siguen en el kardex
+    eliminado = db.Column(db.Boolean, default=False, nullable=False)
+    fecha_eliminacion = db.Column(db.DateTime, nullable=True)
+
+    @classmethod
+    def activos(cls):
+        return cls.query.filter(cls.eliminado.isnot(True))
 
     movimientos = db.relationship(
         'Movimiento',

@@ -1,4 +1,5 @@
 import difflib
+from datetime import datetime
 import io
 import os
 import unicodedata
@@ -9,12 +10,12 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, Tabl
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 
-from models.usuario import ROLES_CATALOGO, ROLES_SELECTOR, Usuario
+from models.usuario import ROLES_CATALOGO, ROLES_ELIMINAR, ROLES_SELECTOR, Usuario
 from routes.auth import solo_roles
 from routes.comprobantes import MIMETYPES, guardar_comprobante, numero_valido, ruta_comprobante
 from routes.vale_salida import codigo_verificacion, generar_vale_pdf
 from routes.filtros import filtrar_insumos, filtrar_movimientos, hay_filtros
-from routes.solicitudes import marcar_atendida
+from routes.solicitudes import _query_visibles as _query_solicitudes, marcar_atendida
 from models.solicitud import Solicitud
 from routes.pdf_utils import (
     EMPRESA_PDF_AUTOR,
@@ -62,6 +63,17 @@ def _parse_float(value, default=0.0):
         return float(value)
     except (TypeError, ValueError):
         return default
+
+
+IGV = 0.18
+
+
+def _insumo_activo_o_404(id):
+    """Ítem del inventario; los eliminados ya no se pueden abrir ni mover."""
+    insumo = Insumo.activos().filter(Insumo.id == _parse_int(id, 0)).first()
+    if insumo is None:
+        abort(404)
+    return insumo
 
 
 def _resolver_desplegable(form, campo, fallback=''):
@@ -143,7 +155,7 @@ def lista():
     tipo = request.args.get('tipo')
     if tipo not in ('materiales', 'equipos'):
         # Enlaces sin pestaña (dashboard): deducirla de la categoría o del código buscado
-        exacto = Insumo.query.filter_by(codigo=q).first() if q else None
+        exacto = Insumo.activos().filter_by(codigo=q).first() if q else None
         if categoria and categoria != 'Todas':
             tipo = tipo_de_categoria(categoria)
         elif exacto:
@@ -232,7 +244,7 @@ def agregar():
 
 @inventory_bp.route('/editar/<int:id>', methods=['GET', 'POST'])
 def editar(id):
-    insumo = Insumo.query.get_or_404(id)
+    insumo = _insumo_activo_o_404(id)
 
     if request.method == 'POST':
         try:
@@ -271,6 +283,22 @@ def _form_movimiento():
         form['responsable_nombre'] = usuario.nombre_completo
         form.pop('obra_proyecto_otro', None)
         form.pop('responsable_otro', None)
+    if (form.get('tipo') or '').upper() == 'SALIDA' and form.get('solicitud_id'):
+        # Salida que atiende una solicitud: cantidad, obra, motivo y receptor salen de la solicitud
+        s = (_query_solicitudes(usuario)
+             .filter(Solicitud.id == _parse_int(form.get('solicitud_id'), 0), Solicitud.estado == 'aceptada',
+                     Solicitud.insumo_id == _parse_int(form.get('insumo_id'), 0))
+             .first())
+        if s is None:
+            return form, 'La solicitud elegida ya no está disponible para atenderse.'
+        form['cantidad'] = str(s.cantidad)
+        form['obra_proyecto'] = s.obra
+        form.pop('obra_proyecto_otro', None)
+        if s.motivo:
+            form['motivo'] = s.motivo
+            form.pop('motivo_otro', None)
+        if s.solicitante:
+            form['receptor_nombre'] = s.solicitante.nombre_completo
     return form, None
 
 
@@ -336,7 +364,7 @@ def vale_salida():
     form, error = _form_movimiento()
     if error:
         return make_response(error, 400, {'Content-Type': 'text/plain; charset=utf-8'})
-    insumo = Insumo.query.get_or_404(form.get('insumo_id'))
+    insumo = _insumo_activo_o_404(form.get('insumo_id'))
     datos, error = _datos_salida(form, insumo)
     if error:
         return make_response(f'No se pudo generar el vale: {error}', 400, {'Content-Type': 'text/plain; charset=utf-8'})
@@ -365,7 +393,7 @@ def movimiento():
     cantidad = _parse_int(form.get('cantidad'), 0)
     next_url = form.get('next') or url_for('inventory.lista')
 
-    insumo = Insumo.query.get_or_404(insumo_id)
+    insumo = _insumo_activo_o_404(insumo_id)
 
     motivo = _resolver_desplegable(
         form,
@@ -401,6 +429,8 @@ def movimiento():
         if costo_unitario < 0:
             flash('Ingresa el valor unitario del ítem ingresado.', 'danger')
             return redirect(next_url)
+        # El valor se ingresa sin IGV; el costo registrado lo incluye
+        costo_unitario = round(costo_unitario * (1 + IGV), 4)
         marca_mov = _resolver_desplegable(form, 'marca_mov', insumo.marca or MARCA_GENERICA)[:80]
         estado_mov = form.get('estado_mov') or insumo.estado or 'Operativo'
         if estado_mov not in estados_para_categoria(insumo.categoria):
@@ -578,8 +608,8 @@ def catalogos():
                   if g.usuario.rol in ROLES_SELECTOR else [])
     # Uso de cada obra/almacén: stock y personas asignadas (no se puede borrar si está en uso)
     stock_por_ub = dict(
-        db.session.query(Existencia.ubicacion, db.func.sum(Existencia.cantidad))
-        .filter(Existencia.cantidad > 0).group_by(Existencia.ubicacion).all()
+        db.session.query(Existencia.ubicacion, db.func.sum(Existencia.cantidad)).join(Insumo)
+        .filter(Existencia.cantidad > 0, Insumo.eliminado.isnot(True)).group_by(Existencia.ubicacion).all()
     )
     asignados_por_ub = {}
     for u in Usuario.query.filter(Usuario.ubicacion_asignada.isnot(None)).all():
@@ -625,7 +655,8 @@ def eliminar_catalogo(id):
     registro = Catalogo.query.get_or_404(id)
     valor = registro.valor
     if registro.tipo == 'ubicacion':
-        con_stock = Existencia.query.filter(Existencia.ubicacion == valor, Existencia.cantidad > 0).count()
+        con_stock = (Existencia.query.join(Insumo)
+                     .filter(Existencia.ubicacion == valor, Existencia.cantidad > 0, Insumo.eliminado.isnot(True)).count())
         asignados = Usuario.query.filter_by(ubicacion_asignada=valor).count()
         if con_stock or asignados:
             flash(f'No se puede eliminar "{valor}": tiene stock o personal asignado. Traslada el stock y reasigna al personal primero.', 'danger')
@@ -641,11 +672,17 @@ def kardex_general():
     query, filtros, _meta = filtrar_movimientos(request.args)
     movimientos = query.order_by(Movimiento.fecha.desc(), Movimiento.id.desc()).limit(200).all()
     insumos = Insumo.query.order_by(Insumo.nombre.asc()).all()
+    eliminados = []
+    if g.usuario.es_superadmin:
+        # Ítems eliminados del inventario que aún conservan su historial en el kardex
+        eliminados = [it for it in Insumo.query.filter(Insumo.eliminado.is_(True)).order_by(Insumo.nombre.asc()).all()
+                      if it.movimientos]
 
     return render_template(
         'kardex_general.html',
         movimientos=movimientos,
         insumos=insumos,
+        eliminados=eliminados,
         filtros=filtros,
         hay_filtros=hay_filtros(filtros),
     )
@@ -653,7 +690,7 @@ def kardex_general():
 
 @inventory_bp.route('/inventario/item/<int:id>')
 def ver_kardex(id):
-    insumo = Insumo.query.get_or_404(id)
+    insumo = _insumo_activo_o_404(id)
     movimientos = (
         Movimiento.query
         .filter_by(insumo_id=id)
@@ -676,7 +713,7 @@ def ver_kardex(id):
 
 @inventory_bp.route('/inventario/item/<int:id>/existencias.pdf')
 def descargar_existencias_pdf(id):
-    insumo = Insumo.query.get_or_404(id)
+    insumo = _insumo_activo_o_404(id)
     buffer = io.BytesIO()
     page_size = letter
     margin = 28
@@ -736,7 +773,7 @@ def descargar_existencias_pdf(id):
 
 @inventory_bp.route('/inventario/item/<int:id>/kardex.pdf')
 def descargar_kardex_pdf(id):
-    insumo = Insumo.query.get_or_404(id)
+    insumo = _insumo_activo_o_404(id)
     movimientos = (
         Movimiento.query
         .filter_by(insumo_id=id)
@@ -865,12 +902,50 @@ def descargar_kardex_pdf(id):
     return response
 
 
-@inventory_bp.route('/eliminar/<int:id>', methods=['POST'])
-def eliminar(id):
-    insumo = Insumo.query.get_or_404(id)
-    nombre = insumo.nombre
+def _borrar_definitivo(insumo):
+    """Borra el ítem con todo su historial de kardex y sus comprobantes (solo superadmin)."""
+    archivos = [ruta_comprobante(m.comprobante_archivo) for m in insumo.movimientos]
     Solicitud.query.filter_by(insumo_id=insumo.id).delete()
     db.session.delete(insumo)
     db.session.commit()
-    flash(f'Ítem "{nombre}" eliminado junto con su historial de kardex.', 'warning')
+    for ruta in archivos:
+        if ruta and os.path.exists(ruta):
+            os.remove(ruta)
+
+
+@inventory_bp.route('/eliminar/<int:id>', methods=['POST'])
+@solo_roles(*ROLES_ELIMINAR)
+def eliminar(id):
+    insumo = _insumo_activo_o_404(id)
+    nombre = f'{insumo.codigo} — {insumo.nombre}'
+    if request.form.get('confirmar') != '1':
+        flash('Confirma la eliminación en la ventana de aviso.', 'warning')
+        return redirect(url_for('inventory.editar', id=insumo.id))
+    if request.form.get('borrar_kardex') == '1' and g.usuario.es_superadmin:
+        _borrar_definitivo(insumo)
+        flash(f'Registro "{nombre}" eliminado junto con todo su historial de kardex.', 'warning')
+        return redirect(url_for('inventory.lista'))
+    # Borrado lógico: deja de estar en el inventario, pero sus entradas y salidas siguen en el kardex
+    insumo.eliminado = True
+    insumo.fecha_eliminacion = datetime.now()
+    for s in Solicitud.query.filter(Solicitud.insumo_id == insumo.id, Solicitud.estado.in_(('pendiente', 'en_espera', 'aceptada'))):
+        s.estado = 'negada'
+        s.respuesta = 'El ítem fue eliminado del inventario.'
+        s.respondido_por_id = g.usuario.id
+        s.fecha_respuesta = datetime.now()
+        s.visto_solicitante = False
+    db.session.commit()
+    flash(f'Registro "{nombre}" eliminado del inventario. Sus entradas y salidas se conservan en el kardex.', 'warning')
     return redirect(url_for('inventory.lista'))
+
+
+@inventory_bp.route('/eliminar/<int:id>/kardex', methods=['POST'])
+@solo_roles('superadmin')
+def eliminar_kardex(id):
+    """Borra el historial de kardex de un ítem ya eliminado del inventario."""
+    insumo = Insumo.query.filter(Insumo.id == id, Insumo.eliminado.is_(True)).first_or_404()
+    nombre = f'{insumo.codigo} — {insumo.nombre}'
+    total = len(insumo.movimientos)
+    _borrar_definitivo(insumo)
+    flash(f'Se borraron del kardex los {total} movimientos de "{nombre}".', 'warning')
+    return redirect(url_for('inventory.kardex_general'))

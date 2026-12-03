@@ -44,6 +44,8 @@ def _ensure_schema_columns():
             'precio_unitario': 'FLOAT DEFAULT 0.0',
             'marca': 'VARCHAR(80)',
             'fecha_creacion': 'TIMESTAMP',
+            'eliminado': 'BOOLEAN DEFAULT FALSE NOT NULL',
+            'fecha_eliminacion': 'TIMESTAMP',
         },
         'movimientos': {
             'saldo_anterior': 'INTEGER DEFAULT 0',

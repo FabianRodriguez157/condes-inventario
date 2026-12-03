@@ -59,7 +59,7 @@
             <div class="card-body">
                 <div class="text-muted small text-uppercase">Valorización</div>
                 <div class="fs-2 fw-bold">S/ {{ "{:,.2f}".format(insumo.valor_total) }}</div>
-                <small class="text-muted">Costo promedio: S/ {{ "{:,.2f}".format(insumo.precio_unitario or 0) }} por {{ insumo.unidad }}</small>
+                <small class="text-muted">Costo unitario: S/ {{ "{:,.2f}".format(insumo.precio_unitario or 0) }} por {{ insumo.unidad }} (inc. IGV)</small>
             </div>
         </div>
     </div>
@@ -166,6 +166,7 @@
                     <th class="text-end text-success">Entrada</th>
                     <th class="text-end text-danger">Salida</th>
                     <th class="text-end">Saldo</th>
+                    <th class="text-end">Conformidad</th>
                 </tr>
             </thead>
             <tbody>
@@ -195,10 +196,11 @@
                     <td class="text-end fw-bold">
                         {{ mov.saldo_resultante if mov.saldo_resultante is not none else '-' }}
                     </td>
+                    <td class="text-end">{% include '_btn_conformidad.html' %}</td>
                 </tr>
                 {% else %}
                 <tr>
-                    <td colspan="8" class="text-center text-muted py-4">Sin movimientos registrados en este Kardex.</td>
+                    <td colspan="9" class="text-center text-muted py-4">Sin movimientos registrados en este Kardex.</td>
                 </tr>
                 {% endfor %}
             </tbody>
@@ -218,6 +220,7 @@
                     <input type="hidden" name="insumo_id" value="{{ insumo.id }}">
                     <input type="hidden" name="tipo" id="kardexInputTipo" value="ENTRADA">
                     <input type="hidden" name="next" value="{{ url_for('inventory.ver_kardex', id=insumo.id) }}">
+                    {% include '_solicitud_salida.html' %}
 
                     <div class="row g-2 mb-3">
                         <div class="col-6">

@@ -1,0 +1,12 @@
+{# Botón para ver el documento de conformidad de un movimiento (comprobante de ingreso o vale firmado de salida). Requiere `mov`. #}
+{% if mov.comprobante_archivo %}
+<a href="{{ url_for('inventory.ver_comprobante', mov_id=mov.id) }}" target="_blank" rel="noopener"
+   class="btn btn-sm {% if mov.tipo == 'ENTRADA' %}btn-outline-success{% else %}btn-outline-danger{% endif %} text-nowrap"
+   title="{% if mov.tipo == 'ENTRADA' %}Ver comprobante de ingreso{% else %}Ver vale de salida firmado{% endif %}">
+    <i class="bi bi-file-earmark-check"></i><span class="d-none d-xl-inline ms-1">Conformidad</span>
+</a>
+{% else %}
+<button type="button" class="btn btn-sm btn-outline-secondary" disabled title="Movimiento sin documento de conformidad adjunto">
+    <i class="bi bi-file-earmark-x"></i>
+</button>
+{% endif %}

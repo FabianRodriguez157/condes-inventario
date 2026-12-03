@@ -32,7 +32,7 @@ def filtrar_insumos(args):
         'stock_bajo': args.get('stock_bajo') == '1' or args.get('solo_criticos') == '1',
     }
     meta = []
-    query = Insumo.query
+    query = Insumo.activos()
     if f['tipo'] == 'equipos':
         query = query.filter(Insumo.categoria.in_(CATEGORIAS_EQUIPO))
         meta.append('<b>Vista:</b> Equipos y Herramientas')

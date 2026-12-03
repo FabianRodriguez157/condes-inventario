@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from '_info.html' import info %}
 
 {% block content %}
 <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4">
@@ -54,7 +55,7 @@
         <div class="card text-white bg-danger shadow-sm h-100">
             <div class="card-body">
                 <div class="d-flex justify-content-between align-items-center">
-                    <span class="text-white-50 small text-uppercase fw-semibold">Alertas Stock Bajo</span>
+                    <span class="text-white-50 small text-uppercase fw-semibold">Alertas Stock Bajo {{ info('alertas', 'text-white') }}</span>
                     <i class="bi bi-exclamation-triangle fs-4"></i>
                 </div>
                 <p class="display-5 fw-bold mb-0 mt-2">{{ alertas_bajas }}</p>
@@ -91,7 +92,7 @@
 
         <div class="card shadow-sm">
             <div class="card-header bg-white fw-bold text-danger d-flex justify-content-between align-items-center">
-                <span><i class="bi bi-bell-fill me-1"></i>Alertas de Reposición</span>
+                <span><i class="bi bi-bell-fill me-1"></i>Alertas de Reposición {{ info('alertas', 'text-danger') }}</span>
                 <a href="{{ url_for('inventory.lista', stock_bajo='1') }}" class="btn btn-outline-danger btn-sm">Ver todos</a>
             </div>
             <ul class="list-group list-group-flush">
@@ -101,7 +102,7 @@
                         <a href="{{ url_for('inventory.ver_kardex', id=item.id) }}" class="text-decoration-none fw-semibold text-dark">
                             {{ item.nombre }}
                         </a>
-                        <small class="text-muted d-block">{{ item.codigo }} • Mín: {{ item.stock_minimo }} {{ item.unidad }}</small>
+                        <small class="text-muted d-block">{{ item.codigo }} • Stock mínimo: {{ item.stock_minimo }} {{ item.unidad }}</small>
                     </div>
                     <span class="badge bg-danger">{{ item.cantidad_actual }} {{ item.unidad }}</span>
                 </li>

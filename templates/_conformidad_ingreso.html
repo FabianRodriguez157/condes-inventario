@@ -1,84 +1,96 @@
-{# Conformidad del movimiento. ENTRADA: comprobante del proveedor. SALIDA: vale emitido por el sistema, firmado y adjuntado.
-   Requiere enctype multipart en el form y la variable siguiente_salida en el contexto. #}
-<div id="seccionConformidad" class="border border-success-subtle rounded-3 p-3 mb-3 d-none" style="background:#f0fdf4">
-    <div class="fw-semibold text-success mb-2" id="confTitulo"><i class="bi bi-patch-check me-1"></i>Conformidad de ingreso</div>
+{# Detalle y conformidad del movimiento. ENTRADA: comprobante del proveedor. SALIDA: vale emitido por el sistema, firmado y adjuntado.
+   Requiere enctype multipart en el form, la variable siguiente_salida y que _solicitud_salida.html esté incluido en el mismo form. #}
+<style>
+    .campo-bloqueado { pointer-events: none; background-color: #e9ecef !important; color: #495057; }
+    .bloque-mov { border-radius: .75rem; padding: 1rem; margin-bottom: 1rem; }
+    .bloque-mov .bloque-titulo { font-weight: 600; font-size: .95rem; margin-bottom: .6rem; display: flex; align-items: center; gap: .4rem; }
+    .paso-num { display: inline-flex; align-items: center; justify-content: center; width: 1.4rem; height: 1.4rem; border-radius: 50%;
+                background: #198754; color: #fff; font-size: .75rem; font-weight: 700; }
+</style>
+<div id="seccionConformidad" class="d-none">
+    {# --- Bloque 1: detalle de lo que entra o sale --- #}
+    <div class="bloque-mov bg-light border" id="bloqueDetalle">
+        <div class="bloque-titulo text-dark" id="detTitulo"><i class="bi bi-box-seam"></i>Detalle del ingreso</div>
 
-    {# --- Solo SALIDA: quién recibe y paso 1 generar vale --- #}
-    <div id="confSalida" class="d-none">
-        <div class="mb-2" id="wrapSolicitud">
-            <label class="form-label small mb-1" for="selectSolicitud"><i class="bi bi-chat-left-text me-1"></i>Agregar con solicitud</label>
-            <select id="selectSolicitud" class="form-select form-select-sm">
-                <option value="">— Sin solicitud (salida manual) —</option>
-            </select>
-            <input type="hidden" name="solicitud_id" id="inputSolicitudId">
-            <div id="solicitudDetalle" class="small text-muted mt-1"></div>
+        <div class="row g-2" id="confLineaEntrada">
+            <div class="col-7">
+                <label class="form-label small mb-1" for="selectMarcaMov">Marca</label>
+                <select name="marca_mov" id="selectMarcaMov" class="form-select form-select-sm">
+                    {% for m in marcas_lista %}<option value="{{ m }}">{{ m }}</option>{% endfor %}
+                    <option value="__OTRO__">Otra marca...</option>
+                </select>
+                <input type="text" name="marca_mov_otro" id="inputMarcaMovOtro" class="form-control form-control-sm mt-1 d-none" placeholder="Escribe la marca" data-similar="marca" autocomplete="off">
+            </div>
+            <div class="col-5">
+                <label class="form-label small mb-1" for="selectEstadoMov">Estado</label>
+                <select name="estado_mov" id="selectEstadoMov" class="form-select form-select-sm"></select>
+            </div>
+            <div class="col-12" id="confCostoWrap">
+                <label class="form-label small mb-1 mt-1" for="inputCostoUnit">Valor unitario sin IGV (S/)</label>
+                <div class="input-group input-group-sm">
+                    <input type="number" name="costo_unitario" id="inputCostoUnit" class="form-control"
+                           min="0" step="0.01" placeholder="0.00">
+                    <span class="input-group-text">+ IGV 18%</span>
+                    <span class="input-group-text fw-semibold bg-white" id="costoConIgv">= S/ 0.00</span>
+                </div>
+                <div class="form-text">Se registra el costo unitario con IGV incluido.</div>
+            </div>
         </div>
-        <div class="mb-2">
-            <label class="form-label small mb-1" for="selectExistencia">Sale de (marca · estado)</label>
-            <select name="existencia_id" id="selectExistencia" class="form-select form-select-sm"></select>
+
+        <div id="confSalidaDetalle" class="d-none">
+            <div class="mb-2">
+                <label class="form-label small mb-1" for="selectExistencia">Sale de (marca · estado · ubicación)</label>
+                <select name="existencia_id" id="selectExistencia" class="form-select form-select-sm"></select>
+            </div>
+            <div>
+                <label class="form-label small mb-1" for="inputReceptor">Recibido por (nombre de quien recibe los materiales)</label>
+                <input type="text" name="receptor_nombre" id="inputReceptor" class="form-control form-control-sm" maxlength="120"
+                       placeholder="Nombre de la persona que recibe" data-similar="responsable_nombre" autocomplete="off">
+            </div>
         </div>
-        <div class="mb-2">
-            <label class="form-label small mb-1" for="inputReceptor">Recibido por (nombre de quien recibe los materiales)</label>
-            <input type="text" name="receptor_nombre" id="inputReceptor" class="form-control" maxlength="120"
-                   placeholder="Nombre de la persona que recibe" data-similar="responsable_nombre" autocomplete="off">
-        </div>
-        <div class="small text-muted mb-1"><strong>Paso 1:</strong> genera el vale, imprímelo y hazlo firmar.</div>
-        <button type="button" class="btn btn-dark btn-sm mb-1" id="btnGenerarVale">
-            <i class="bi bi-file-earmark-pdf me-1"></i>Generar vale de salida (PDF)
-        </button>
-        <button type="submit" id="btnValeOculto" class="d-none" formaction="{{ url_for('inventory.vale_salida') }}" formtarget="_blank" formnovalidate></button>
-        <div id="valeGenerado" class="small text-success d-none"><i class="bi bi-check-circle"></i> Vale <span id="valeNumero"></span> generado. Si cambias algún dato, vuelve a generarlo.</div>
-        <hr class="my-2">
-        <div class="small text-muted mb-1"><strong>Paso 2:</strong> adjunta el vale firmado.</div>
     </div>
 
-    <div class="row g-2 mb-2" id="confLineaEntrada">
-        <div class="col-7">
-            <label class="form-label small mb-1" for="selectMarcaMov">Marca</label>
-            <select name="marca_mov" id="selectMarcaMov" class="form-select form-select-sm">
-                {% for m in marcas_lista %}<option value="{{ m }}">{{ m }}</option>{% endfor %}
-                <option value="__OTRO__">Otra marca...</option>
-            </select>
-            <input type="text" name="marca_mov_otro" id="inputMarcaMovOtro" class="form-control form-control-sm mt-1 d-none" placeholder="Escribe la marca" data-similar="marca" autocomplete="off">
-        </div>
-        <div class="col-5">
-            <label class="form-label small mb-1" for="selectEstadoMov">Estado</label>
-            <select name="estado_mov" id="selectEstadoMov" class="form-select form-select-sm"></select>
-        </div>
-    </div>
+    {# --- Bloque 2: conformidad (comprobante o vale firmado) --- #}
+    <div class="bloque-mov border border-success" style="background:#f0fdf4; border-left-width:5px !important;">
+        <div class="bloque-titulo text-success" id="confTitulo"><i class="bi bi-patch-check"></i>Conformidad de ingreso</div>
 
-    <div class="row g-2 mb-2">
-        <div class="col-7">
+        <div id="confSalida" class="d-none">
+            <div class="small mb-2"><span class="paso-num me-1">1</span>Genera el vale, imprímelo y hazlo firmar.</div>
+            <button type="button" class="btn btn-dark btn-sm mb-1" id="btnGenerarVale">
+                <i class="bi bi-file-earmark-pdf me-1"></i>Generar vale de salida (PDF)
+            </button>
+            <button type="submit" id="btnValeOculto" class="d-none" formaction="{{ url_for('inventory.vale_salida') }}" formtarget="_blank" formnovalidate></button>
+            <div id="valeGenerado" class="small text-success d-none"><i class="bi bi-check-circle"></i> Vale <span id="valeNumero"></span> generado. Si cambias algún dato, vuelve a generarlo.</div>
+            <hr class="my-2">
+            <div class="small mb-2"><span class="paso-num me-1">2</span>Adjunta el vale firmado.</div>
+        </div>
+
+        <div class="mb-2">
             <label class="form-label small mb-1" for="inputCompNumero" id="confNumeroLabel">N° Comprobante / Guía de remisión</label>
-            <div class="input-group">
+            <div class="input-group input-group-sm">
                 <span class="input-group-text">N°</span>
                 <input type="text" name="comprobante_numero" id="inputCompNumero" class="form-control"
                        placeholder="000-000000" inputmode="numeric" maxlength="10"
                        pattern="\d{3}-\d{6}" title="Formato 000-000000" autocomplete="off">
             </div>
         </div>
-        <div class="col-5" id="confCostoWrap">
-            <label class="form-label small mb-1" for="inputCostoUnit">Valor unitario (S/)</label>
-            <input type="number" name="costo_unitario" id="inputCostoUnit" class="form-control"
-                   min="0" step="0.01" placeholder="0.00">
-        </div>
-    </div>
 
-    <label class="form-label small mb-1" id="confArchivoLabel">Archivo del comprobante</label>
-    <input type="file" name="comprobante_archivo" id="inputCompArchivo" class="d-none"
-           accept="application/pdf,image/*,.pdf,.jpg,.jpeg,.png,.webp,.heic,.heif">
-    <input type="file" name="comprobante_camara" id="inputCompCamara" class="d-none"
-           accept="image/*" capture="environment">
-    <div class="d-flex gap-2 flex-wrap">
-        <button type="button" class="btn btn-outline-dark btn-sm conf-adjuntar" onclick="document.getElementById('inputCompArchivo').click()">
-            <i class="bi bi-upload me-1"></i>Subir archivo
-        </button>
-        <button type="button" class="btn btn-outline-dark btn-sm conf-adjuntar" onclick="document.getElementById('inputCompCamara').click()">
-            <i class="bi bi-camera me-1"></i>Tomar foto
-        </button>
+        <label class="form-label small mb-1" id="confArchivoLabel">Archivo del comprobante</label>
+        <input type="file" name="comprobante_archivo" id="inputCompArchivo" class="d-none"
+               accept="application/pdf,image/*,.pdf,.jpg,.jpeg,.png,.webp,.heic,.heif">
+        <input type="file" name="comprobante_camara" id="inputCompCamara" class="d-none"
+               accept="image/*" capture="environment">
+        <div class="d-flex gap-2 flex-wrap">
+            <button type="button" class="btn btn-outline-dark btn-sm conf-adjuntar" onclick="document.getElementById('inputCompArchivo').click()">
+                <i class="bi bi-upload me-1"></i>Subir archivo
+            </button>
+            <button type="button" class="btn btn-outline-dark btn-sm conf-adjuntar" onclick="document.getElementById('inputCompCamara').click()">
+                <i class="bi bi-camera me-1"></i>Tomar foto
+            </button>
+        </div>
+        <div id="compSeleccionado" class="small mt-2 text-muted">Ningún archivo adjunto.</div>
+        <div id="compError" class="small mt-1 text-danger d-none"></div>
     </div>
-    <div id="compSeleccionado" class="small mt-2 text-muted">Ningún archivo adjunto.</div>
-    <div id="compError" class="small mt-1 text-danger d-none"></div>
 </div>
 
 <script>
@@ -101,6 +113,15 @@
     const form = seccion.closest('form');
     let modo = null;
     let valeGenerado = false;
+
+    // Valor unitario: se ingresa sin IGV y se muestra el total con IGV (18%)
+    const IGV = 0.18;
+    const costoIgv = $('costoConIgv');
+    function actualizarIgv() {
+        const v = parseFloat(costo.value);
+        costoIgv.textContent = '= S/ ' + (isNaN(v) ? 0 : v * (1 + IGV)).toFixed(2);
+    }
+    costo.addEventListener('input', actualizarIgv);
 
     numero.addEventListener('input', () => {
         if (modo !== 'ENTRADA') return;
@@ -209,12 +230,19 @@
         const esSalida = tipo === 'SALIDA';
         seccion.classList.remove('d-none');
         numero.value = ''; costo.value = ''; receptor.value = '';
+        actualizarIgv();
+        bloquearCamposSolicitud(false);
         limpiarArchivo();
         error.classList.add('d-none');
         valeGenerado = false;
         $('valeGenerado').classList.add('d-none');
 
         $('confSalida').classList.toggle('d-none', !esSalida);
+        $('confSalidaDetalle').classList.toggle('d-none', !esSalida);
+        $('detTitulo').innerHTML = esEntrada
+            ? '<i class="bi bi-box-seam"></i>Detalle del ingreso'
+            : '<i class="bi bi-box-arrow-up"></i>Detalle de la salida';
+        if (!esSalida) $('wrapSolicitud').classList.add('d-none');
         $('confCostoWrap').classList.toggle('d-none', !esEntrada);
         costo.required = esEntrada;
         receptor.required = esSalida;
@@ -226,8 +254,8 @@
         $('confNumeroLabel').textContent = esEntrada ? 'N° Comprobante / Guía de remisión' : 'N° Vale de salida';
         $('confArchivoLabel').textContent = esEntrada ? 'Archivo del comprobante' : 'Vale firmado';
         $('confTitulo').innerHTML = esEntrada
-            ? '<i class="bi bi-patch-check me-1"></i>Conformidad de ingreso'
-            : '<i class="bi bi-patch-check me-1"></i>Conformidad de salida';
+            ? '<i class="bi bi-patch-check"></i>Conformidad de ingreso'
+            : '<i class="bi bi-patch-check"></i>Conformidad de salida';
         document.querySelectorAll('.conf-adjuntar').forEach(b => b.disabled = esSalida);
         if (esSalida) cargarSolicitudes();
     };
@@ -243,7 +271,23 @@
         selSol.length = 1;
         propias.forEach(s => selSol.add(new Option(`${s.numero} · ${s.cantidad} para ${s.obra} · ${s.solicitante}`, s.id)));
         $('wrapSolicitud').classList.toggle('d-none', propias.length === 0);
-        solId.value = ''; solDetalle.textContent = '';
+        solId.value = ''; solDetalle.textContent = ''; solDetalle.classList.add('d-none');
+    }
+
+    // Los datos que vienen de la solicitud quedan bloqueados (el servidor también los impone)
+    const CAMPOS_SOLICITUD = ['cantidad', 'obra_proyecto', 'motivo', 'receptor_nombre'];
+    function bloquearCamposSolicitud(bloquear) {
+        CAMPOS_SOLICITUD.forEach(nombre => {
+            const el = form.querySelector(`[name="${nombre}"]`);
+            if (!el) return;
+            el.classList.toggle('campo-bloqueado', bloquear);
+            if (el.tagName === 'SELECT') {
+                if (bloquear) el.setAttribute('tabindex', '-1'); else el.removeAttribute('tabindex');
+            } else {
+                el.readOnly = bloquear;
+            }
+            el.title = bloquear ? 'Dato de la solicitud (bloqueado)' : '';
+        });
     }
 
     function fijarValor(nombre, valor) {
@@ -259,12 +303,28 @@
     selSol.addEventListener('change', () => {
         const s = SOLICITUDES.find(x => String(x.id) === selSol.value);
         solId.value = s ? s.id : '';
-        if (!s) { solDetalle.textContent = ''; return; }
+        bloquearCamposSolicitud(false);
+        if (!s) { solDetalle.textContent = ''; solDetalle.classList.add('d-none'); return; }
         fijarValor('cantidad', String(s.cantidad));
         fijarValor('obra_proyecto', s.obra);
         if (s.motivo) fijarValor('motivo', s.motivo);
         receptor.value = s.solicitante;
-        solDetalle.textContent = 'Pedido por ' + s.solicitante + (s.motivo ? ' · ' + s.motivo : '') + (s.mensaje ? ' — "' + s.mensaje + '"' : '') + '. Revisa los datos, genera el vale y adjúntalo firmado.';
+        bloquearCamposSolicitud(true);
+        solDetalle.classList.remove('d-none');
+        solDetalle.innerHTML = '';
+        const linea = (icono, texto) => {
+            const d = document.createElement('div');
+            d.innerHTML = `<i class="bi ${icono} me-1 text-primary"></i>`;
+            d.appendChild(document.createTextNode(texto));
+            solDetalle.appendChild(d);
+        };
+        linea('bi-person', 'Pedido por ' + s.solicitante);
+        linea('bi-box', s.cantidad + ' para ' + s.obra + (s.motivo ? ' · ' + s.motivo : ''));
+        if (s.mensaje) linea('bi-chat-quote', '"' + s.mensaje + '"');
+        const nota = document.createElement('div');
+        nota.className = 'text-muted mt-1';
+        nota.innerHTML = '<i class="bi bi-lock me-1"></i>Cantidad, obra, motivo y receptor quedan fijados por la solicitud.';
+        solDetalle.appendChild(nota);
     });
 
     // Compatibilidad con el nombre anterior

@@ -7,12 +7,12 @@ main_bp = Blueprint('main', __name__)
 
 @main_bp.route('/obra')
 def dashboard():
-    total_items = db.session.query(func.sum(Insumo.cantidad_actual)).scalar() or 0
-    total_registros = Insumo.query.count()
-    total_categorias = db.session.query(Insumo.categoria).distinct().count()
+    total_items = db.session.query(func.sum(Insumo.cantidad_actual)).filter(Insumo.eliminado.isnot(True)).scalar() or 0
+    total_registros = Insumo.activos().count()
+    total_categorias = db.session.query(Insumo.categoria).filter(Insumo.eliminado.isnot(True)).distinct().count()
 
     items_bajos = (
-        Insumo.query
+        Insumo.activos()
         .filter(~Insumo.categoria.in_(CATEGORIAS_EQUIPO), Insumo.cantidad_actual <= Insumo.stock_minimo)
         .order_by(Insumo.cantidad_actual.asc())
         .all()
@@ -20,7 +20,7 @@ def dashboard():
     alertas_bajas = len(items_bajos)
 
     valor_inventario = (
-        db.session.query(func.sum(Insumo.cantidad_actual * Insumo.precio_unitario)).scalar() or 0.0
+        db.session.query(func.sum(Insumo.cantidad_actual * Insumo.precio_unitario)).filter(Insumo.eliminado.isnot(True)).scalar() or 0.0
     )
 
     datos_categoria = (
@@ -29,6 +29,7 @@ def dashboard():
             func.sum(Insumo.cantidad_actual),
             func.count(Insumo.id),
         )
+        .filter(Insumo.eliminado.isnot(True))
         .group_by(Insumo.categoria)
         .order_by(func.sum(Insumo.cantidad_actual).desc())
         .all()

@@ -76,7 +76,7 @@ def bandeja():
     if request.method == 'POST':
         if not es_solicitante:
             abort(403)
-        insumo = db.session.get(Insumo, int(request.form.get('insumo_id') or 0))
+        insumo = Insumo.activos().filter(Insumo.id == int(request.form.get('insumo_id') or 0)).first()
         try:
             cantidad = int(request.form.get('cantidad') or 0)
         except ValueError:
@@ -127,7 +127,7 @@ def bandeja():
             Solicitud.query.filter(Solicitud.id.in_(nuevas)).update({'visto_solicitante': True}, synchronize_session=False)
             db.session.commit()
 
-    insumos = Insumo.query.order_by(Insumo.categoria.asc(), Insumo.nombre.asc()).all() if es_solicitante else []
+    insumos = Insumo.activos().order_by(Insumo.categoria.asc(), Insumo.nombre.asc()).all() if es_solicitante else []
     return render_template(
         'solicitudes.html',
         solicitudes=solicitudes,

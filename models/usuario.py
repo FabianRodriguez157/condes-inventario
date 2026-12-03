@@ -14,6 +14,8 @@ ROLES_USUARIO = {
 }
 
 ROLES_SELECTOR = {'superadmin', 'administrador'}
+# Pueden eliminar registros del inventario (el historial del kardex solo lo borra el superadmin)
+ROLES_ELIMINAR = {'superadmin', 'administrador', 'jefe_inventario_obras'}
 # Pueden ver y editar Catálogos, y asignar almaceneros a una obra/almacén
 ROLES_CATALOGO = {'superadmin', 'administrador', 'jefe_inventario_obras'}
 
@@ -66,6 +68,10 @@ class Usuario(db.Model):
     @property
     def es_almacenero(self):
         return self.rol == 'logistica_obras'
+
+    @property
+    def puede_eliminar_registros(self):
+        return self.rol in ROLES_ELIMINAR
 
     @property
     def es_residente(self):

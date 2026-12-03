@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from '_info.html' import info %}
 
 {% block content %}
 <div class="row justify-content-center">
@@ -87,11 +88,11 @@
 
                     <div class="row g-3 mb-3">
                         <div class="col-md-4 solo-material">
-                            <label class="form-label fw-semibold">Stock Mínimo (Alerta)</label>
+                            <label class="form-label fw-semibold">Stock Mínimo (Alerta) {{ info('stock_minimo') }}</label>
                             <input type="number" name="stock_minimo" class="form-control" min="0" max="99999" value="{{ insumo.stock_minimo if insumo and insumo.stock_minimo else 10 }}">
                         </div>
                         <div class="col d-flex align-items-end">
-                            <div class="form-text"><i class="bi bi-info-circle me-1"></i>El stock, el costo y la <strong>ubicación</strong> se cargan con cada <strong>Ingreso</strong> (la obra/almacén donde se recibe), adjuntando su comprobante. El valor del ítem es el costo promedio de sus ingresos.
+                            <div class="form-text"><i class="bi bi-info-circle me-1"></i>El stock, el costo y la <strong>ubicación</strong> se cargan con cada <strong>Ingreso</strong> (la obra/almacén donde se recibe), adjuntando su comprobante. El costo unitario del ítem (con IGV) se calcula con sus ingresos.
                                 <span class="solo-equipo d-none"><br><i class="bi bi-tools me-1"></i>Las herramientas y equipos se cuentan por unidad y no manejan stock mínimo.</span></div>
                         </div>
                     </div>
@@ -106,19 +107,55 @@
                             <i class="bi bi-check-lg me-1"></i>Guardar Cambios
                         </button>
                         <a href="{{ url_for('inventory.lista') }}" class="btn btn-outline-secondary">Cancelar</a>
-                        {% if accion == 'Editar' %}
-                        <button type="submit" form="formEliminar" class="btn btn-outline-danger ms-auto">
+                        {% if accion == 'Editar' and g.usuario.puede_eliminar_registros %}
+                        <button type="button" class="btn btn-outline-danger ms-auto" data-bs-toggle="modal" data-bs-target="#modalEliminar">
                             <i class="bi bi-trash me-1"></i>Eliminar registro
                         </button>
                         {% endif %}
                     </div>
                 </form>
-                {% if accion == 'Editar' %}
-                <form id="formEliminar" action="{{ url_for('inventory.eliminar', id=insumo.id) }}" method="POST"
-                      data-nombre="{{ insumo.codigo }} — {{ insumo.nombre }}"
-                      onsubmit="return confirm('¿Estás seguro de que quieres eliminar el registro ' + this.dataset.nombre + '?
-
-Se borrará también todo su historial de Kardex y no se puede deshacer.')"></form>
+                {% if accion == 'Editar' and g.usuario.puede_eliminar_registros %}
+                <!-- Pantalla de confirmación antes de eliminar -->
+                <div class="modal fade" id="modalEliminar" tabindex="-1" aria-labelledby="tituloEliminar" aria-hidden="true">
+                    <div class="modal-dialog modal-dialog-centered">
+                        <form class="modal-content border-danger" id="formEliminar" method="POST" action="{{ url_for('inventory.eliminar', id=insumo.id) }}">
+                            <input type="hidden" name="confirmar" value="1">
+                            <div class="modal-header bg-danger text-white">
+                                <h5 class="modal-title fw-bold" id="tituloEliminar"><i class="bi bi-exclamation-octagon me-2"></i>Eliminar registro</h5>
+                                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+                            </div>
+                            <div class="modal-body">
+                                <p class="mb-2">Vas a eliminar <strong>todo el registro</strong> de:</p>
+                                <div class="border rounded-3 p-2 mb-3 bg-light">
+                                    <div class="fw-bold">{{ insumo.codigo }} — {{ insumo.nombre }}</div>
+                                    <div class="small text-muted">{{ insumo.categoria }} · Stock actual: {{ insumo.cantidad_actual }} {{ insumo.unidad }} · Ubicación: {{ insumo.ubicaciones_texto }}</div>
+                                </div>
+                                <ul class="small mb-3">
+                                    <li>Dejará de aparecer en el inventario, el dashboard, los reportes y los formularios.</li>
+                                    <li>Sus solicitudes abiertas se marcarán como negadas.</li>
+                                    <li><strong>Sus entradas y salidas se conservan en el Kardex</strong> como historial.</li>
+                                </ul>
+                                {% if g.usuario.es_superadmin %}
+                                <div class="form-check border border-danger-subtle rounded-3 p-2 ps-5 mb-3" style="background:#fff5f5">
+                                    <input class="form-check-input" type="checkbox" name="borrar_kardex" value="1" id="chkBorrarKardex">
+                                    <label class="form-check-label small" for="chkBorrarKardex">
+                                        <strong>También borrar sus {{ insumo.movimientos|length }} movimientos del Kardex</strong> y sus comprobantes.
+                                        <span class="text-danger">Esto no se puede deshacer.</span> (Solo Super Administrador)
+                                    </label>
+                                </div>
+                                {% endif %}
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" id="chkEntiendo" required>
+                                    <label class="form-check-label small fw-semibold" for="chkEntiendo">Entiendo que el registro se eliminará del inventario.</label>
+                                </div>
+                            </div>
+                            <div class="modal-footer">
+                                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+                                <button type="submit" class="btn btn-danger"><i class="bi bi-trash me-1"></i>Sí, eliminar registro</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
                 {% endif %}
             </div>
         </div>
