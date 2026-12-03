@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 
 {% block content %}
-<div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 gap-2">
+<div class="cabecera-pagina d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 gap-2">
     <div>
         <a href="{{ url_for('inventory.lista') }}" class="btn btn-outline-secondary btn-sm mb-2">
             <i class="bi bi-arrow-left"></i> Volver al Inventario
@@ -13,7 +13,7 @@
             Ubicación: <strong>{{ insumo.ubicaciones_texto }}</strong>
         </p>
     </div>
-    <div class="d-flex gap-2">
+    <div class="acciones d-flex gap-2">
         <button type="button" class="btn btn-success" data-bs-toggle="modal" data-bs-target="#modalKardexMov" onclick="setKardexTipo('ENTRADA')">
             <i class="bi bi-plus-circle me-1"></i>Registrar Entrada
         </button>
@@ -24,7 +24,7 @@
 </div>
 
 <div class="row g-3 mb-4">
-    <div class="col-md-3">
+    <div class="col-6 col-lg-3">
         <div class="card shadow-sm border-start border-4 {% if insumo.stock_bajo %}border-danger{% else %}border-success{% endif %} h-100">
             <div class="card-body">
                 <div class="text-muted small text-uppercase">Stock Disponible</div>
@@ -36,7 +36,7 @@
             </div>
         </div>
     </div>
-    <div class="col-md-3">
+    <div class="col-6 col-lg-3">
         <div class="card shadow-sm border-start border-4 border-success h-100">
             <div class="card-body">
                 <div class="text-muted small text-uppercase">Total Entradas</div>
@@ -45,7 +45,7 @@
             </div>
         </div>
     </div>
-    <div class="col-md-3">
+    <div class="col-6 col-lg-3">
         <div class="card shadow-sm border-start border-4 border-danger h-100">
             <div class="card-body">
                 <div class="text-muted small text-uppercase">Total Salidas</div>
@@ -54,8 +54,8 @@
             </div>
         </div>
     </div>
-    <div class="col-md-3">
-        <div class="card shadow-sm border-start border-4 border-warning h-100">
+    <div class="col-6 col-lg-3">
+        <div class="card shadow-sm border-start border-4 border-dark h-100">
             <div class="card-body">
                 <div class="text-muted small text-uppercase">Valorización</div>
                 <div class="fs-2 fw-bold">S/ {{ "{:,.2f}".format(insumo.valor_total) }}</div>
@@ -68,13 +68,13 @@
 {% set colores = {'Operativo': 'success', 'Usado': 'secondary', 'Regular': 'warning text-dark', 'En Mantenimiento': 'info text-dark', 'Dañado': 'danger'} %}
 <div class="card shadow-sm mb-4">
     <div class="card-header bg-dark text-white d-flex justify-content-between align-items-center">
-        <span><i class="bi bi-boxes text-warning me-2"></i>Existencias del ítem <span class="small text-white-50">(por marca, estado y ubicación)</span></span>
+        <span><i class="bi bi-boxes text-acento me-2"></i>Existencias del ítem <span class="small text-white-50">(por marca, estado y ubicación)</span></span>
         <a href="{{ url_for('inventory.descargar_existencias_pdf', id=insumo.id) }}" class="btn btn-outline-light btn-sm" target="_blank" rel="noopener">
             <i class="bi bi-file-earmark-pdf me-1"></i>PDF resumen
         </a>
     </div>
     <div class="table-responsive">
-        <table class="table table-hover align-middle mb-0">
+        <table class="table tabla-tarjetas table-hover align-middle mb-0">
             <thead class="table-light">
                 <tr>
                     <th>Marca</th>
@@ -149,13 +149,13 @@
 
 <div class="card shadow-sm">
     <div class="card-header bg-dark text-white d-flex justify-content-between align-items-center">
-        <span><i class="bi bi-journal-check text-warning me-2"></i>Tarjeta Kardex de Movimientos <span class="badge bg-secondary ms-1">{{ movimientos|length }}</span></span>
+        <span><i class="bi bi-journal-check text-acento me-2"></i>Tarjeta Kardex de Movimientos <span class="badge bg-secondary ms-1">{{ movimientos|length }}</span></span>
         <a href="{{ url_for('inventory.descargar_kardex_pdf', id=insumo.id) }}" class="btn btn-outline-light btn-sm" target="_blank" rel="noopener">
             <i class="bi bi-file-earmark-pdf me-1"></i>PDF kardex
         </a>
     </div>
     <div class="table-responsive">
-        <table class="table table-striped table-hover align-middle mb-0">
+        <table class="table tabla-tarjetas-lg table-striped table-hover align-middle mb-0">
             <thead class="table-light">
                 <tr>
                     <th>Fecha y Hora</th>
@@ -209,7 +209,7 @@
 </div>
 
 <div class="modal fade" id="modalKardexMov" tabindex="-1">
-    <div class="modal-dialog">
+    <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
         <div class="modal-content">
             <form action="{{ url_for('inventory.movimiento') }}" method="POST" enctype="multipart/form-data">
                 <div class="modal-header">

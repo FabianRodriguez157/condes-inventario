@@ -3,17 +3,17 @@
 
 {% block content %}
 <style>
-    .gestion-zona { background: linear-gradient(180deg, #0f3d2e 0, #145a43 100%); border-radius: 1rem; }
-    .gestion-card { border: 0; border-left: 6px solid var(--condes-amber); border-radius: .75rem; }
-    .gestion-card.residentes { border-left-color: #0dcaf0; }
-    .gestion-card.ubicaciones { border-left-color: #20c997; }
+    .gestion-zona { background: var(--c-oscuro); border-radius: 1rem; }
+    .gestion-card { border: 0; border-left: 6px solid #5f7d6f; border-radius: .75rem; }
+    .gestion-card.residentes { border-left-color: #3d6f86; }
+    .gestion-card.ubicaciones { border-left-color: var(--c-acento); }
 </style>
 
 <!-- ============ GESTIÓN: ubicaciones y asignación de personal (separada de los catálogos) ============ -->
 <section class="gestion-zona text-white p-3 p-md-4 mb-5 shadow">
     <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 mb-4">
         <div>
-            <h2 class="fw-bold mb-0"><i class="bi bi-diagram-3 text-warning me-2"></i>Gestión</h2>
+            <h2 class="fw-bold mb-0"><i class="bi bi-diagram-3 me-2" style="color: var(--c-acento-claro)"></i>Gestión</h2>
             <p class="mb-0 text-white-50">Obras y almacenes del sistema, y el personal asignado a cada uno. La ubicación de cada ingreso queda ligada a estas obras.</p>
         </div>
     </div>
@@ -62,11 +62,11 @@
     </div>
 
     {% macro bloque_asignacion(titulo, icono, clase, descripcion, personas, accion, rol_txt, vacio) %}
-    <div class="card gestion-card {{ clase }} shadow-sm mb-4 text-body" style="background: #fffbeb;">
+    <div class="card gestion-card {{ clase }} shadow-sm mb-4 text-body">
         <div class="card-body p-4">
             <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 mb-3">
                 <div>
-                    <h4 class="fw-bold mb-0"><i class="bi {{ icono }} text-warning me-2"></i>{{ titulo }}</h4>
+                    <h4 class="fw-bold mb-0"><i class="bi {{ icono }} text-acento me-2"></i>{{ titulo }}</h4>
                     <p class="text-muted small mb-0">{{ descripcion }}</p>
                 </div>
                 <span class="badge bg-dark fs-6">{{ personas|selectattr('ubicacion_asignada')|list|length }} / {{ personas|length }} asignados</span>
@@ -124,12 +124,12 @@
     {% endif %}
 </section>
 
-<div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 gap-2">
+<div class="cabecera-pagina d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 gap-2">
     <div>
-        <h2 class="fw-bold mb-0"><i class="bi bi-list-ul text-warning me-2"></i>Catálogos y Desplegables</h2>
+        <h2 class="fw-bold mb-0"><i class="bi bi-list-ul text-acento me-2"></i>Catálogos y Desplegables</h2>
         <p class="text-muted mb-0">Opciones predefinidas de los formularios: materiales, unidades, motivos, responsables y marcas.</p>
     </div>
-    <a href="{{ url_for('inventory.agregar') }}" class="btn btn-warning text-dark fw-semibold btn-sm">
+    <a href="{{ url_for('inventory.agregar') }}" class="btn btn-dark btn-sm">
         <i class="bi bi-plus-circle me-1"></i>Ir a Nuevo Material
     </a>
 </div>
@@ -139,7 +139,7 @@
     <div class="col-lg-5">
         <div class="card shadow-sm h-100">
             <div class="card-header bg-dark text-white fw-semibold">
-                <i class="bi bi-bricks text-warning me-1"></i>Agregar Material / Equipo al Catálogo
+                <i class="bi bi-bricks text-acento me-1"></i>Agregar Material / Equipo al Catálogo
             </div>
             <div class="card-body">
                 <form method="POST" action="{{ url_for('inventory.catalogos') }}" class="row g-2 mb-3">
@@ -217,7 +217,7 @@
             <div class="col-md-6">
                 <div class="card shadow-sm h-100">
                     <div class="card-header bg-dark text-white fw-semibold small">
-                        <i class="bi {{ icono }} text-warning me-1"></i>{{ titulo }}
+                        <i class="bi {{ icono }} text-acento me-1"></i>{{ titulo }}
                     </div>
                     <div class="card-body">
                         <form method="POST" action="{{ url_for('inventory.catalogos') }}" class="input-group input-group-sm mb-3">

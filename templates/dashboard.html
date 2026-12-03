@@ -2,12 +2,12 @@
 {% from '_info.html' import info %}
 
 {% block content %}
-<div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4">
+<div class="cabecera-pagina d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4">
     <div>
-        <h2 class="fw-bold mb-0"><i class="bi bi-cone-striped text-warning me-2"></i>Panel de Control — Almacén de Obra</h2>
+        <h2 class="fw-bold mb-0"><i class="bi bi-cone-striped text-acento me-2"></i>Panel de Control — Almacén de Obra</h2>
         <p class="text-muted mb-0">Resumen operativo de materiales, herramientas, equipos y movimientos</p>
     </div>
-    <div class="mt-2 mt-md-0 d-flex gap-2">
+    <div class="acciones mt-2 mt-md-0 d-flex gap-2">
         <a href="{{ url_for('inventory.lista') }}" class="btn btn-outline-dark btn-sm">
             <i class="bi bi-boxes me-1"></i>Ver Inventario
         </a>
@@ -18,18 +18,18 @@
 </div>
 
 <div class="row g-3 mb-4">
-    <div class="col-md-3">
+    <div class="col-6 col-lg-3">
         <div class="card text-white bg-dark shadow-sm h-100">
             <div class="card-body">
                 <div class="d-flex justify-content-between align-items-center">
                     <span class="text-white-50 small text-uppercase fw-semibold">Inventario Valorizado</span>
-                    <i class="bi bi-cash-stack text-warning fs-4"></i>
+                    <i class="bi bi-cash-stack text-acento fs-4"></i>
                 </div>
-                <p class="fs-2 fw-bold mb-0 mt-2 text-nowrap">S/ {{ "{:,.2f}".format(valor_inventario) }}</p>
+                <p class="fs-2 fw-bold mb-0 mt-2 text-break">S/ {{ "{:,.2f}".format(valor_inventario) }}</p>
             </div>
         </div>
     </div>
-    <div class="col-md-3">
+    <div class="col-6 col-lg-3">
         <div class="card text-white bg-condes-secondary shadow-sm h-100">
             <div class="card-body">
                 <div class="d-flex justify-content-between align-items-center">
@@ -40,18 +40,18 @@
             </div>
         </div>
     </div>
-    <div class="col-md-3">
-        <div class="card text-dark bg-warning shadow-sm h-100">
+    <div class="col-6 col-lg-3">
+        <div class="card bg-white shadow-sm h-100">
             <div class="card-body">
                 <div class="d-flex justify-content-between align-items-center">
-                    <span class="text-dark small text-uppercase fw-semibold">Categorías Activas</span>
+                    <span class="text-muted small text-uppercase fw-semibold">Categorías Activas</span>
                     <i class="bi bi-tags fs-4"></i>
                 </div>
                 <p class="display-5 fw-bold mb-0 mt-2">{{ total_categorias }}</p>
             </div>
         </div>
     </div>
-    <div class="col-md-3">
+    <div class="col-6 col-lg-3">
         <div class="card text-white bg-danger shadow-sm h-100">
             <div class="card-body">
                 <div class="d-flex justify-content-between align-items-center">
@@ -118,11 +118,11 @@
     <div class="col-lg-7">
         <div class="card shadow-sm h-100">
             <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
-                <span><i class="bi bi-clock-history text-warning me-1"></i>Últimos Movimientos de Kardex</span>
+                <span><i class="bi bi-clock-history text-acento me-1"></i>Últimos Movimientos de Kardex</span>
                 <a href="{{ url_for('inventory.kardex_general') }}" class="btn btn-outline-secondary btn-sm">Historial completo</a>
             </div>
             <div class="table-responsive">
-                <table class="table table-hover align-middle mb-0">
+                <table class="table tabla-tarjetas table-hover align-middle mb-0">
                     <thead class="table-light">
                         <tr>
                             <th>Fecha</th>

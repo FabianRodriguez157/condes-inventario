@@ -1,17 +1,22 @@
 {% extends "base.html" %}
 
 {% block content %}
-<div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 gap-2">
+<div class="cabecera-pagina d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 gap-2">
     <div>
-        <h2 class="fw-bold mb-0"><i class="bi bi-journal-text text-warning me-2"></i>Kardex General de Obra</h2>
+        <h2 class="fw-bold mb-0"><i class="bi bi-journal-text text-acento me-2"></i>Kardex General de Obra</h2>
         <p class="text-muted mb-0">Bitácora cronológica de todas las entradas y salidas de materiales, herramientas y equipos</p>
     </div>
     <a href="{{ url_for('reports.generar_pdf', tipo_reporte='kardex', **request.args.to_dict()) }}" class="btn btn-dark btn-sm" target="_blank" rel="noopener">
-        <i class="bi bi-file-earmark-pdf me-1"></i>Exportar Kardex PDF{% if hay_filtros %} <span class="badge bg-warning text-dark ms-1">con filtros</span>{% endif %}
+        <i class="bi bi-file-earmark-pdf me-1"></i>Exportar Kardex PDF{% if hay_filtros %} <span class="badge bg-light text-dark ms-1">con filtros</span>{% endif %}
     </a>
 </div>
 
-<div class="card shadow-sm mb-4">
+<button class="btn btn-outline-dark w-100 mb-2 d-md-none d-flex justify-content-between align-items-center" type="button"
+        data-bs-toggle="collapse" data-bs-target="#filtrosKardex" aria-expanded="false" aria-controls="filtrosKardex">
+    <span><i class="bi bi-funnel me-1"></i>Filtros{% if hay_filtros %} <span class="badge bg-dark ms-1">activos</span>{% endif %}</span>
+    <i class="bi bi-chevron-down"></i>
+</button>
+<div class="card shadow-sm mb-4 collapse d-md-block{% if hay_filtros %} show{% endif %}" id="filtrosKardex">
     <div class="card-body">
         <form method="GET" action="{{ url_for('inventory.kardex_general') }}" class="row g-2 align-items-end">
             <div class="col-md-3">
@@ -87,7 +92,7 @@
 {% endif %}
 <div class="card shadow-sm">
     <div class="table-responsive">
-        <table class="table table-hover align-middle mb-0">
+        <table class="table tabla-tarjetas-lg table-hover align-middle mb-0">
             <thead class="table-dark">
                 <tr>
                     <th>Fecha</th>

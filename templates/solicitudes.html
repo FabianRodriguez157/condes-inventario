@@ -2,9 +2,9 @@
 {% block title %}Solicitudes | Sistema de Inventario{% endblock %}
 
 {% block content %}
-<div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 gap-2">
+<div class="cabecera-pagina d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 gap-2">
     <div>
-        <h2 class="fw-bold mb-0"><i class="bi bi-chat-left-text text-warning me-2"></i>Solicitudes de Material</h2>
+        <h2 class="fw-bold mb-0"><i class="bi bi-chat-left-text text-acento me-2"></i>Solicitudes de Material</h2>
         <p class="text-muted mb-0">
             {% if es_solicitante %}Pide materiales o equipos a logística de obras y revisa sus respuestas.
             {% else %}Pedidos de los residentes de obra. Respóndelos y atiéndelos desde el formulario de salida.{% endif %}
@@ -14,7 +14,7 @@
 
 {% if es_solicitante %}
 <div class="card shadow-sm mb-4">
-    <div class="card-header bg-dark text-white fw-semibold"><i class="bi bi-send text-warning me-1"></i>Nueva solicitud</div>
+    <div class="card-header bg-dark text-white fw-semibold"><i class="bi bi-send text-acento me-1"></i>Nueva solicitud</div>
     <div class="card-body">
         <form method="POST" action="{{ url_for('solicitudes.bandeja') }}" id="formSolicitud">
             <div class="row g-2 mb-2">
@@ -71,7 +71,7 @@
                 <label class="form-label small mb-1" for="inputMensaje">Descripción (opcional)</label>
                 <textarea name="mensaje" id="inputMensaje" class="form-control" rows="2" maxlength="1000" placeholder="Ej: lo necesito para el vaciado de losa del lunes en el bloque B"></textarea>
             </div>
-            <button type="submit" class="btn btn-warning text-dark fw-semibold"><i class="bi bi-send me-1"></i>Enviar solicitud</button>
+            <button type="submit" class="btn btn-dark"><i class="bi bi-send me-1"></i>Enviar solicitud</button>
         </form>
     </div>
 </div>
@@ -120,8 +120,8 @@
 {% endmacro %}
 
 {% if not es_solicitante %}
-<div class="card shadow-sm mb-4 border border-warning">
-    <div class="card-header bg-warning-subtle fw-bold">
+<div class="card shadow-sm mb-4" style="border-left: 5px solid #9a6a12;">
+    <div class="card-header bg-white fw-bold">
         <i class="bi bi-bell me-1"></i>Nuevas solicitudes <span class="badge bg-warning text-dark">{{ pendientes|length }}</span>
     </div>
     <div class="list-group list-group-flush">

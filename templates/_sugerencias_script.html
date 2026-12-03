@@ -19,13 +19,13 @@
         if (!valores.length) { aviso.classList.add('d-none'); return; }
 
         var texto = document.createElement('span');
-        texto.className = 'text-warning-emphasis me-1';
+        texto.className = 'text-secondary me-1';
         texto.innerHTML = '<i class="bi bi-exclamation-triangle me-1"></i>Ya existe algo parecido:';
         aviso.appendChild(texto);
         valores.forEach(function (v) {
             var b = document.createElement('button');
             b.type = 'button';
-            b.className = 'btn btn-outline-warning btn-sm py-0 px-2 me-1 mb-1 text-dark';
+            b.className = 'btn btn-outline-secondary btn-sm py-0 px-2 me-1 mb-1';
             b.textContent = v;
             b.title = 'Usar "' + v + '"';
             b.addEventListener('click', function () {

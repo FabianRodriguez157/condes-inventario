@@ -9,19 +9,19 @@
     .tabs-inventario .nav-link { color: var(--condes-green-dark); font-weight: 600; background: #fff; border: 1px solid #d1e7dd; }
     .tabs-inventario .nav-link.active { background: var(--condes-green-dark); color: #fff; }
 </style>
-<div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 gap-2">
+<div class="cabecera-pagina d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 gap-2">
     <div>
-        <h2 class="fw-bold mb-0"><i class="bi bi-boxes text-warning me-2"></i>Inventario General</h2>
+        <h2 class="fw-bold mb-0"><i class="bi bi-boxes text-acento me-2"></i>Inventario General</h2>
         <p class="text-muted mb-0">Control de existencias de materiales, herramientas, EPP y equipos de construcción</p>
     </div>
-    <div class="d-flex gap-2">
+    <div class="acciones d-flex gap-2">
     {% set filtros_activos = request.args.to_dict() %}
     {% set _ = filtros_activos.pop('vista', None) %}
     <a href="{{ url_for('reports.generar_pdf', tipo_reporte='inventario', **dict(filtros_activos, tipo=tipo)) }}" class="btn btn-dark" target="_blank" rel="noopener">
-        <i class="bi bi-file-earmark-pdf me-1"></i>Reporte PDF{% if hay_filtros %} <span class="badge bg-warning text-dark ms-1">con filtros</span>{% endif %}
+        <i class="bi bi-file-earmark-pdf me-1"></i>Reporte PDF{% if hay_filtros %} <span class="badge bg-light text-dark ms-1">con filtros</span>{% endif %}
     </a>
     {% if not g.usuario.solo_consulta %}
-    <a href="{{ url_for('inventory.agregar') }}" class="btn btn-warning text-dark fw-semibold">
+    <a href="{{ url_for('inventory.agregar') }}" class="btn btn-dark">
         <i class="bi bi-plus-lg me-1"></i>Nuevo Material / Equipo
     </a>
     {% endif %}
@@ -47,7 +47,12 @@
     </li>
 </ul>
 
-<div class="card shadow-sm mb-4">
+<button class="btn btn-outline-dark w-100 mb-2 d-md-none d-flex justify-content-between align-items-center" type="button"
+        data-bs-toggle="collapse" data-bs-target="#filtrosInventario" aria-expanded="false" aria-controls="filtrosInventario">
+    <span><i class="bi bi-funnel me-1"></i>Filtros{% if hay_filtros %} <span class="badge bg-dark ms-1">activos</span>{% endif %}</span>
+    <i class="bi bi-chevron-down"></i>
+</button>
+<div class="card shadow-sm mb-4 collapse d-md-block{% if hay_filtros %} show{% endif %}" id="filtrosInventario">
     <div class="card-body">
         <form method="GET" action="{{ url_for('inventory.lista') }}" class="row g-2 align-items-end">
             <input type="hidden" name="tipo" value="{{ tipo }}">
@@ -99,7 +104,7 @@
 <div class="card shadow-sm">
     <div class="card-body p-0">
         <div class="table-responsive">
-            <table class="table align-middle table-hover mb-0">
+            <table class="table tabla-tarjetas align-middle table-hover mb-0">
                 <thead class="table-dark">
                     <tr>
                         <th class="text-center">ID</th>
@@ -137,8 +142,8 @@
                             {% if g.usuario.solo_consulta %}
                             {% if g.usuario.puede_solicitar %}<a href="{{ url_for('solicitudes.bandeja', insumo=item.id) }}" class="btn btn-outline-dark btn-sm"><i class="bi bi-send me-1"></i>Solicitar</a>{% endif %}
                             {% else %}
-                            <a href="{{ url_for('inventory.ver_kardex', id=item.id) }}" class="btn btn-info btn-sm text-white" title="Ver detalle y kardex"><i class="bi bi-journal-text"></i></a>
-                            <a href="{{ url_for('inventory.editar', id=item.id) }}" class="btn btn-warning btn-sm" title="Editar"><i class="bi bi-pencil"></i></a>
+                            <a href="{{ url_for('inventory.ver_kardex', id=item.id) }}" class="btn btn-info btn-sm" title="Ver detalle y kardex"><i class="bi bi-journal-text"></i></a>
+                            <a href="{{ url_for('inventory.editar', id=item.id) }}" class="btn btn-outline-dark btn-sm" title="Editar"><i class="bi bi-pencil"></i></a>
                             {% endif %}
                         </td>
                     </tr>
@@ -156,7 +161,7 @@
 <div class="card shadow-sm">
     <div class="card-body p-0">
         <div class="table-responsive">
-            <table class="table align-middle table-hover mb-0">
+            <table class="table tabla-tarjetas align-middle table-hover mb-0">
                 <thead class="table-dark">
                     <tr>
                         <th class="text-center">ID</th>
@@ -242,10 +247,10 @@
                             </button>
                         </td>
                         <td class="text-end">
-                            <a href="{{ url_for('inventory.ver_kardex', id=item.id) }}" class="btn btn-info btn-sm text-white" title="Ver Kardex">
+                            <a href="{{ url_for('inventory.ver_kardex', id=item.id) }}" class="btn btn-info btn-sm" title="Ver Kardex">
                                 <i class="bi bi-journal-text"></i>
                             </a>
-                            <a href="{{ url_for('inventory.editar', id=item.id) }}" class="btn btn-warning btn-sm" title="Editar">
+                            <a href="{{ url_for('inventory.editar', id=item.id) }}" class="btn btn-outline-dark btn-sm" title="Editar">
                                 <i class="bi bi-pencil"></i>
                             </a>
                         </td>
@@ -267,7 +272,7 @@
 
 {% if not g.usuario.solo_consulta %}
 <div class="modal fade" id="modalMov" tabindex="-1">
-    <div class="modal-dialog">
+    <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
         <div class="modal-content">
             <form action="{{ url_for('inventory.movimiento') }}" method="POST" enctype="multipart/form-data">
                 <div class="modal-header">

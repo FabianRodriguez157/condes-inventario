@@ -9,10 +9,10 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <style>
         :root {
-            --condes-green-deep: #09261a;
-            --condes-green-dark: #14532d;
-            --condes-green-mid: #166534;
-            --condes-amber: #f59e0b;
+            --condes-green-deep: #0e1a16;
+            --condes-green-dark: #17291f;
+            --condes-green-mid: #2b3f36;
+            --condes-amber: #a7c9b7;
         }
         body {
             min-height: 100vh;
@@ -20,12 +20,14 @@
             flex-direction: column;
             background: linear-gradient(160deg, var(--condes-green-deep) 0%, var(--condes-green-dark) 60%, var(--condes-green-mid) 100%);
         }
-        .barra-auth { border-bottom: 3px solid var(--condes-amber); background: rgba(0,0,0,.18); }
+        .barra-auth { border-bottom: 1px solid rgba(255,255,255,.1); background: rgba(0,0,0,.25); }
         .card { border: none; border-radius: 1rem; }
         .btn-condes { background: var(--condes-green-dark); border-color: var(--condes-green-dark); color: #fff; }
         .btn-condes:hover, .btn-condes:focus { background: var(--condes-green-deep); border-color: var(--condes-green-deep); color: #fff; }
         main { flex: 1; }
-        footer { color: #bbf7d0; }
+        footer { color: #9fb3a9; }
+        .btn-condes { font-weight: 600; }
+        @media (max-width: 575.98px) { .barra-auth img { height: 44px !important; } }
         {% block estilos %}{% endblock %}
     </style>
 </head>

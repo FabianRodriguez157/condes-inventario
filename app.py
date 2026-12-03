@@ -1,3 +1,4 @@
+import os
 from flask import Flask
 from sqlalchemy import inspect, text
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -84,7 +85,10 @@ def create_app():
     @app.context_processor
     def inject_globals():
         cats = obtener_datos_catalogos()
+        ruta_tema = os.path.join(app.static_folder, 'css', 'tema.css')
         return {
+            # Versión del CSS según su fecha de modificación: los navegadores toman siempre la última
+            'version_tema': int(os.path.getmtime(ruta_tema)) if os.path.exists(ruta_tema) else 0,
             'empresa_nombre': app.config.get('EMPRESA_NOMBRE', 'CONDES CORPORACIÓN'),
             'empresa_subtitulo': app.config.get('EMPRESA_SUBTITULO', ''),
             'categorias_lista': CATEGORIAS_CONSTRUCTORA,
