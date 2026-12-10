@@ -19,11 +19,11 @@
 <div class="card shadow-sm mb-4 collapse d-md-block{% if hay_filtros %} show{% endif %}" id="filtrosKardex">
     <div class="card-body">
         <form method="GET" action="{{ url_for('inventory.kardex_general') }}" class="row g-2 align-items-end">
-            <div class="col-md-3">
+            <div class="col-12 col-md-6 col-lg-4">
                 <label class="form-label small text-muted mb-1">Buscar por ítem, guía, obra, responsable o motivo</label>
                 <input type="text" name="q" class="form-control form-control-sm" placeholder="Ej: GR-001, Cemento, Obra Sur..." value="{{ filtros.q }}">
             </div>
-            <div class="col-md-3">
+            <div class="col-12 col-md-6 col-lg-3">
                 <label class="form-label small text-muted mb-1">Material / Equipo</label>
                 <select name="insumo_id" class="form-select form-select-sm">
                     <option value="0">Todos los ítems</option>
@@ -32,7 +32,7 @@
                     {% endfor %}
                 </select>
             </div>
-            <div class="col-md-2">
+            <div class="col-6 col-md-4 col-lg-2">
                 <label class="form-label small text-muted mb-1">Tipo</label>
                 <select name="tipo" class="form-select form-select-sm">
                     <option value="">Todos</option>
@@ -40,7 +40,7 @@
                     <option value="SALIDA" {% if filtros.tipo == 'SALIDA' %}selected{% endif %}>SALIDA</option>
                 </select>
             </div>
-            <div class="col-md-2">
+            <div class="col-6 col-md-8 col-lg-3">
                 <label class="form-label small text-muted mb-1">Obra / Almacén</label>
                 <select name="ubicacion" class="form-select form-select-sm">
                     <option value="">Todas</option>
@@ -49,15 +49,17 @@
                     {% endfor %}
                 </select>
             </div>
-            <div class="col-6 col-md-2">
-                <label class="form-label small text-muted mb-1" for="kDesde">Desde</label>
-                <input type="date" name="desde" id="kDesde" class="form-control form-control-sm" value="{{ filtros.desde }}">
+            {# Rango de fechas: Desde y Hasta juntos en una misma línea #}
+            <div class="col-12 col-md-8 col-lg-6">
+                <label class="form-label small text-muted mb-1" for="kDesde">Rango de fechas</label>
+                <div class="input-group input-group-sm flex-nowrap rango-fechas">
+                    <span class="input-group-text">Desde</span>
+                    <input type="date" name="desde" id="kDesde" class="form-control" value="{{ filtros.desde }}" aria-label="Desde">
+                    <span class="input-group-text">Hasta</span>
+                    <input type="date" name="hasta" id="kHasta" class="form-control" value="{{ filtros.hasta }}" aria-label="Hasta">
+                </div>
             </div>
-            <div class="col-6 col-md-2">
-                <label class="form-label small text-muted mb-1" for="kHasta">Hasta</label>
-                <input type="date" name="hasta" id="kHasta" class="form-control form-control-sm" value="{{ filtros.hasta }}">
-            </div>
-            <div class="col-md-2 d-flex gap-1 ms-auto">
+            <div class="col-12 col-md-4 col-lg-3 d-flex gap-1 ms-auto">
                 <button type="submit" class="btn btn-dark btn-sm w-100">Filtrar</button>
                 <a href="{{ url_for('inventory.kardex_general') }}" class="btn btn-outline-secondary btn-sm">Limpiar</a>
             </div>

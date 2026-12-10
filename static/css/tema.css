@@ -330,3 +330,10 @@ footer { background-color: var(--c-negro); color: #9fb3a9; }
     table.tabla-plegable > tbody > tr > td.extra:first-child { justify-content: space-between; font-weight: 600; }
     table.tabla-plegable > tbody > tr > td.extra:first-child::before { content: attr(data-label); }
 }
+
+/* Rango de fechas (Desde / Hasta) en una sola línea; en celular las etiquetas se achican */
+.rango-fechas > .form-control { min-width: 0; }
+@media (max-width: 575.98px) {
+    .rango-fechas > .input-group-text { padding-left: .4rem; padding-right: .4rem; font-size: .75rem; }
+    .rango-fechas > .form-control { padding-left: .35rem; padding-right: .25rem; font-size: .8rem; }
+}
