@@ -184,6 +184,8 @@ class Movimiento(db.Model):
     costo_unitario = db.Column(db.Float, nullable=True)
     comprobante_numero = db.Column(db.String(20), nullable=True)
     comprobante_archivo = db.Column(db.String(255), nullable=True)
+    # True cuando la foto ya pasó por la compresión (routes/compresion.py)
+    comprobante_comprimido = db.Column(db.Boolean, default=False, nullable=True)
     # Vale de salida (solo SALIDA)
     receptor_nombre = db.Column(db.String(120), nullable=True)
     codigo_verificacion = db.Column(db.String(20), nullable=True)

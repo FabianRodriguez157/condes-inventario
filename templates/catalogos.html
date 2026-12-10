@@ -122,6 +122,65 @@
         residentes, 'inventory.asignar_residente', 'residente',
         'Aún no hay usuarios con rol Residente de Obra. Pide al Super Administrador que los cree.') }}
     {% endif %}
+
+    {# 4. Almacenamiento de comprobantes (solo administrador y super administrador) #}
+    {% if almacenamiento %}
+    {% set a = almacenamiento %}
+    <div class="card gestion-card shadow-sm mb-4 text-body" id="almacenamiento">
+        <div class="card-body p-4">
+            <h4 class="fw-bold mb-1"><i class="bi bi-hdd-stack text-acento me-2"></i>Almacenamiento de comprobantes</h4>
+            <p class="text-muted small mb-3">
+                Fotos de conformidad (comprobantes de ingreso y vales firmados). Las fotos se reducen a un tamaño
+                legible y se abren igual de rápido: no hay que descomprimir nada. Las recientes se dejan intactas.
+                <strong>Compresión automática cada 2 días</strong> de las fotos con más de 2 días; usa el botón cuando
+                haya muchos registros y quieras liberar espacio antes.
+            </p>
+            <div class="row g-3 mb-3">
+                <div class="col-6 col-md-3">
+                    <div class="border rounded p-2 h-100">
+                        <div class="small text-muted">Archivos</div>
+                        <div class="fs-5 fw-bold">{{ a.total }}</div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-3">
+                    <div class="border rounded p-2 h-100">
+                        <div class="small text-muted">Espacio usado</div>
+                        <div class="fs-5 fw-bold">{{ formato_peso(a.tamano) }}</div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-3">
+                    <div class="border rounded p-2 h-100">
+                        <div class="small text-muted">Fotos sin comprimir</div>
+                        <div class="fs-5 fw-bold">{{ a.pendientes }}</div>
+                        <div class="small text-muted">{{ formato_peso(a.tamano_pendiente) }}</div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-3">
+                    <div class="border rounded p-2 h-100">
+                        <div class="small text-muted">Última compresión</div>
+                        {% if a.ultima %}
+                        <div class="fw-bold">{{ a.ultima.fecha }}</div>
+                        <div class="small text-muted">{{ a.ultima.origen|capitalize }} · {{ a.ultima.comprimidos }} foto(s){% if a.ultima.comprimidos %}, {{ formato_peso(a.ultima.bytes_antes - a.ultima.bytes_despues) }} ahorrados{% endif %}</div>
+                        {% else %}
+                        <div class="fw-bold">Aún no se ejecuta</div>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+            <form method="post" action="{{ url_for('inventory.comprimir_ahora') }}" class="d-flex flex-column flex-sm-row gap-2 align-items-sm-center"
+                  onsubmit="return confirm('¿Comprimir ahora las fotos de conformidad?\n\nSe reducen a un tamaño legible para ahorrar espacio. Las originales en alta resolución no se conservan.')">
+                <label class="small fw-semibold text-nowrap" for="diasCompresion">Comprimir fotos con más de</label>
+                <select name="dias" id="diasCompresion" class="form-select form-select-sm w-auto">
+                    <option value="2" selected>2 días</option>
+                    <option value="7">7 días</option>
+                    <option value="30">30 días</option>
+                    <option value="0">Todas (incluso las de hoy)</option>
+                </select>
+                <button class="btn btn-dark btn-sm"{% if not a.pendientes %} disabled{% endif %}><i class="bi bi-file-zip me-1"></i>Comprimir ahora</button>
+            </form>
+        </div>
+    </div>
+    {% endif %}
 </section>
 
 <div class="cabecera-pagina d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 gap-2">

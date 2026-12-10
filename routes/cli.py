@@ -15,6 +15,20 @@ def _pedir_clave_temporal():
 
 
 def registrar_comandos(app):
+    @app.cli.command('comprimir-comprobantes')
+    @click.option('--dias', default=2, show_default=True, type=click.IntRange(0),
+                  help='Solo comprime fotos con al menos estos días de antigüedad.')
+    def comprimir(dias):
+        """Comprime las fotos de conformidad (lo ejecuta el servicio «compresor» cada 2 días)."""
+        from routes.compresion import comprimir_comprobantes, formato_peso
+        r = comprimir_comprobantes(dias, origen='automática')
+        if r['ocupado']:
+            click.echo('Ya hay una compresión en curso; se omite esta ejecución.')
+            return
+        click.echo(f"[{r['fecha']}] Comprimidas: {r['comprimidos']} | sin ahorro: {r['sin_ahorro']} | "
+                   f"faltantes: {r['faltantes']} | errores: {r['errores']} | "
+                   f"{formato_peso(r['bytes_antes'])} -> {formato_peso(r['bytes_despues'])}")
+
     @app.cli.command('crear-usuario')
     @click.argument('username')
     @click.option('--rol', type=click.Choice(list(ROLES_USUARIO)), prompt='Rol (administrador / logistica / logistica_obras)')

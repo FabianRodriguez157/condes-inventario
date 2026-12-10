@@ -60,6 +60,7 @@ def _ensure_schema_columns():
             'estado': 'VARCHAR(50)',
             'comprobante_numero': 'VARCHAR(20)',
             'comprobante_archivo': 'VARCHAR(255)',
+            'comprobante_comprimido': 'BOOLEAN DEFAULT FALSE',
             'receptor_nombre': 'VARCHAR(120)',
             'codigo_verificacion': 'VARCHAR(20)',
         },

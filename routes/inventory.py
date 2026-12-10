@@ -13,6 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from models.usuario import ROLES_CATALOGO, ROLES_ELIMINAR, ROLES_SELECTOR, Usuario
 from routes.auth import solo_roles
 from routes.comprobantes import MIMETYPES, guardar_comprobante, numero_valido, ruta_comprobante
+from routes.compresion import comprimir_comprobantes, estado_almacenamiento, formato_peso
 from routes.vale_salida import codigo_verificacion, generar_vale_pdf
 from routes.filtros import filtrar_insumos, filtrar_movimientos, hay_filtros
 from routes.solicitudes import _query_visibles as _query_solicitudes, marcar_atendida
@@ -614,8 +615,39 @@ def catalogos():
     asignados_por_ub = {}
     for u in Usuario.query.filter(Usuario.ubicacion_asignada.isnot(None)).all():
         asignados_por_ub.setdefault(u.ubicacion_asignada, []).append(u)
+    almacenamiento = estado_almacenamiento() if g.usuario.rol in ROLES_SELECTOR else None
     return render_template('catalogos.html', grupos=grupos, almaceneros=almaceneros, residentes=residentes,
-                           stock_por_ub=stock_por_ub, asignados_por_ub=asignados_por_ub)
+                           stock_por_ub=stock_por_ub, asignados_por_ub=asignados_por_ub,
+                           almacenamiento=almacenamiento, formato_peso=formato_peso)
+
+
+@inventory_bp.route('/catalogos/comprimir', methods=['POST'])
+@solo_roles(*ROLES_SELECTOR)
+def comprimir_ahora():
+    """Compresión manual de las fotos de conformidad (además de la automática cada 2 días)."""
+    dias = _parse_int(request.form.get('dias'), 2)
+    if dias not in (0, 2, 7, 30):
+        dias = 2
+    # Tope de tiempo para no cortar la petición: si quedan fotos, se vuelve a pulsar
+    r = comprimir_comprobantes(dias, origen=f'manual ({g.usuario.nombre_completo or g.usuario.username})',
+                               limite_segundos=20)
+    if r['ocupado']:
+        flash('Ya hay una compresión en curso. Intenta en unos minutos.', 'warning')
+    elif not (r['comprimidos'] or r['sin_ahorro'] or r['errores'] or r['faltantes']):
+        flash('No hay fotos pendientes de comprimir con esa antigüedad.', 'info')
+    else:
+        texto = f"Se comprimieron {r['comprimidos']} foto(s)"
+        if r['comprimidos']:
+            texto += f": {formato_peso(r['bytes_antes'])} → {formato_peso(r['bytes_despues'])}"
+        texto += '.'
+        if r['sin_ahorro']:
+            texto += f" {r['sin_ahorro']} ya estaban livianas y se dejaron igual."
+        if r['errores'] or r['faltantes']:
+            texto += f" {r['errores'] + r['faltantes']} no se pudieron procesar."
+        if r['quedan']:
+            texto += f" Quedan {r['quedan']} pendientes: vuelve a pulsar «Comprimir ahora»."
+        flash(texto, 'success')
+    return redirect(url_for('inventory.catalogos') + '#almacenamiento')
 
 
 def _asignar_ubicacion(rol, etiqueta_rol):

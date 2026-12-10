@@ -24,7 +24,7 @@ services:
         condition: service_healthy
     ports:
       - "${APP_PORT:-5000}:5000"
-    environment:
+    environment: &app-env
       SECRET_KEY: ${SECRET_KEY:-cambia_esta_clave_en_produccion}
       DATABASE_URL: postgresql://${POSTGRES_USER:-condes_admin}:${POSTGRES_PASSWORD:-condes_clave_segura_2026}@db:5432/${POSTGRES_DB:-condes_inventario}
       EMPRESA_NOMBRE: ${EMPRESA_NOMBRE:-CONDES CORPORACIÓN}
@@ -34,6 +34,31 @@ services:
       COMPROBANTES_DIR: /app/comprobantes
     volumes:
       - comprobantes_data:/app/comprobantes
+
+  # Compresión automática de las fotos de conformidad: espera 10 min tras arrancar
+  # y luego comprime cada COMPRESION_INTERVALO_HORAS (48 h = cada 2 días) las fotos
+  # con más de COMPRESION_DIAS_MINIMOS días. Las recientes quedan intactas.
+  compresor:
+    build: .
+    container_name: condes_compresor
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      web:
+        condition: service_started
+    environment:
+      <<: *app-env
+      COMPRESION_DIAS_MINIMOS: ${COMPRESION_DIAS_MINIMOS:-2}
+      COMPRESION_INTERVALO_HORAS: ${COMPRESION_INTERVALO_HORAS:-48}
+    volumes:
+      - comprobantes_data:/app/comprobantes
+    command: >
+      sh -c 'sleep 600;
+      while true; do
+      flask --app app comprimir-comprobantes --dias "$$COMPRESION_DIAS_MINIMOS";
+      sleep "$${COMPRESION_INTERVALO_HORAS}h";
+      done'
 
   cloudflared:
     image: cloudflare/cloudflared:latest
