@@ -461,6 +461,42 @@ class PatrimonioTest(unittest.TestCase):
         with self.cliente('logistica').get(f'/patrimonio/documentos/{fid}') as r:
             self.assertEqual((r.status_code, r.mimetype), (200, 'image/jpeg'))
 
+    # ---------- Escaneo ----------
+
+    def buscar(self, codigo):
+        r = self.cliente('logistica').get('/patrimonio/buscar', query_string={'codigo': codigo})
+        return r.headers.get('Location', ''), r.get_data(as_text=True)
+
+    def test_buscar_por_codigo_serie_o_codigo_anterior(self):
+        a = self.crear(serie='SN-1', codigo_anterior='ti-045')
+        self.assertEqual(self.buscar('PAT-COM-0001')[0], f'/patrimonio/bienes/{a}')
+        self.assertEqual(self.buscar('  pat-com-0001\n')[0], f'/patrimonio/bienes/{a}')
+        self.assertEqual(self.buscar('sn-1')[0], f'/patrimonio/bienes/{a}')
+        self.assertEqual(self.buscar('TI-045')[0], f'/patrimonio/bienes/{a}')
+        # El QR de la etiqueta trae la dirección completa
+        self.assertEqual(self.buscar('https://inventario.local/patrimonio/b/PAT-COM-0001')[0], f'/patrimonio/bienes/{a}')
+        r = self.cliente('logistica').get('/patrimonio/b/PAT-COM-0001')
+        self.assertIn('/patrimonio/buscar?codigo=PAT-COM-0001', r.headers['Location'])
+
+    def test_buscar_sin_resultados_o_varios(self):
+        _, html = self.buscar('<b>NADA</b>')
+        self.assertIn('No hay ningún bien con «&lt;B&gt;NADA&lt;/B&gt;»', html)
+        self.assertIn('serie=%3CB%3ENADA%3C/B%3E', html)
+        self.bien(cantidad=2, series='X1\nX2'); self.bien(serie='X1', confirmar_serie='X1')
+        _, html = self.buscar('x1')
+        self.assertIn('Hay 2 bienes con «X1»', html)
+        self.assertEqual(self.buscar('')[0], '/patrimonio/escanear')
+
+    def test_escanear_solo_patrimonio(self):
+        self.assertIn('Abrir cámara', self.cliente('logistica').get('/patrimonio/escanear').get_data(as_text=True))
+        self.assertEqual(self.cliente('residente').get('/patrimonio/buscar?codigo=X').status_code, 403)
+        r = app.test_client().get('/patrimonio/b/PAT-COM-0001')
+        self.assertIn('/login', r.headers['Location'])
+
+    def test_nuevo_con_serie_escaneada(self):
+        html = self.cliente('logistica').get('/patrimonio/bienes/nuevo?serie=ABC').get_data(as_text=True)
+        self.assertIn('name="serie" id="serie" class="form-control" maxlength="80" placeholder="Déjalo vacío si no tiene" value="ABC"', html)
+
 
 if __name__ == '__main__':
     unittest.main()

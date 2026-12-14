@@ -3,6 +3,7 @@ import os
 import re
 from datetime import date
 from decimal import Decimal, InvalidOperation
+from urllib.parse import unquote
 
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, send_file, url_for
 from sqlalchemy import func, or_
@@ -116,6 +117,45 @@ def bienes():
         ubicaciones=PatUbicacion.query.order_by(PatUbicacion.nombre, PatUbicacion.area).all(),
         condiciones=CONDICIONES,
     )
+
+
+def _codigo_leido(texto):
+    """Texto leído por la cámara o el lector, listo para buscar."""
+    texto = (texto or '').strip()
+    # Las etiquetas QR llevan la dirección de la ficha: https://.../patrimonio/b/PAT-COM-0001
+    enlace = re.search(r'/patrimonio/b/([^/?#\s]+)', texto)
+    if enlace:
+        texto = unquote(enlace.group(1))
+    return ' '.join(texto.split()).upper()[:120]
+
+
+@patrimonio_bp.route('/escanear')
+def escanear():
+    return render_template('patrimonio/escanear.html')
+
+
+@patrimonio_bp.route('/buscar')
+def buscar():
+    """Abre la ficha del bien con ese código; si no, lo busca por código anterior o serie."""
+    codigo = _codigo_leido(request.args.get('codigo'))
+    if not codigo:
+        return redirect(url_for('patrimonio.escanear'))
+    bien = PatBien.query.filter_by(codigo=codigo).first()
+    if bien:
+        return redirect(url_for('patrimonio.ver_bien', id=bien.id))
+    encontrados = PatBien.query.filter(or_(
+        func.upper(PatBien.codigo_anterior) == codigo, PatBien.serie == codigo,
+    )).order_by(PatBien.id).limit(21).all()
+    if len(encontrados) == 1:
+        return redirect(url_for('patrimonio.ver_bien', id=encontrados[0].id))
+    return render_template('patrimonio/escanear.html', buscado=codigo,
+                           encontrados=encontrados, no_encontrado=None if encontrados else codigo)
+
+
+@patrimonio_bp.route('/b/<codigo>')
+def abrir_codigo(codigo):
+    """Dirección corta que llevarán las etiquetas QR."""
+    return redirect(url_for('patrimonio.buscar', codigo=codigo))
 
 
 def _leer_bien(bien=None):

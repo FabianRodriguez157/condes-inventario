@@ -100,10 +100,13 @@ def create_app():
     @app.context_processor
     def inject_globals():
         cats = obtener_datos_catalogos()
-        ruta_tema = os.path.join(app.static_folder, 'css', 'tema.css')
+        def version(*partes):
+            ruta = os.path.join(app.static_folder, *partes)
+            return int(os.path.getmtime(ruta)) if os.path.exists(ruta) else 0
         return {
-            # Versión del CSS según su fecha de modificación: los navegadores toman siempre la última
-            'version_tema': int(os.path.getmtime(ruta_tema)) if os.path.exists(ruta_tema) else 0,
+            # Versión de cada archivo según su fecha de modificación: los navegadores toman siempre la última
+            'version_tema': version('css', 'tema.css'),
+            'version_escaner': version('js', 'escaner.js'),
             'empresa_nombre': app.config.get('EMPRESA_NOMBRE', 'CONDES CORPORACIÓN'),
             'empresa_subtitulo': app.config.get('EMPRESA_SUBTITULO', ''),
             'categorias_lista': CATEGORIAS_CONSTRUCTORA,

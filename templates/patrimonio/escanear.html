@@ -1,0 +1,74 @@
+{% extends "patrimonio/base.html" %}
+{% block title %}Escanear | Sistema de Inventario{% endblock %}
+
+{% block content %}
+<div class="mx-auto" style="max-width: 640px;">
+<div class="mb-4">
+    <h2 class="fw-bold mb-0"><i class="bi bi-upc-scan text-acento me-2"></i>Escanear</h2>
+    <p class="text-muted mb-0">Lee el código del bien, su código anterior o su número de serie para abrir su ficha.</p>
+</div>
+
+{% if no_encontrado %}
+<div class="alert alert-warning shadow-sm">
+    <strong>No hay ningún bien con «{{ no_encontrado }}».</strong>
+    <div class="mt-2"><a href="{{ url_for('patrimonio.nuevo_bien', serie=no_encontrado) }}" class="alert-link">Registrarlo con esa serie</a></div>
+</div>
+{% endif %}
+
+{% if encontrados %}
+<div class="card shadow-sm mb-3 border-warning">
+    <div class="card-header fw-semibold">Hay {{ encontrados|length }}{{ ' o más' if encontrados|length > 20 }} bienes con «{{ buscado }}». Elige uno:</div>
+    <div class="list-group list-group-flush">
+        {% for b in encontrados[:20] %}
+        <a href="{{ url_for('patrimonio.ver_bien', id=b.id) }}" class="list-group-item list-group-item-action">
+            <div class="fw-semibold">{{ b.codigo }} — {{ b.nombre }}</div>
+            <div class="small text-muted">{% if b.serie %}Serie {{ b.serie }} · {% endif %}{% if b.codigo_anterior %}Código anterior {{ b.codigo_anterior }} · {% endif %}{{ b.ubicacion.etiqueta }}</div>
+        </a>
+        {% endfor %}
+    </div>
+</div>
+{% endif %}
+
+<div class="card shadow-sm mb-3">
+    <div class="card-body text-center py-4">
+        <button type="button" class="btn btn-dark btn-lg px-5 d-none" id="abrirCamara"><i class="bi bi-camera me-2"></i>Abrir cámara</button>
+        <div class="text-muted small d-none" id="sinCamara"></div>
+    </div>
+</div>
+
+<div class="card shadow-sm">
+    <div class="card-body">
+        <form method="GET" action="{{ url_for('patrimonio.buscar') }}" id="formCodigo">
+            <label class="form-label small fw-semibold mb-1" for="codigo">Con lector de códigos o escribiéndolo</label>
+            <div class="input-group">
+                <input type="text" name="codigo" id="codigo" class="form-control form-control-lg" maxlength="300" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Ej: PAT-COM-0001" value="{{ buscado or '' }}" required>
+                <button type="submit" class="btn btn-dark"><i class="bi bi-search"></i><span class="visually-hidden">Buscar</span></button>
+            </div>
+            <div class="form-text">El lector USB escribe el código y presiona Enter solo.</div>
+        </form>
+    </div>
+</div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/escaner.js', v=version_escaner) }}"></script>
+<script>
+(function () {
+    const boton = document.getElementById('abrirCamara'), campo = document.getElementById('codigo');
+    if (Escaner.disponible()) {
+        boton.classList.remove('d-none');
+        boton.addEventListener('click', () => Escaner.abrir(texto => {
+            campo.value = texto;
+            document.getElementById('formCodigo').submit();
+        }));
+    } else {
+        const aviso = document.getElementById('sinCamara');
+        aviso.textContent = Escaner.motivo() + ' Puedes usar un lector de códigos o escribirlo abajo.';
+        aviso.classList.remove('d-none');
+    }
+    // Listo para el lector USB: el cursor queda en el campo, con el texto anterior seleccionado
+    if (!matchMedia('(pointer: coarse)').matches) { campo.focus(); campo.select(); }
+})();
+</script>
+{% endblock %}

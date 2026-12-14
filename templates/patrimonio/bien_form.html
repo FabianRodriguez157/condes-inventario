@@ -54,7 +54,10 @@
             {% endif %}
             <div class="col-6 col-md-4">{{ texto('marca', 'Marca', 80, 'Ej: Lenovo') }}</div>
             <div class="col-6 col-md-4">{{ texto('modelo', 'Modelo', 80, 'Ej: ThinkPad E14') }}</div>
-            <div class="col-12 col-md-4" data-solo-uno>{{ texto('serie', 'Número de serie', 80, 'Déjalo vacío si no tiene') }}</div>
+            <div class="col-12 col-md-4" data-solo-uno>
+                {{ texto('serie', 'Número de serie', 80, 'Déjalo vacío si no tiene') }}
+                <button type="button" class="btn btn-sm btn-outline-dark mt-1 d-none" data-escanear="serie"><i class="bi bi-upc-scan me-1"></i>Escanear serie</button>
+            </div>
             {% if not bien %}
             <div class="col-12 col-md-4">
                 <label class="form-label small fw-semibold mb-1" for="cantidad">Cantidad de bienes iguales</label>
@@ -64,7 +67,10 @@
             <div class="col-12 col-md-8 d-none" data-solo-varios>
                 <label class="form-label small fw-semibold mb-1" for="series">Números de serie, uno por línea</label>
                 <textarea name="series" id="series" class="form-control" rows="4" placeholder="Déjalo vacío si no tienen">{{ valores.get('series', '') }}</textarea>
-                <div class="form-text" id="conteoSeries"></div>
+                <div class="d-flex justify-content-between align-items-center gap-2">
+                    <div class="form-text" id="conteoSeries"></div>
+                    <button type="button" class="btn btn-sm btn-outline-dark mt-1 d-none" data-escanear="series"><i class="bi bi-upc-scan me-1"></i>Escanear serie</button>
+                </div>
             </div>
             {% endif %}
             <div class="col-12 col-md-8">
@@ -139,6 +145,7 @@
 {% endblock %}
 
 {% block scripts %}
+<script src="{{ url_for('static', filename='js/escaner.js', v=version_escaner) }}"></script>
 <script>
 (function () {
     const form = document.getElementById('formBien');
@@ -165,6 +172,22 @@
         vista.classList.toggle('d-none', !archivo);
         if (archivo) vista.src = URL.createObjectURL(archivo); else vista.removeAttribute('src');
     });
+    // Series con la cámara: en la lista, cada lectura se agrega en una línea nueva
+    if (Escaner.disponible()) {
+        form.querySelectorAll('[data-escanear]').forEach(boton => {
+            boton.classList.remove('d-none');
+            boton.addEventListener('click', () => Escaner.abrir(texto => {
+                const campo = form.elements[boton.dataset.escanear];
+                if (campo.tagName === 'TEXTAREA') {
+                    const previo = campo.value.replace(/\s+$/, '');
+                    campo.value = (previo ? previo + '\n' : '') + texto;
+                } else {
+                    campo.value = texto;
+                }
+                campo.dispatchEvent(new Event('input'));
+            }));
+        });
+    }
     // Varios bienes iguales: una lista de series en lugar de una sola
     const cantidad = form.elements.cantidad;
     if (cantidad) {
