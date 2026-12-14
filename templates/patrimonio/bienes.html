@@ -1,0 +1,99 @@
+{% extends "patrimonio/base.html" %}
+{% block title %}Bienes | Sistema de Inventario{% endblock %}
+
+{% macro url_pagina(n) %}{{ url_for('patrimonio.bienes', q=filtros.q or none, categoria=filtros.categoria or none, ubicacion=filtros.ubicacion or none, condicion=filtros.condicion or none, pagina=n) }}{% endmacro %}
+
+{% block content %}
+<div class="cabecera-pagina d-flex justify-content-between align-items-center gap-2 mb-4">
+    <div>
+        <h2 class="fw-bold mb-0"><i class="bi bi-box-seam text-acento me-2"></i>Bienes</h2>
+        <p class="text-muted mb-0">{{ pagina.total }} {{ 'bien' if pagina.total == 1 else 'bienes' }}{{ ' con estos filtros' if hay_filtros else ' registrados' if pagina.total != 1 else ' registrado' }}</p>
+    </div>
+    <div class="acciones"><a href="{{ url_for('patrimonio.nuevo_bien') }}" class="btn btn-dark"><i class="bi bi-plus-lg me-1"></i>Registrar bien</a></div>
+</div>
+
+<button class="btn btn-outline-dark w-100 mb-2 d-md-none d-flex justify-content-between align-items-center" type="button"
+        data-bs-toggle="collapse" data-bs-target="#filtrosBienes" aria-expanded="{{ 'true' if hay_filtros else 'false' }}" aria-controls="filtrosBienes">
+    <span><i class="bi bi-funnel me-1"></i>Filtros{% if hay_filtros %} <span class="badge bg-dark ms-1">activos</span>{% endif %}</span>
+    <i class="bi bi-chevron-down"></i>
+</button>
+<div class="card shadow-sm mb-4 collapse d-md-block{% if hay_filtros %} show{% endif %}" id="filtrosBienes">
+    <div class="card-body">
+        <form method="GET" action="{{ url_for('patrimonio.bienes') }}" class="row g-2 align-items-end">
+            <div class="col-12 col-md-6 col-lg-4">
+                <label class="form-label small text-muted mb-1" for="fQ">Buscar por código, nombre, marca, modelo o serie</label>
+                <input type="search" name="q" id="fQ" class="form-control form-control-sm" maxlength="100" placeholder="Ej: laptop lenovo" value="{{ filtros.q }}">
+            </div>
+            <div class="col-12 col-md-6 col-lg-3">
+                <label class="form-label small text-muted mb-1" for="fUbic">Ubicación</label>
+                <select name="ubicacion" id="fUbic" class="form-select form-select-sm">
+                    <option value="">Todas</option>
+                    {% for u in ubicaciones %}<option value="{{ u.id }}"{% if filtros.ubicacion == u.id %} selected{% endif %}>{{ u.etiqueta }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-6 col-md-4 col-lg-2">
+                <label class="form-label small text-muted mb-1" for="fCat">Categoría</label>
+                <select name="categoria" id="fCat" class="form-select form-select-sm">
+                    <option value="">Todas</option>
+                    {% for c in categorias %}<option value="{{ c.id }}"{% if filtros.categoria == c.id %} selected{% endif %}>{{ c.nombre }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-6 col-md-4 col-lg-1">
+                <label class="form-label small text-muted mb-1" for="fCond">Condición</label>
+                <select name="condicion" id="fCond" class="form-select form-select-sm">
+                    <option value="">Todas</option>
+                    {% for c in condiciones %}<option{% if filtros.condicion == c %} selected{% endif %}>{{ c }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-12 col-md-4 col-lg-2 d-flex gap-1">
+                <button type="submit" class="btn btn-dark btn-sm w-100">Filtrar</button>
+                <a href="{{ url_for('patrimonio.bienes') }}" class="btn btn-outline-secondary btn-sm">Limpiar</a>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="card shadow-sm">
+    <div class="table-responsive">
+        <table class="table tabla-tarjetas tabla-plegable table-hover align-middle mb-0">
+            <thead class="table-dark">
+                <tr><th>Código</th><th>Bien</th><th>Serie</th><th>Ubicación</th><th>Categoría</th><th>Condición</th><th>Situación</th><th class="text-end">Costo sin IGV</th></tr>
+            </thead>
+            <tbody>
+                {% for b in pagina.items %}
+                <tr>
+                    <td class="extra fw-bold small text-nowrap">{{ b.codigo }}</td>
+                    <td class="c-nombre">
+                        <span class="fw-bold">{{ b.nombre }}</span>
+                        {% if b.marca_modelo %}<div class="small text-muted">{{ b.marca_modelo }}</div>{% endif %}
+                    </td>
+                    <td class="extra small text-break">{{ b.serie or '—' }}</td>
+                    <td class="c-ubic small">{{ b.ubicacion.etiqueta }}</td>
+                    <td class="extra small">{{ b.categoria.nombre }}</td>
+                    <td class="extra"><span class="badge {{ {'Bueno': 'bg-success', 'Regular': 'bg-warning', 'Malo': 'bg-danger'}.get(b.condicion, 'bg-secondary') }}">{{ b.condicion }}</span></td>
+                    <td class="extra"><span class="badge bg-{{ b.situacion_color }}">{{ b.situacion_etiqueta }}</span></td>
+                    <td class="extra text-end text-nowrap">{{ 'S/ {:,.2f}'.format(b.costo) if b.costo is not none else '—' }}</td>
+                    {# Solo celular: código a la vista y flecha para desplegar el resto #}
+                    <td class="c-cant d-md-none small fw-semibold text-nowrap">{{ b.codigo }}</td>
+                    <td class="c-toggle d-md-none">
+                        <button type="button" class="btn btn-outline-secondary btn-sm btn-plegar" aria-expanded="false" aria-label="Ver detalle de {{ b.codigo }}"><i class="bi bi-chevron-down"></i></button>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="8" class="text-center text-muted py-5">
+                    {% if hay_filtros %}Ningún bien coincide con estos filtros.{% else %}Aún no hay bienes. <a href="{{ url_for('patrimonio.nuevo_bien') }}">Registrar el primero</a>{% endif %}
+                </td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+{% if pagina.pages > 1 %}
+<nav class="d-flex justify-content-between align-items-center mt-3" aria-label="Páginas">
+    <a class="btn btn-outline-dark btn-sm{% if not pagina.has_prev %} disabled{% endif %}" href="{{ url_pagina(pagina.prev_num or 1) }}"><i class="bi bi-chevron-left"></i> Anterior</a>
+    <span class="small text-muted">Página {{ pagina.page }} de {{ pagina.pages }}</span>
+    <a class="btn btn-outline-dark btn-sm{% if not pagina.has_next %} disabled{% endif %}" href="{{ url_pagina(pagina.next_num or pagina.pages) }}">Siguiente <i class="bi bi-chevron-right"></i></a>
+</nav>
+{% endif %}
+{% endblock %}

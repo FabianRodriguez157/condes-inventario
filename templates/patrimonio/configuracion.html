@@ -65,7 +65,7 @@
                         <td><span class="badge {{ 'bg-success' if c.activa else 'bg-secondary' }}">{{ 'Activa' if c.activa else 'Inactiva' }}</span></td>
                         <td class="text-end"><div class="d-inline-flex gap-1">
                             <button type="button" class="btn btn-outline-dark btn-sm" data-bs-toggle="modal" data-bs-target="#modalCategoria"
-                                    data-url="{{ url_for('patrimonio.editar_categoria', id=c.id) }}" data-nombre="{{ c.nombre }}" data-prefijo="{{ c.prefijo }}">Editar</button>
+                                    data-url="{{ url_for('patrimonio.editar_categoria', id=c.id) }}" data-nombre="{{ c.nombre }}" data-prefijo="{{ c.prefijo }}"{% if c.en_uso %} data-en-uso="1"{% endif %}>Editar</button>
                             {{ boton_estado(url_for('patrimonio.estado_categoria', id=c.id), c.activa) }}
                         </div></td>
                     </tr>
@@ -124,6 +124,7 @@
             <input type="text" name="nombre" id="editCatNombre" class="form-control mb-3" maxlength="80" required>
             <label class="form-label small fw-semibold mb-1" for="editCatPrefijo">Prefijo del código</label>
             <input type="text" name="prefijo" id="editCatPrefijo" class="form-control text-uppercase" minlength="2" maxlength="4" pattern="[A-Za-z]{2,4}" title="De 2 a 4 letras, sin tildes" required>
+            <div class="form-text d-none" id="avisoPrefijo">El prefijo ya no se puede cambiar: hay bienes con ese código.</div>
         </div>
         <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
             <button type="submit" class="btn btn-dark">Guardar</button></div>
@@ -162,6 +163,8 @@
         f.action = d.url;
         f.elements.nombre.value = d.nombre;
         f.elements.prefijo.value = d.prefijo;
+        f.elements.prefijo.readOnly = !!d.enUso;
+        document.getElementById('avisoPrefijo').classList.toggle('d-none', !d.enUso);
     });
 
     document.getElementById('modalUbicacion').addEventListener('show.bs.modal', ev => {

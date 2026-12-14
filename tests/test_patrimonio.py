@@ -2,7 +2,10 @@
 import os
 import secrets
 import tempfile
+import threading
 import unittest
+from datetime import date, timedelta
+from decimal import Decimal
 
 # La base temporal se define antes de importar la app: nunca se toca la base real
 _carpeta = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
@@ -11,7 +14,7 @@ os.environ['COMPROBANTES_DIR'] = os.path.join(_carpeta.name, 'comprobantes')
 
 from app import app  # noqa: E402
 from models.insumo import Catalogo, db  # noqa: E402
-from models.patrimonio import PatCategoria, PatUbicacion  # noqa: E402
+from models.patrimonio import PatBien, PatCategoria, PatUbicacion  # noqa: E402
 from models.usuario import ROLES_USUARIO, Usuario  # noqa: E402
 
 
@@ -29,8 +32,15 @@ class PatrimonioTest(unittest.TestCase):
 
     def setUp(self):
         with app.app_context():
+            PatBien.query.delete()
             PatUbicacion.query.delete()
+            PatCategoria.query.update({'ultimo_numero': 0})
+            oficina = PatUbicacion(tipo='sede', nombre='Sede Base', area='TI')
+            db.session.add(oficina)
             db.session.commit()
+            self.com = PatCategoria.query.filter_by(prefijo='COM').one().id
+            self.mob = PatCategoria.query.filter_by(prefijo='MOB').one().id
+            self.sede = oficina.id
 
     def cliente(self, rol):
         c = app.test_client()
@@ -118,6 +128,115 @@ class PatrimonioTest(unittest.TestCase):
             uid = PatUbicacion.query.filter_by(nombre='Obra Temporal').one().id
         html = self.enviar(f'/ubicaciones/{uid}/editar', tipo='obra', obra='Obra Temporal', area='Caseta')[1]
         self.assertIn('Se actualizó', html)
+
+    # ---------- Bienes ----------
+
+    def bien(self, rol='logistica', **extra):
+        datos = {'nombre': 'Laptop', 'categoria_id': self.com, 'ubicacion_id': self.sede, 'condicion': 'Bueno', **extra}
+        return self.enviar('/bienes/nuevo', rol, **datos)[1]
+
+    def codigos(self):
+        with app.app_context():
+            return [b.codigo for b in PatBien.query.order_by(PatBien.id)]
+
+    def test_codigo_por_categoria(self):
+        self.bien(); self.bien(); self.bien(categoria_id=self.mob, nombre='Silla')
+        self.assertEqual(self.codigos(), ['PAT-COM-0001', 'PAT-COM-0002', 'PAT-MOB-0001'])
+
+    def test_codigo_no_se_reutiliza(self):
+        self.bien(); self.bien()
+        with app.app_context():
+            PatBien.query.filter_by(codigo='PAT-COM-0002').delete()
+            db.session.commit()
+        self.bien()
+        self.assertEqual(self.codigos(), ['PAT-COM-0001', 'PAT-COM-0003'])
+
+    def test_registros_simultaneos(self):
+        hilos = [threading.Thread(target=self.bien) for _ in range(8)]
+        for h in hilos: h.start()
+        for h in hilos: h.join()
+        self.assertEqual(sorted(self.codigos()), [f'PAT-COM-{n:04d}' for n in range(1, 9)])
+
+    def test_datos_guardados(self):
+        html = self.bien(marca=' Dell ', modelo='5420', serie='abc 123', costo='2500.50', fecha_compra='2025-01-15')
+        self.assertIn('PAT-COM-0001', html)
+        with app.app_context():
+            b = PatBien.query.one()
+            self.assertEqual((b.marca, b.serie, b.costo, b.fecha_compra, b.situacion),
+                             ('Dell', 'ABC 123', Decimal('2500.50'), date(2025, 1, 15), 'disponible'))
+            self.assertEqual(b.creado_por_id, self.sesiones['logistica'][0])
+
+    def test_datos_invalidos(self):
+        manana = (date.today() + timedelta(days=1)).isoformat()
+        for malo in ({'nombre': ' '}, {'nombre': 'x' * 121}, {'categoria_id': 9999}, {'ubicacion_id': ''},
+                     {'condicion': 'Nuevo'}, {'costo': '-1'}, {'costo': 'NaN'}, {'costo': 'abc'}, {'costo': '1e20'},
+                     {'fecha_compra': manana}, {'fecha_compra': '2025-13-01'}):
+            with self.subTest(malo=malo):
+                self.assertIn('alert-danger', self.bien(**malo))
+        self.assertEqual(self.codigos(), [])
+        # El formulario conserva lo escrito
+        self.assertIn('value="HP"', self.bien(marca='HP', costo='abc'))
+
+    def test_inactivas_no_se_pueden_elegir(self):
+        self.enviar(f'/ubicaciones/{self.sede}/estado')
+        self.assertIn('Elige una ubicación', self.bien())
+
+    def test_serie_repetida(self):
+        self.bien(serie='SN-1')
+        self.assertIn('ya está registrada', self.bien(serie='sn-1'))
+        self.assertEqual(len(self.codigos()), 1)
+        self.bien(serie='sn-1', confirmar_serie='SN-1')
+        self.assertEqual(len(self.codigos()), 2)
+        self.bien(); self.bien()  # sin serie no hay aviso
+        self.assertEqual(len(self.codigos()), 4)
+        # Confirmar una serie no sirve para otra
+        self.bien(serie='SN-2')
+        self.assertIn('ya está registrada', self.bien(serie='SN-2', confirmar_serie='SN-1'))
+
+    def test_busqueda_y_filtros(self):
+        self.bien(marca='Dell', serie='XYZ'); self.bien(nombre='Silla', categoria_id=self.mob, condicion='Malo')
+        c = self.cliente('logistica')
+        def ver(**f):
+            h = c.get('/patrimonio/bienes', query_string=f).get_data(as_text=True)
+            return 'PAT-COM-0001' in h, 'PAT-MOB-0001' in h
+        self.assertEqual(ver(), (True, True))
+        self.assertEqual(ver(q='laptop dell'), (True, False))
+        self.assertEqual(ver(q='xyz'), (True, False))
+        self.assertEqual(ver(q='mob-0001'), (False, True))
+        self.assertEqual(ver(q='%'), (False, False))
+        self.assertEqual(ver(categoria=self.mob), (False, True))
+        self.assertEqual(ver(condicion='Malo'), (False, True))
+        self.assertEqual(ver(ubicacion=self.sede), (True, True))
+        self.assertEqual(ver(ubicacion='abc', pagina='-3', condicion='zzz'), (True, True))
+
+    def test_paginas(self):
+        with app.app_context():
+            for n in range(55):
+                db.session.add(PatBien(codigo=f'T-{n:03d}', nombre='Mesa', categoria_id=self.mob, ubicacion_id=self.sede))
+            db.session.commit()
+        c = self.cliente('logistica')
+        html = c.get('/patrimonio/bienes?q=mesa').get_data(as_text=True)
+        self.assertIn('Página 1 de 2', html)
+        self.assertIn('q=mesa&amp;pagina=2', html)
+        self.assertIn('T-000', c.get('/patrimonio/bienes?q=mesa&pagina=2').get_data(as_text=True))
+        self.assertEqual(c.get('/patrimonio/bienes?q=mesa&pagina=9').status_code, 302)
+
+    def test_prefijo_fijo_si_hay_bienes(self):
+        self.bien()
+        self.assertIn('ya no se puede cambiar', self.enviar(f'/categorias/{self.com}/editar', nombre='Cómputo', prefijo='PCS')[1])
+        self.assertIn('Se actualizó', self.enviar(f'/categorias/{self.com}/editar', nombre='Equipos de Cómputo', prefijo='COM')[1])
+
+    def test_panel_y_texto_escapado(self):
+        self.bien(nombre='<script>x</script>', costo='1000'); self.bien()
+        html = self.cliente('logistica').get('/patrimonio').get_data(as_text=True)
+        self.assertIn('S/ 1,000.00', html)
+        self.assertIn('1 bien sin costo', html)
+        self.assertNotIn('<script>x', html)
+
+    def test_bienes_por_rol(self):
+        for rol in ('residente', 'logistica_obras', 'jefe_inventario_obras', 'visualizador'):
+            self.assertEqual(self.cliente(rol).get('/patrimonio/bienes').status_code, 403)
+            self.assertEqual(self.enviar('/bienes/nuevo', rol)[0], 403)
 
 
 if __name__ == '__main__':

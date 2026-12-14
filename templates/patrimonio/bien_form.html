@@ -1,0 +1,115 @@
+{% extends "patrimonio/base.html" %}
+{% block title %}Registrar bien | Sistema de Inventario{% endblock %}
+
+{% macro texto(nombre, etiqueta, maximo, ejemplo='', requerido=False) %}
+<label class="form-label small fw-semibold mb-1" for="{{ nombre }}">{{ etiqueta }}{% if requerido %} <span class="text-danger">*</span>{% endif %}</label>
+<input type="text" name="{{ nombre }}" id="{{ nombre }}" class="form-control" maxlength="{{ maximo }}" placeholder="{{ ejemplo }}" value="{{ valores.get(nombre, '') }}" autocomplete="off"{% if requerido %} required{% endif %}>
+{% endmacro %}
+
+{% block content %}
+<div class="mx-auto" style="max-width: 900px;">
+<div class="mb-4">
+    <h2 class="fw-bold mb-0"><i class="bi bi-plus-square text-acento me-2"></i>Registrar bien</h2>
+    <p class="text-muted mb-0">Un registro por cada bien físico. El código se asigna solo al guardar.</p>
+</div>
+
+{% if not ubicaciones or not categorias %}
+<div class="alert alert-warning shadow-sm">
+    Antes de registrar bienes hace falta al menos una categoría y una ubicación activas.
+    {% if g.usuario.puede_elegir_inventario %}<a href="{{ url_for('patrimonio.configuracion') }}" class="alert-link">Ir a Configuración</a>{% else %}Pídele a un administrador que las agregue.{% endif %}
+</div>
+{% else %}
+<form method="POST" action="{{ url_for('patrimonio.nuevo_bien') }}" id="formBien">
+    {% if repetidos %}
+    <div class="alert alert-warning shadow-sm" id="avisoSerie">
+        <strong>La serie {{ repetidos[0].serie }} ya está registrada:</strong>
+        <ul class="mb-2">
+            {% for b in repetidos %}<li>{{ b.codigo }} — {{ b.nombre }} ({{ b.ubicacion.etiqueta }})</li>{% endfor %}
+        </ul>
+        <div class="form-check">
+            <input class="form-check-input" type="checkbox" name="confirmar_serie" value="{{ repetidos[0].serie }}" id="confirmarSerie">
+            <label class="form-check-label" for="confirmarSerie">Es otro bien distinto: registrarlo de todos modos</label>
+        </div>
+    </div>
+    {% endif %}
+
+    <div class="card shadow-sm mb-3">
+        <div class="card-header bg-dark text-white fw-semibold">Datos del bien</div>
+        <div class="card-body row g-3">
+            <div class="col-12 col-md-8">{{ texto('nombre', 'Nombre', 120, 'Ej: Laptop, Silla giratoria, Camioneta', True) }}</div>
+            <div class="col-12 col-md-4">
+                <label class="form-label small fw-semibold mb-1" for="categoria_id">Categoría <span class="text-danger">*</span></label>
+                <select name="categoria_id" id="categoria_id" class="form-select" required>
+                    <option value="">Elige una</option>
+                    {% for c in categorias %}<option value="{{ c.id }}"{% if valores.get('categoria_id') == c.id|string %} selected{% endif %}>{{ c.nombre }} ({{ c.prefijo }})</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-6 col-md-4">{{ texto('marca', 'Marca', 80, 'Ej: Lenovo') }}</div>
+            <div class="col-6 col-md-4">{{ texto('modelo', 'Modelo', 80, 'Ej: ThinkPad E14') }}</div>
+            <div class="col-12 col-md-4">{{ texto('serie', 'Número de serie', 80, 'Déjalo vacío si no tiene') }}</div>
+            <div class="col-12 col-md-8">
+                <label class="form-label small fw-semibold mb-1" for="ubicacion_id">Ubicación <span class="text-danger">*</span></label>
+                <select name="ubicacion_id" id="ubicacion_id" class="form-select" required>
+                    <option value="">Elige una</option>
+                    {% for u in ubicaciones %}<option value="{{ u.id }}"{% if valores.get('ubicacion_id') == u.id|string %} selected{% endif %}>{{ u.etiqueta }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-12 col-md-4">
+                <label class="form-label small fw-semibold mb-1" for="condicion">Condición <span class="text-danger">*</span></label>
+                <select name="condicion" id="condicion" class="form-select" required>
+                    {% for c in condiciones %}<option{% if valores.get('condicion') == c %} selected{% endif %}>{{ c }}</option>{% endfor %}
+                </select>
+            </div>
+        </div>
+    </div>
+
+    <div class="card shadow-sm mb-3">
+        <div class="card-header bg-dark text-white fw-semibold">Compra y referencia <span class="fw-normal text-white-50">(opcional)</span></div>
+        <div class="card-body row g-3">
+            <div class="col-6 col-md-4">
+                <label class="form-label small fw-semibold mb-1" for="fecha_compra">Fecha de compra</label>
+                <input type="date" name="fecha_compra" id="fecha_compra" class="form-control" min="1950-01-01" max="{{ hoy }}" value="{{ valores.get('fecha_compra', '') }}">
+            </div>
+            <div class="col-6 col-md-4">
+                <label class="form-label small fw-semibold mb-1" for="costo">Costo sin IGV (S/)</label>
+                <input type="number" name="costo" id="costo" class="form-control" min="0" max="9999999999.99" step="0.01" inputmode="decimal" placeholder="Ej: 2500.00" value="{{ valores.get('costo', '') }}">
+            </div>
+            <div class="col-12 col-md-4">{{ texto('codigo_anterior', 'Código anterior', 50, 'Si ya tenía una etiqueta') }}</div>
+            <div class="col-12">
+                <label class="form-label small fw-semibold mb-1" for="observaciones">Observaciones</label>
+                <textarea name="observaciones" id="observaciones" class="form-control" rows="2" maxlength="1000" placeholder="Color, características, accesorios">{{ valores.get('observaciones', '') }}</textarea>
+            </div>
+        </div>
+    </div>
+
+    <div class="d-flex flex-column flex-md-row justify-content-end gap-2">
+        <a href="{{ url_for('patrimonio.bienes') }}" class="btn btn-outline-secondary order-3 order-md-1">Cancelar</a>
+        <button type="submit" name="accion" value="otro" class="btn btn-outline-dark order-2">Guardar y registrar otro</button>
+        <button type="submit" name="accion" value="guardar" class="btn btn-dark order-1 order-md-3"><i class="bi bi-check-lg me-1"></i>Guardar</button>
+    </div>
+</form>
+{% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+    const form = document.getElementById('formBien');
+    if (!form) return;
+    let enviado = false;
+    // Un doble clic no debe registrar el bien dos veces
+    form.addEventListener('submit', ev => {
+        if (enviado) { ev.preventDefault(); return; }
+        enviado = true;
+    });
+    window.addEventListener('pageshow', () => { enviado = false; });
+    // Enter (o un lector de códigos) en la serie no debe enviar el formulario a medias
+    form.elements.serie.addEventListener('keydown', ev => {
+        if (ev.key !== 'Enter') return;
+        ev.preventDefault();
+        form.elements.ubicacion_id.focus();
+    });
+})();
+</script>
+{% endblock %}

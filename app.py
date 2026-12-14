@@ -42,6 +42,9 @@ def _ensure_schema_columns():
         'usuarios': {
             'ubicacion_asignada': 'VARCHAR(120)',
         },
+        'pat_categorias': {
+            'ultimo_numero': 'INTEGER DEFAULT 0 NOT NULL',
+        },
         'insumos': {
             'stock_minimo': 'INTEGER DEFAULT 10',
             'precio_unitario': 'FLOAT DEFAULT 0.0',
