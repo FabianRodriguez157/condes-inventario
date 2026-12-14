@@ -17,11 +17,13 @@ from models.insumo import (
     seed_catalogos_iniciales,
 )
 
+from models.patrimonio import seed_patrimonio_inicial
 from models.usuario import seed_superadmin_inicial
 from routes.auth import auth_bp, registrar_protecciones
 from routes.cli import registrar_comandos
 from routes.main import main_bp
 from routes.inventory import inventory_bp
+from routes.patrimonio import patrimonio_bp
 from routes.reports import reports_bp
 from routes.solicitudes import contar_pendientes, solicitudes_bp, solicitudes_para_salida
 import models.solicitud  # noqa: F401  (registra la tabla)
@@ -114,6 +116,7 @@ def create_app():
     app.register_blueprint(inventory_bp)
     app.register_blueprint(reports_bp)
     app.register_blueprint(solicitudes_bp)
+    app.register_blueprint(patrimonio_bp)
     app.jinja_env.globals['solicitudes_para_salida'] = solicitudes_para_salida
     app.jinja_env.globals['contar_solicitudes_pendientes'] = contar_pendientes
 
@@ -126,6 +129,7 @@ def create_app():
         migrar_tipos_y_marcas()
         migrar_existencias()
         migrar_ubicacion_existencias()
+        seed_patrimonio_inicial()
         seed_superadmin_inicial()
 
     return app

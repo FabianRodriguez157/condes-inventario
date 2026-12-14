@@ -1,0 +1,186 @@
+{% extends "patrimonio/base.html" %}
+{% block title %}Configuración de Patrimonio | Sistema de Inventario{% endblock %}
+
+{% macro boton_estado(url, activa) %}
+<form method="POST" action="{{ url }}" class="d-inline">
+    <button type="submit" class="btn btn-sm {{ 'btn-outline-secondary' if activa else 'btn-outline-success' }}">{{ 'Desactivar' if activa else 'Activar' }}</button>
+</form>
+{% endmacro %}
+
+{# Campos de ubicación, usados al agregar y al editar #}
+{% macro campos_ubicacion(pre) %}
+<div class="mb-2">
+    <label class="form-label small fw-semibold mb-1" for="{{ pre }}Tipo">Tipo</label>
+    <select name="tipo" id="{{ pre }}Tipo" class="form-select form-select-sm" data-tipo-ubicacion>
+        {% for clave, etiqueta in tipos_ubicacion.items() %}<option value="{{ clave }}">{{ etiqueta }}</option>{% endfor %}
+    </select>
+</div>
+<div class="mb-2" data-para="sede">
+    <label class="form-label small fw-semibold mb-1" for="{{ pre }}Sede">Sede u oficina</label>
+    <input type="text" name="sede" id="{{ pre }}Sede" class="form-control form-control-sm" maxlength="120" placeholder="Ej: Oficina Principal" required>
+</div>
+<div class="mb-2 d-none" data-para="obra">
+    <label class="form-label small fw-semibold mb-1" for="{{ pre }}Obra">Obra</label>
+    <select name="obra" id="{{ pre }}Obra" class="form-select form-select-sm" required disabled>
+        <option value="">Elige una obra</option>
+        {% for o in obras %}<option value="{{ o }}">{{ o }}</option>{% endfor %}
+    </select>
+</div>
+<div class="mb-3">
+    <label class="form-label small fw-semibold mb-1" for="{{ pre }}Area">Área <span class="text-muted fw-normal">(opcional)</span></label>
+    <input type="text" name="area" id="{{ pre }}Area" class="form-control form-control-sm" maxlength="80" placeholder="Ej: Contabilidad, Piso 2">
+</div>
+{% endmacro %}
+
+{% block content %}
+<div class="mb-4">
+    <h2 class="fw-bold mb-0"><i class="bi bi-sliders text-acento me-2"></i>Configuración de Patrimonio</h2>
+    <p class="text-muted mb-0">Categorías y ubicaciones para registrar los bienes. Es independiente de la Gestión de Obra.</p>
+</div>
+
+<section id="categorias" class="card shadow-sm mb-4">
+    <div class="card-header bg-dark text-white fw-semibold"><i class="bi bi-tags me-2"></i>Categorías</div>
+    <div class="card-body">
+        <form method="POST" action="{{ url_for('patrimonio.crear_categoria') }}" class="row g-2 align-items-end mb-3">
+            <div class="col-12 col-md-6">
+                <label class="form-label small fw-semibold mb-1" for="catNombre">Nueva categoría</label>
+                <input type="text" name="nombre" id="catNombre" class="form-control form-control-sm" maxlength="80" placeholder="Ej: Equipos de Topografía" required>
+            </div>
+            <div class="col-6 col-md-3">
+                <label class="form-label small fw-semibold mb-1" for="catPrefijo">Prefijo del código</label>
+                <input type="text" name="prefijo" id="catPrefijo" class="form-control form-control-sm text-uppercase" minlength="2" maxlength="4" pattern="[A-Za-z]{2,4}" title="De 2 a 4 letras, sin tildes" placeholder="Ej: TOP" required>
+            </div>
+            <div class="col-6 col-md-3">
+                <button type="submit" class="btn btn-success btn-sm w-100"><i class="bi bi-plus-lg me-1"></i>Agregar</button>
+            </div>
+        </form>
+        <div class="table-responsive">
+            <table class="table tabla-tarjetas table-hover align-middle mb-0">
+                <thead class="table-dark"><tr><th>Categoría</th><th>Código</th><th>Estado</th><th class="text-end">Acciones</th></tr></thead>
+                <tbody>
+                    {% for c in categorias %}
+                    <tr>
+                        <td class="fw-semibold">{{ c.nombre }}</td>
+                        <td class="text-nowrap">{{ c.ejemplo_codigo }}</td>
+                        <td><span class="badge {{ 'bg-success' if c.activa else 'bg-secondary' }}">{{ 'Activa' if c.activa else 'Inactiva' }}</span></td>
+                        <td class="text-end"><div class="d-inline-flex gap-1">
+                            <button type="button" class="btn btn-outline-dark btn-sm" data-bs-toggle="modal" data-bs-target="#modalCategoria"
+                                    data-url="{{ url_for('patrimonio.editar_categoria', id=c.id) }}" data-nombre="{{ c.nombre }}" data-prefijo="{{ c.prefijo }}">Editar</button>
+                            {{ boton_estado(url_for('patrimonio.estado_categoria', id=c.id), c.activa) }}
+                        </div></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</section>
+
+<section id="ubicaciones" class="card shadow-sm mb-4">
+    <div class="card-header bg-dark text-white fw-semibold"><i class="bi bi-geo-alt me-2"></i>Ubicaciones</div>
+    <div class="card-body">
+        <div class="row g-4">
+            <div class="col-12 col-lg-4">
+                <form method="POST" action="{{ url_for('patrimonio.crear_ubicacion') }}" class="border rounded p-3">
+                    <h6 class="fw-bold">Nueva ubicación</h6>
+                    {{ campos_ubicacion('nueva') }}
+                    <button type="submit" class="btn btn-success btn-sm w-100"><i class="bi bi-plus-lg me-1"></i>Agregar</button>
+                </form>
+            </div>
+            <div class="col-12 col-lg-8">
+                <div class="table-responsive">
+                    <table class="table tabla-tarjetas table-hover align-middle mb-0">
+                        <thead class="table-dark"><tr><th>Ubicación</th><th>Área</th><th>Tipo</th><th>Estado</th><th class="text-end">Acciones</th></tr></thead>
+                        <tbody>
+                            {% for u in ubicaciones %}
+                            <tr>
+                                <td class="fw-semibold">{{ u.nombre }}</td>
+                                <td>{{ u.area or '—' }}</td>
+                                <td>{{ tipos_ubicacion.get(u.tipo, u.tipo) }}</td>
+                                <td><span class="badge {{ 'bg-success' if u.activa else 'bg-secondary' }}">{{ 'Activa' if u.activa else 'Inactiva' }}</span></td>
+                                <td class="text-end"><div class="d-inline-flex gap-1">
+                                    <button type="button" class="btn btn-outline-dark btn-sm" data-bs-toggle="modal" data-bs-target="#modalUbicacion"
+                                            data-url="{{ url_for('patrimonio.editar_ubicacion', id=u.id) }}" data-tipo="{{ u.tipo }}" data-nombre="{{ u.nombre }}" data-area="{{ u.area }}">Editar</button>
+                                    {{ boton_estado(url_for('patrimonio.estado_ubicacion', id=u.id), u.activa) }}
+                                </div></td>
+                            </tr>
+                            {% else %}
+                            <tr><td colspan="5" class="text-center text-muted py-4">Aún no hay ubicaciones. Agrega la primera en el formulario.</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<div class="modal fade" id="modalCategoria" tabindex="-1" aria-labelledby="tituloCategoria" aria-hidden="true">
+    <div class="modal-dialog"><form method="POST" class="modal-content">
+        <div class="modal-header"><h5 class="modal-title" id="tituloCategoria">Editar categoría</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
+        <div class="modal-body">
+            <label class="form-label small fw-semibold mb-1" for="editCatNombre">Nombre</label>
+            <input type="text" name="nombre" id="editCatNombre" class="form-control mb-3" maxlength="80" required>
+            <label class="form-label small fw-semibold mb-1" for="editCatPrefijo">Prefijo del código</label>
+            <input type="text" name="prefijo" id="editCatPrefijo" class="form-control text-uppercase" minlength="2" maxlength="4" pattern="[A-Za-z]{2,4}" title="De 2 a 4 letras, sin tildes" required>
+        </div>
+        <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+            <button type="submit" class="btn btn-dark">Guardar</button></div>
+    </form></div>
+</div>
+
+<div class="modal fade" id="modalUbicacion" tabindex="-1" aria-labelledby="tituloUbicacion" aria-hidden="true">
+    <div class="modal-dialog"><form method="POST" class="modal-content">
+        <div class="modal-header"><h5 class="modal-title" id="tituloUbicacion">Editar ubicación</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
+        <div class="modal-body">{{ campos_ubicacion('edit') }}</div>
+        <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+            <button type="submit" class="btn btn-dark">Guardar</button></div>
+    </form></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+    // Sede: se escribe el nombre. Obra: se elige de la lista. Solo se envía el campo visible.
+    function ajustarTipo(sel) {
+        sel.form.querySelectorAll('[data-para]').forEach(bloque => {
+            const visible = bloque.dataset.para === sel.value;
+            bloque.classList.toggle('d-none', !visible);
+            bloque.querySelector('input, select').disabled = !visible;
+        });
+    }
+    document.querySelectorAll('[data-tipo-ubicacion]').forEach(sel => {
+        sel.addEventListener('change', () => ajustarTipo(sel));
+        ajustarTipo(sel);
+    });
+
+    document.getElementById('modalCategoria').addEventListener('show.bs.modal', ev => {
+        const d = ev.relatedTarget.dataset, f = ev.target.querySelector('form');
+        f.action = d.url;
+        f.elements.nombre.value = d.nombre;
+        f.elements.prefijo.value = d.prefijo;
+    });
+
+    document.getElementById('modalUbicacion').addEventListener('show.bs.modal', ev => {
+        const d = ev.relatedTarget.dataset, f = ev.target.querySelector('form');
+        const obra = f.elements.obra;
+        f.action = d.url;
+        f.elements.tipo.value = d.tipo;
+        f.elements.area.value = d.area;
+        f.elements.sede.value = d.tipo === 'sede' ? d.nombre : '';
+        // Si la obra ya no está en el catálogo, se muestra igual para poder conservarla
+        obra.querySelectorAll('[data-retirada]').forEach(o => o.remove());
+        if (d.tipo === 'obra' && ![...obra.options].some(o => o.value === d.nombre)) {
+            const o = new Option(d.nombre, d.nombre);
+            o.dataset.retirada = '1';
+            obra.add(o);
+        }
+        obra.value = d.tipo === 'obra' ? d.nombre : '';
+        ajustarTipo(f.elements.tipo);
+    });
+})();
+</script>
+{% endblock %}

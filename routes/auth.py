@@ -76,7 +76,7 @@ def destino_por_rol(usuario):
     if usuario.rol in ROLES_SELECTOR:
         return url_for('auth.portal')
     if usuario.rol == 'logistica':
-        return url_for('auth.patrimonio')
+        return url_for('patrimonio.panel')
     if usuario.rol in ENDPOINTS_SOLO_CONSULTA:
         return url_for('inventory.lista')
     return url_for('main.dashboard')
@@ -122,6 +122,8 @@ def registrar_protecciones(app):
             return redirect(url_for('auth.cambiar_password'))
 
         if request.blueprint in BLUEPRINTS_OBRA and g.usuario.rol not in ROLES_OBRA:
+            abort(403)
+        if request.blueprint == 'patrimonio' and g.usuario.rol not in ROLES_PATRIMONIO:
             abort(403)
         if (g.usuario.rol in ENDPOINTS_SOLO_CONSULTA and request.blueprint in BLUEPRINTS_OBRA
                 and endpoint not in ENDPOINTS_SOLO_CONSULTA[g.usuario.rol]):
@@ -239,12 +241,6 @@ def inicio():
 @solo_roles(*ROLES_SELECTOR)
 def portal():
     return render_template('auth/portal.html')
-
-
-@auth_bp.route('/patrimonio')
-@solo_roles(*ROLES_PATRIMONIO)
-def patrimonio():
-    return render_template('auth/patrimonio.html')
 
 
 @auth_bp.route('/usuarios', methods=['GET', 'POST'])
