@@ -34,7 +34,7 @@
             <div class="card-header bg-dark text-white fw-semibold"><i class="bi bi-clock-history me-2"></i>Últimos registrados</div>
             <div class="list-group list-group-flush">
                 {% for b in recientes %}
-                <a href="{{ url_for('patrimonio.bienes', q=b.codigo) }}" class="list-group-item list-group-item-action">
+                <a href="{{ url_for('patrimonio.ver_bien', id=b.id) }}" class="list-group-item list-group-item-action">
                     <div class="fw-semibold">{{ b.nombre }}</div>
                     <div class="small text-muted">{{ b.codigo }} · {{ b.ubicacion.etiqueta }}</div>
                 </a>

@@ -1,0 +1,81 @@
+{% extends "patrimonio/base.html" %}
+{% block title %}{{ b.codigo }} — {{ b.nombre }} | Sistema de Inventario{% endblock %}
+
+{% macro dato(etiqueta, valor) %}
+<div class="col-6 col-md-4">
+    <div class="small text-muted">{{ etiqueta }}</div>
+    <div class="fw-semibold text-break">{{ valor or '—' }}</div>
+</div>
+{% endmacro %}
+
+{% block content %}
+<style>
+    .historial { list-style: none; margin: 0; padding: 0; }
+    .historial li { position: relative; padding: 0 0 1.25rem 2.4rem; }
+    .historial li:last-child { padding-bottom: 0; }
+    .historial li::before { content: ""; position: absolute; left: .8rem; top: 1.75rem; bottom: 0; width: 2px; background: var(--c-borde); }
+    .historial li:last-child::before { display: none; }
+    .historial .punto { position: absolute; left: 0; top: 0; width: 1.65rem; height: 1.65rem; border-radius: 50%; background: var(--c-acento); color: #fff; display: grid; place-items: center; font-size: .8rem; }
+</style>
+
+<a href="{{ url_for('patrimonio.bienes') }}" class="small text-decoration-none"><i class="bi bi-arrow-left me-1"></i>Todos los bienes</a>
+<div class="cabecera-pagina d-flex justify-content-between align-items-center gap-2 mt-2 mb-4">
+    <div>
+        <div class="text-muted fw-semibold">{{ b.codigo }}</div>
+        <h2 class="fw-bold mb-1">{{ b.nombre }}</h2>
+        <span class="badge bg-{{ b.situacion_color }}">{{ b.situacion_etiqueta }}</span>
+        <span class="badge {{ {'Bueno': 'bg-success', 'Regular': 'bg-warning', 'Malo': 'bg-danger'}.get(b.condicion, 'bg-secondary') }}">Condición: {{ b.condicion }}</span>
+    </div>
+    {% if b.editable %}
+    <div class="acciones"><a href="{{ url_for('patrimonio.editar_bien', id=b.id) }}" class="btn btn-dark"><i class="bi bi-pencil me-1"></i>Editar</a></div>
+    {% endif %}
+</div>
+
+<div class="row g-3">
+    <div class="col-12 col-lg-7">
+        <div class="card shadow-sm mb-3">
+            <div class="card-header bg-dark text-white fw-semibold">Datos del bien</div>
+            <div class="card-body row g-3">
+                {{ dato('Categoría', b.categoria.nombre) }}
+                {{ dato('Marca', b.marca) }}
+                {{ dato('Modelo', b.modelo) }}
+                {{ dato('Número de serie', b.serie) }}
+                {{ dato('Ubicación', b.ubicacion.etiqueta) }}
+                {{ dato('Código anterior', b.codigo_anterior) }}
+            </div>
+        </div>
+        <div class="card shadow-sm">
+            <div class="card-header bg-dark text-white fw-semibold">Compra</div>
+            <div class="card-body row g-3">
+                {{ dato('Fecha de compra', b.fecha_compra.strftime('%d/%m/%Y') if b.fecha_compra else '') }}
+                {{ dato('Costo sin IGV', 'S/ {:,.2f}'.format(b.costo) if b.costo is not none else '') }}
+                <div class="col-12">
+                    <div class="small text-muted">Observaciones</div>
+                    <div class="text-break" style="white-space: pre-line">{{ b.observaciones or '—' }}</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-12 col-lg-5">
+        <div class="card shadow-sm">
+            <div class="card-header bg-dark text-white fw-semibold"><i class="bi bi-clock-history me-2"></i>Historial</div>
+            <div class="card-body">
+                <ul class="historial">
+                    {% for e in b.eventos %}
+                    <li>
+                        <span class="punto"><i class="bi {{ e.icono }}"></i></span>
+                        <div class="fw-semibold">{{ e.etiqueta }}</div>
+                        <div class="small text-muted">{{ e.fecha.strftime('%d/%m/%Y %H:%M') }}{% if e.usuario_nombre %} · {{ e.usuario_nombre }}{% endif %}</div>
+                        {% if e.detalle %}<div class="small mt-1 text-break">Motivo: {{ e.detalle }}</div>{% endif %}
+                        {% for c in e.cambios or [] %}
+                        <div class="small mt-1 text-break"><span class="text-muted">{{ c.campo }}:</span> {{ c.antes or 'vacío' }} <i class="bi bi-arrow-right text-muted" aria-label="cambió a"></i> <strong>{{ c.despues or 'vacío' }}</strong></div>
+                        {% endfor %}
+                    </li>
+                    {% endfor %}
+                </ul>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

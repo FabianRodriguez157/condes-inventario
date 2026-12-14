@@ -14,7 +14,7 @@ os.environ['COMPROBANTES_DIR'] = os.path.join(_carpeta.name, 'comprobantes')
 
 from app import app  # noqa: E402
 from models.insumo import Catalogo, db  # noqa: E402
-from models.patrimonio import PatBien, PatCategoria, PatUbicacion  # noqa: E402
+from models.patrimonio import PatBien, PatCategoria, PatEvento, PatUbicacion, migrar_eventos_de_alta  # noqa: E402
 from models.usuario import ROLES_USUARIO, Usuario  # noqa: E402
 
 
@@ -32,6 +32,7 @@ class PatrimonioTest(unittest.TestCase):
 
     def setUp(self):
         with app.app_context():
+            PatEvento.query.delete()
             PatBien.query.delete()
             PatUbicacion.query.delete()
             PatCategoria.query.update({'ultimo_numero': 0})
@@ -146,7 +147,9 @@ class PatrimonioTest(unittest.TestCase):
     def test_codigo_no_se_reutiliza(self):
         self.bien(); self.bien()
         with app.app_context():
-            PatBien.query.filter_by(codigo='PAT-COM-0002').delete()
+            ultimo = PatBien.query.filter_by(codigo='PAT-COM-0002').one().id
+            PatEvento.query.filter_by(bien_id=ultimo).delete()
+            PatBien.query.filter_by(id=ultimo).delete()
             db.session.commit()
         self.bien()
         self.assertEqual(self.codigos(), ['PAT-COM-0001', 'PAT-COM-0003'])
@@ -237,6 +240,117 @@ class PatrimonioTest(unittest.TestCase):
         for rol in ('residente', 'logistica_obras', 'jefe_inventario_obras', 'visualizador'):
             self.assertEqual(self.cliente(rol).get('/patrimonio/bienes').status_code, 403)
             self.assertEqual(self.enviar('/bienes/nuevo', rol)[0], 403)
+
+    # ---------- Ficha, edición e historial ----------
+
+    def crear(self, **extra):
+        self.bien(**extra)
+        with app.app_context():
+            return PatBien.query.order_by(PatBien.id.desc()).first().id
+
+    def editar(self, bid, version=None, **extra):
+        with app.app_context():
+            if version is None:
+                version = db.session.query(db.func.max(PatEvento.id)).filter_by(bien_id=bid).scalar()
+        datos = {'nombre': 'Laptop', 'ubicacion_id': self.sede, 'condicion': 'Bueno', 'version': version, **extra}
+        return self.enviar(f'/bienes/{bid}/editar', 'logistica', **datos)[1]
+
+    def historial(self, bid):
+        with app.app_context():
+            return [(e.tipo, e.detalle, e.cambios, e.usuario_nombre)
+                    for e in PatEvento.query.filter_by(bien_id=bid).order_by(PatEvento.id)]
+
+    def test_alta_queda_en_historial(self):
+        bid = self.crear()
+        self.assertEqual(self.historial(bid), [('alta', None, None, 'logistica')])
+        html = self.cliente('logistica').get(f'/patrimonio/bienes/{bid}').get_data(as_text=True)
+        self.assertIn('Registro del bien', html)
+        self.assertEqual(self.cliente('logistica').get('/patrimonio/bienes/99999').status_code, 404)
+
+    def test_edicion_registra_solo_lo_que_cambia(self):
+        bid = self.crear(marca='Dell', costo='100')
+        with app.app_context():
+            otra = PatUbicacion(nombre='Sede Norte'); db.session.add(otra); db.session.commit(); otra_id = otra.id
+        html = self.editar(bid, marca='Dell', costo='1500.5', ubicacion_id=otra_id, condicion='Regular', motivo='Cambio de oficina')
+        self.assertIn('Se guardaron los cambios', html)
+        tipo, detalle, cambios, _ = self.historial(bid)[1]
+        self.assertEqual((tipo, detalle), ('edicion', 'Cambio de oficina'))
+        self.assertEqual(cambios, [
+            {'campo': 'Ubicación', 'antes': 'Sede Base — TI', 'despues': 'Sede Norte'},
+            {'campo': 'Condición', 'antes': 'Bueno', 'despues': 'Regular'},
+            {'campo': 'Costo sin IGV', 'antes': 'S/ 100.00', 'despues': 'S/ 1,500.50'}])
+
+    def test_guardar_sin_cambios_no_ensucia_el_historial(self):
+        bid = self.crear(costo='100', fecha_compra='2025-01-15', serie='A1')
+        self.assertIn('No había cambios', self.editar(bid, costo='100.00', fecha_compra='2025-01-15', serie='a1'))
+        self.assertEqual(len(self.historial(bid)), 1)
+
+    def test_codigo_y_categoria_no_cambian(self):
+        bid = self.crear()
+        self.editar(bid, nombre='Mesa', categoria_id=self.mob, codigo='X')
+        with app.app_context():
+            b = db.session.get(PatBien, bid)
+            self.assertEqual((b.codigo, b.categoria_id, b.nombre), ('PAT-COM-0001', self.com, 'Mesa'))
+
+    def test_edicion_simultanea(self):
+        bid = self.crear()
+        version = None
+        with app.app_context():
+            version = PatEvento.query.filter_by(bien_id=bid).one().id
+        self.editar(bid, version=version, nombre='Primera')
+        self.assertIn('Otra persona modificó', self.editar(bid, version=version, nombre='Segunda'))
+        with app.app_context():
+            self.assertEqual(db.session.get(PatBien, bid).nombre, 'Primera')
+
+    def test_edicion_invalida_no_guarda(self):
+        bid = self.crear()
+        self.assertIn('alert-danger', self.editar(bid, nombre='Otro', costo='-5'))
+        self.assertIn('alert-danger', self.editar(bid, nombre='Otro', motivo='x' * 301))
+        with app.app_context():
+            self.assertEqual(db.session.get(PatBien, bid).nombre, 'Laptop')
+        self.assertEqual(len(self.historial(bid)), 1)
+
+    def test_edicion_serie_repetida(self):
+        self.crear(serie='S1'); bid = self.crear(serie='S2')
+        self.assertIn('ya está registrada', self.editar(bid, serie='s1'))
+        self.assertIn('Se guardaron', self.editar(bid, serie='s1', confirmar_serie='S1'))
+        # Editar otro dato no vuelve a preguntar por la misma serie
+        self.assertIn('Se guardaron', self.editar(bid, serie='S1', condicion='Malo'))
+
+    def test_edicion_conserva_ubicacion_inactiva(self):
+        bid = self.crear()
+        self.enviar(f'/ubicaciones/{self.sede}/estado')
+        self.assertIn('Sede Base', self.cliente('logistica').get(f'/patrimonio/bienes/{bid}/editar').get_data(as_text=True))
+        self.assertIn('Se guardaron', self.editar(bid, condicion='Malo'))
+
+    def test_dado_de_baja_no_se_edita(self):
+        bid = self.crear()
+        with app.app_context():
+            db.session.get(PatBien, bid).situacion = 'baja'
+            db.session.commit()
+        self.assertEqual(self.cliente('logistica').get(f'/patrimonio/bienes/{bid}/editar').status_code, 403)
+        self.assertNotIn(f'/bienes/{bid}/editar', self.cliente('logistica').get(f'/patrimonio/bienes/{bid}').get_data(as_text=True))
+
+    def test_historial_inalterable(self):
+        bid = self.crear()
+        with app.app_context():
+            e = PatEvento.query.filter_by(bien_id=bid).one()
+            e.detalle = 'alterado'
+            with self.assertRaises(RuntimeError):
+                db.session.commit()
+            db.session.rollback()
+            db.session.delete(PatEvento.query.filter_by(bien_id=bid).one())
+            with self.assertRaises(RuntimeError):
+                db.session.commit()
+            db.session.rollback()
+
+    def test_bienes_anteriores_reciben_su_alta(self):
+        bid = self.crear()
+        with app.app_context():
+            PatEvento.query.delete(); db.session.commit()
+            migrar_eventos_de_alta(); migrar_eventos_de_alta()
+            b = db.session.get(PatBien, bid)
+            self.assertEqual([(e.tipo, e.fecha, e.usuario_nombre) for e in b.eventos], [('alta', b.fecha_creacion, 'logistica')])
 
 
 if __name__ == '__main__':

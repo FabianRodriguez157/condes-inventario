@@ -17,7 +17,7 @@ from models.insumo import (
     seed_catalogos_iniciales,
 )
 
-from models.patrimonio import seed_patrimonio_inicial
+from models.patrimonio import migrar_eventos_de_alta, seed_patrimonio_inicial
 from models.usuario import seed_superadmin_inicial
 from routes.auth import auth_bp, registrar_protecciones
 from routes.cli import registrar_comandos
@@ -133,6 +133,7 @@ def create_app():
         migrar_existencias()
         migrar_ubicacion_existencias()
         seed_patrimonio_inicial()
+        migrar_eventos_de_alta()
         seed_superadmin_inicial()
 
     return app

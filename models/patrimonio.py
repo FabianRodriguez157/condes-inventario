@@ -4,6 +4,8 @@ Todas las tablas llevan el prefijo pat_. El plan por etapas está en docs/plan_i
 """
 from datetime import datetime
 
+from sqlalchemy import event
+
 from models.insumo import db
 
 TIPOS_UBICACION = {
@@ -19,6 +21,12 @@ SITUACIONES = {
     'asignado': ('Asignado', 'primary'),
     'mantenimiento': ('En mantenimiento', 'warning'),
     'baja': ('Dado de baja', 'secondary'),
+}
+
+# tipo de evento -> (etiqueta, ícono)
+TIPOS_EVENTO = {
+    'alta': ('Registro del bien', 'bi-plus-circle'),
+    'edicion': ('Datos modificados', 'bi-pencil'),
 }
 
 # (nombre, prefijo del código patrimonial: PAT-COM-0001)
@@ -95,6 +103,11 @@ class PatBien(db.Model):
     categoria = db.relationship('PatCategoria', lazy='joined')
     ubicacion = db.relationship('PatUbicacion', lazy='joined')
     creado_por = db.relationship('Usuario')
+    eventos = db.relationship('PatEvento', back_populates='bien', order_by='PatEvento.id.desc()')
+
+    @property
+    def editable(self):
+        return self.situacion != 'baja'
 
     @property
     def marca_modelo(self):
@@ -107,6 +120,56 @@ class PatBien(db.Model):
     @property
     def situacion_color(self):
         return SITUACIONES.get(self.situacion, (self.situacion, 'secondary'))[1]
+
+
+class PatEvento(db.Model):
+    """Historial de un bien. Solo se agrega: un error se corrige con un evento nuevo."""
+    __tablename__ = 'pat_eventos'
+
+    id = db.Column(db.Integer, primary_key=True)
+    bien_id = db.Column(db.Integer, db.ForeignKey('pat_bienes.id'), nullable=False, index=True)
+    tipo = db.Column(db.String(20), nullable=False)  # ver TIPOS_EVENTO
+    detalle = db.Column(db.String(300), nullable=True)
+    # [{'campo': 'Ubicación', 'antes': '...', 'despues': '...'}] con los textos de ese momento
+    cambios = db.Column(db.JSON, nullable=True)
+    usuario_id = db.Column(db.Integer, db.ForeignKey('usuarios.id'), nullable=True)
+    usuario_nombre = db.Column(db.String(120), nullable=True)
+    fecha = db.Column(db.DateTime, default=datetime.now, nullable=False)
+
+    bien = db.relationship('PatBien', back_populates='eventos')
+
+    @property
+    def etiqueta(self):
+        return TIPOS_EVENTO.get(self.tipo, (self.tipo, 'bi-circle'))[0]
+
+    @property
+    def icono(self):
+        return TIPOS_EVENTO.get(self.tipo, (self.tipo, 'bi-circle'))[1]
+
+
+@event.listens_for(PatEvento, 'before_update')
+@event.listens_for(PatEvento, 'before_delete')
+def _historial_inalterable(_mapper, _conexion, _evento):
+    raise RuntimeError('El historial de un bien no se modifica ni se borra.')
+
+
+def registrar_evento(bien, tipo, usuario, detalle=None, cambios=None):
+    """Agrega un evento al historial; se guarda con el commit de quien lo llama."""
+    evento = PatEvento(bien=bien, tipo=tipo, detalle=detalle, cambios=cambios,
+                       usuario_id=usuario.id, usuario_nombre=usuario.nombre_completo)
+    db.session.add(evento)
+    return evento
+
+
+def migrar_eventos_de_alta():
+    """Los bienes registrados antes de existir el historial reciben su evento de alta."""
+    sin_historial = PatBien.query.filter(~PatBien.eventos.any()).all()
+    for b in sin_historial:
+        db.session.add(PatEvento(
+            bien=b, tipo='alta', fecha=b.fecha_creacion, usuario_id=b.creado_por_id,
+            usuario_nombre=b.creado_por.nombre_completo if b.creado_por else None))
+    if sin_historial:
+        db.session.commit()
 
 
 def siguiente_codigo_bien(categoria):

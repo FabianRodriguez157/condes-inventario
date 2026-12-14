@@ -62,9 +62,9 @@
             <tbody>
                 {% for b in pagina.items %}
                 <tr>
-                    <td class="extra fw-bold small text-nowrap">{{ b.codigo }}</td>
+                    <td class="extra fw-bold small text-nowrap"><a href="{{ url_for('patrimonio.ver_bien', id=b.id) }}">{{ b.codigo }}</a></td>
                     <td class="c-nombre">
-                        <span class="fw-bold">{{ b.nombre }}</span>
+                        <a href="{{ url_for('patrimonio.ver_bien', id=b.id) }}" class="fw-bold text-decoration-none">{{ b.nombre }}</a>
                         {% if b.marca_modelo %}<div class="small text-muted">{{ b.marca_modelo }}</div>{% endif %}
                     </td>
                     <td class="extra small text-break">{{ b.serie or '—' }}</td>
