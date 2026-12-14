@@ -24,17 +24,17 @@
     {% if g.usuario.puede_elegir_inventario %}<a href="{{ url_for('patrimonio.configuracion') }}" class="alert-link">Ir a Configuración</a>{% else %}Pídele a un administrador que las agregue.{% endif %}
 </div>
 {% else %}
-<form method="POST" action="{{ url_for('patrimonio.editar_bien', id=bien.id) if bien else url_for('patrimonio.nuevo_bien') }}" id="formBien">
+<form method="POST" action="{{ url_for('patrimonio.editar_bien', id=bien.id) if bien else url_for('patrimonio.nuevo_bien') }}" id="formBien" enctype="multipart/form-data">
     {% if bien %}<input type="hidden" name="version" value="{{ version }}">{% endif %}
     {% if repetidos %}
     <div class="alert alert-warning shadow-sm" id="avisoSerie">
-        <strong>La serie {{ repetidos[0].serie }} ya está registrada:</strong>
+        <strong>{{ 'La serie ' ~ repetidos[0].serie ~ ' ya está registrada:' if repetidos|length == 1 else 'Estas series ya están registradas:' }}</strong>
         <ul class="mb-2">
-            {% for b in repetidos %}<li><a href="{{ url_for('patrimonio.ver_bien', id=b.id) }}" target="_blank" class="alert-link">{{ b.codigo }}</a> — {{ b.nombre }} ({{ b.ubicacion.etiqueta }})</li>{% endfor %}
+            {% for b in repetidos %}<li><a href="{{ url_for('patrimonio.ver_bien', id=b.id) }}" target="_blank" class="alert-link">{{ b.codigo }}</a> — {{ b.nombre }}, serie {{ b.serie }} ({{ b.ubicacion.etiqueta }})</li>{% endfor %}
         </ul>
         <div class="form-check">
-            <input class="form-check-input" type="checkbox" name="confirmar_serie" value="{{ repetidos[0].serie }}" id="confirmarSerie">
-            <label class="form-check-label" for="confirmarSerie">Es otro bien distinto: guardarlo de todos modos</label>
+            <input class="form-check-input" type="checkbox" name="confirmar_serie" value="{{ confirmacion }}" id="confirmarSerie">
+            <label class="form-check-label" for="confirmarSerie">Son bienes distintos: guardar de todos modos</label>
         </div>
     </div>
     {% endif %}
@@ -54,7 +54,19 @@
             {% endif %}
             <div class="col-6 col-md-4">{{ texto('marca', 'Marca', 80, 'Ej: Lenovo') }}</div>
             <div class="col-6 col-md-4">{{ texto('modelo', 'Modelo', 80, 'Ej: ThinkPad E14') }}</div>
-            <div class="col-12 col-md-4">{{ texto('serie', 'Número de serie', 80, 'Déjalo vacío si no tiene') }}</div>
+            <div class="col-12 col-md-4" data-solo-uno>{{ texto('serie', 'Número de serie', 80, 'Déjalo vacío si no tiene') }}</div>
+            {% if not bien %}
+            <div class="col-12 col-md-4">
+                <label class="form-label small fw-semibold mb-1" for="cantidad">Cantidad de bienes iguales</label>
+                <input type="number" name="cantidad" id="cantidad" class="form-control" min="1" max="{{ max_cantidad }}" step="1" inputmode="numeric" value="{{ valores.get('cantidad', '1') }}" required>
+                <div class="form-text">Crea un registro y un código por cada uno.</div>
+            </div>
+            <div class="col-12 col-md-8 d-none" data-solo-varios>
+                <label class="form-label small fw-semibold mb-1" for="series">Números de serie, uno por línea</label>
+                <textarea name="series" id="series" class="form-control" rows="4" placeholder="Déjalo vacío si no tienen">{{ valores.get('series', '') }}</textarea>
+                <div class="form-text" id="conteoSeries"></div>
+            </div>
+            {% endif %}
             <div class="col-12 col-md-8">
                 <label class="form-label small fw-semibold mb-1" for="ubicacion_id">Ubicación <span class="text-danger">*</span></label>
                 <select name="ubicacion_id" id="ubicacion_id" class="form-select" required>
@@ -79,14 +91,34 @@
                 <input type="date" name="fecha_compra" id="fecha_compra" class="form-control" min="1950-01-01" max="{{ hoy }}" value="{{ valores.get('fecha_compra', '') }}">
             </div>
             <div class="col-6 col-md-4">
-                <label class="form-label small fw-semibold mb-1" for="costo">Costo sin IGV (S/)</label>
+                <label class="form-label small fw-semibold mb-1" for="costo">Costo sin IGV (S/)<span class="d-none" data-solo-varios> de cada uno</span></label>
                 <input type="number" name="costo" id="costo" class="form-control" min="0" max="9999999999.99" step="0.01" inputmode="decimal" placeholder="Ej: 2500.00" value="{{ valores.get('costo', '') }}">
             </div>
-            <div class="col-12 col-md-4">{{ texto('codigo_anterior', 'Código anterior', 50, 'Si ya tenía una etiqueta') }}</div>
+            <div class="col-12 col-md-4">{{ texto('comprobante_numero', 'N° de comprobante', 30, 'Ej: F001-00012345') }}</div>
+            <div class="col-12 col-md-8">{{ texto('proveedor', 'Proveedor', 120, 'Razón social') }}</div>
+            <div class="col-12 col-md-4" data-solo-uno>{{ texto('codigo_anterior', 'Código anterior', 50, 'Si ya tenía una etiqueta') }}</div>
             <div class="col-12">
                 <label class="form-label small fw-semibold mb-1" for="observaciones">Observaciones</label>
                 <textarea name="observaciones" id="observaciones" class="form-control" rows="2" maxlength="1000" placeholder="Color, características, accesorios">{{ valores.get('observaciones', '') }}</textarea>
             </div>
+        </div>
+    </div>
+
+    <div class="card shadow-sm mb-3">
+        <div class="card-header bg-dark text-white fw-semibold">Archivos <span class="fw-normal text-white-50">(opcional)</span></div>
+        <div class="card-body row g-3">
+            <div class="col-12 col-md-6">
+                <label class="form-label small fw-semibold mb-1" for="foto">Foto del bien</label>
+                <input type="file" name="foto" id="foto" class="form-control" accept="image/jpeg,image/png,image/webp">
+                <div class="form-text">{{ 'Si eliges otra, reemplaza a la actual. ' if bien and bien.foto else '' }}JPG, PNG o WEBP.</div>
+                <img id="vistaFoto" class="img-fluid rounded border mt-2 d-none" style="max-height: 180px;" alt="Foto elegida">
+            </div>
+            <div class="col-12 col-md-6">
+                <label class="form-label small fw-semibold mb-1" for="comprobante">Comprobante de compra</label>
+                <input type="file" name="comprobante" id="comprobante" class="form-control" accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,.heif">
+                <div class="form-text">{{ 'Si eliges otro, reemplaza al actual. ' if bien and bien.comprobante else '' }}PDF o foto. Entre los dos, hasta 15 MB.</div>
+            </div>
+            <div class="col-12 d-none text-danger small" id="avisoPeso" role="alert">Los archivos pesan más de 15 MB en total. Elige otros más livianos.</div>
         </div>
     </div>
 
@@ -114,10 +146,42 @@
     let enviado = false;
     // Un doble clic no debe registrar el bien dos veces
     form.addEventListener('submit', ev => {
-        if (enviado) { ev.preventDefault(); return; }
+        if (enviado || !pesoValido()) { ev.preventDefault(); return; }
         enviado = true;
     });
     window.addEventListener('pageshow', () => { enviado = false; });
+    // El servidor rechaza envíos de más de 15 MB: se avisa antes, para no perder lo escrito
+    const LIMITE = 14.5 * 1024 * 1024;
+    function pesoValido() {
+        const total = ['foto', 'comprobante'].reduce((t, n) => t + (form.elements[n].files[0]?.size || 0), 0);
+        document.getElementById('avisoPeso').classList.toggle('d-none', total <= LIMITE);
+        return total <= LIMITE;
+    }
+    form.elements.comprobante.addEventListener('change', pesoValido);
+    form.elements.foto.addEventListener('change', () => {
+        pesoValido();
+        const vista = document.getElementById('vistaFoto'), archivo = form.elements.foto.files[0];
+        if (vista.src) URL.revokeObjectURL(vista.src);
+        vista.classList.toggle('d-none', !archivo);
+        if (archivo) vista.src = URL.createObjectURL(archivo); else vista.removeAttribute('src');
+    });
+    // Varios bienes iguales: una lista de series en lugar de una sola
+    const cantidad = form.elements.cantidad;
+    if (cantidad) {
+        const ajustar = () => {
+            const n = parseInt(cantidad.value, 10) || 1, varios = n > 1;
+            form.querySelectorAll('[data-solo-uno]').forEach(el => {
+                el.classList.toggle('d-none', varios);
+                el.querySelector('input').disabled = varios;
+            });
+            form.querySelectorAll('[data-solo-varios]').forEach(el => el.classList.toggle('d-none', !varios));
+            const escritas = form.elements.series.value.split('\n').filter(x => x.trim()).length;
+            document.getElementById('conteoSeries').textContent = escritas ? `${escritas} de ${n} series` : '';
+        };
+        cantidad.addEventListener('input', ajustar);
+        form.elements.series.addEventListener('input', ajustar);
+        ajustar();
+    }
     // Enter (o un lector de códigos) en la serie no debe enviar el formulario a medias
     form.elements.serie.addEventListener('keydown', ev => {
         if (ev.key !== 'Enter') return;

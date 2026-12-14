@@ -1,18 +1,21 @@
 """Inventario de Patrimonio. El acceso al módulo completo se controla en routes/auth.py (ROLES_PATRIMONIO)."""
+import os
 import re
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
-from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
+from flask import Blueprint, abort, flash, g, redirect, render_template, request, send_file, url_for
 from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 
 from models.insumo import Catalogo, db
 from models.patrimonio import (
+    CARPETA_PATRIMONIO,
     CONDICIONES,
     TIPOS_UBICACION,
     PatBien,
     PatCategoria,
+    PatDocumento,
     PatEvento,
     PatUbicacion,
     registrar_evento,
@@ -20,10 +23,17 @@ from models.patrimonio import (
 )
 from models.usuario import ROLES_SELECTOR
 from routes.auth import solo_roles
+from routes.comprobantes import MIMETYPES, guardar_comprobante, ruta_comprobante
 
 patrimonio_bp = Blueprint('patrimonio', __name__, url_prefix='/patrimonio')
 
 BIENES_POR_PAGINA = 50
+MAX_POR_REGISTRO = 100  # bienes iguales que se registran de una vez
+# Campo del formulario -> (atributo del bien, tipo de documento, formatos). HEIC no se ve en la mayoría de navegadores
+ARCHIVOS = {
+    'foto': ('foto', 'foto', ('jpg', 'jpeg', 'png', 'webp')),
+    'comprobante': ('comprobante', 'compra', ('pdf', 'jpg', 'jpeg', 'png', 'webp', 'heic', 'heif')),
+}
 COSTO_MAXIMO = Decimal('9999999999.99')
 
 
@@ -114,6 +124,7 @@ def _leer_bien(bien=None):
     for campo, etiqueta, maximo in (
         ('nombre', 'El nombre', 120), ('marca', 'La marca', 80), ('modelo', 'El modelo', 80),
         ('serie', 'El número de serie', 80), ('codigo_anterior', 'El código anterior', 50),
+        ('proveedor', 'El proveedor', 120), ('comprobante_numero', 'El N° de comprobante', 30),
     ):
         valor = _texto(campo, maximo)
         if valor is None:
@@ -164,16 +175,84 @@ def _leer_bien(bien=None):
     return datos, errores
 
 
-def _series_repetidas(serie, propio_id=None):
-    """Otros bienes con la misma serie, salvo que el usuario ya confirmó que es uno distinto."""
-    if not serie or request.form.get('confirmar_serie') == serie:
+def _leer_cantidad(datos):
+    """Cantidad de bienes iguales y la serie de cada uno. Devuelve (series, errores); None = sin serie."""
+    cantidad = request.form.get('cantidad', 1, type=int)
+    if not 1 <= cantidad <= MAX_POR_REGISTRO:
+        return [], [f'La cantidad debe estar entre 1 y {MAX_POR_REGISTRO}.']
+    if cantidad == 1:
+        return [datos['serie']], []
+    datos['codigo_anterior'] = None  # es propio de cada bien
+    series = [' '.join(x.split()).upper() for x in (request.form.get('series') or '').splitlines() if x.strip()]
+    if not series:
+        return [None] * cantidad, []
+    if len(series) != cantidad:
+        return [], [f'Escribiste {len(series)} series para {cantidad} bienes. Pon una por línea, o deja el campo vacío.']
+    if any(len(x) > 80 for x in series):
+        return [], ['Cada número de serie admite hasta 80 caracteres.']
+    dobles = sorted({x for x in series if series.count(x) > 1})
+    if dobles:
+        return [], [f'Hay series repetidas en la lista: {", ".join(dobles[:5])}.']
+    return series, []
+
+
+def _series_repetidas(series, propio_id=None):
+    """Otros bienes con esas series, salvo que el usuario ya confirmó que son distintos."""
+    series = [x for x in series if x]
+    if not series or request.form.get('confirmar_serie') == '|'.join(series):
         return []
-    return PatBien.query.filter(PatBien.serie == serie, PatBien.id != (propio_id or 0)).limit(5).all()
+    return PatBien.query.filter(PatBien.serie.in_(series), PatBien.id != (propio_id or 0)).limit(5).all()
 
 
-def _mostrar_formulario(valores, repetidos, bien=None, version=None):
+def _recibir_archivos():
+    """Guarda los adjuntos del formulario. Devuelve ({campo: PatDocumento}, errores)."""
+    documentos, errores = {}, []
+    for campo, (_, tipo, formatos) in ARCHIVOS.items():
+        archivo = request.files.get(campo)
+        if archivo is None or not archivo.filename:
+            continue
+        nombre, error = guardar_comprobante(archivo, CARPETA_PATRIMONIO, formatos)
+        if error:
+            errores.append(f'{"Foto" if tipo == "foto" else "Comprobante"}: {error}')
+        else:
+            documentos[campo] = PatDocumento(tipo=tipo, archivo=nombre, subido_por_id=g.usuario.id)
+    if errores:
+        _borrar_archivos([d.archivo for d in documentos.values()])
+        documentos = {}
+    return documentos, errores
+
+
+def _borrar_archivos(nombres):
+    for nombre in nombres:
+        ruta = ruta_comprobante(nombre, CARPETA_PATRIMONIO)
+        if ruta:
+            os.remove(ruta)
+
+
+def _adjuntar(bien, documentos, detalle=None):
+    for campo, documento in documentos.items():
+        atributo, tipo, _ = ARCHIVOS[campo]
+        setattr(bien, atributo, documento)
+        registrar_evento(bien, tipo, g.usuario, detalle=detalle, documento=documento)
+
+
+def _confirmar(documentos):
+    """Commit; si falla, no deja en el disco archivos que nadie usa."""
+    nombres = [d.archivo for d in documentos.values()]
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        _borrar_archivos(nombres)
+        raise
+
+
+def _mostrar_formulario(valores, repetidos, bien=None, version=None, series=()):
+    if request.method == 'POST' and any(a.filename for a in request.files.values()):
+        flash('Vuelve a elegir la foto y el comprobante: el navegador no los conserva.', 'info')
     return render_template(
         'patrimonio/bien_form.html', valores=valores, repetidos=repetidos, bien=bien, version=version,
+        confirmacion='|'.join(x for x in series if x), max_cantidad=MAX_POR_REGISTRO,
         condiciones=CONDICIONES, hoy=date.today().isoformat(),
         categorias=PatCategoria.query.filter_by(activa=True).order_by(PatCategoria.nombre).all(),
         ubicaciones=PatUbicacion.query.filter(
@@ -184,24 +263,40 @@ def _mostrar_formulario(valores, repetidos, bien=None, version=None):
 
 @patrimonio_bp.route('/bienes/nuevo', methods=['GET', 'POST'])
 def nuevo_bien():
-    repetidos = []
+    repetidos, series = [], []
     if request.method == 'POST':
         datos, errores = _leer_bien()
+        series, errores_series = _leer_cantidad(datos)
+        errores += errores_series
+        documentos = {}
+        if not errores:
+            repetidos = _series_repetidas(series)
+        if not errores and not repetidos:
+            documentos, errores = _recibir_archivos()
         for e in errores:
             flash(e, 'danger')
-        if not errores:
-            repetidos = _series_repetidas(datos['serie'])
         if not errores and not repetidos:
-            bien = PatBien(codigo=siguiente_codigo_bien(datos['categoria']), creado_por_id=g.usuario.id, **datos)
-            db.session.add(bien)
-            registrar_evento(bien, 'alta', g.usuario)
-            db.session.commit()
-            flash(f'Se registró "{bien.nombre}" con el código {bien.codigo}.', 'success')
+            bienes_nuevos = []
+            for serie in series:
+                bien = PatBien(codigo=siguiente_codigo_bien(datos['categoria']), creado_por_id=g.usuario.id,
+                               **{**datos, 'serie': serie})
+                db.session.add(bien)
+                registrar_evento(bien, 'alta', g.usuario)
+                _adjuntar(bien, documentos)
+                bienes_nuevos.append(bien)
+            _confirmar(documentos)
+            if len(bienes_nuevos) == 1:
+                flash(f'Se registró "{bien.nombre}" con el código {bien.codigo}.', 'success')
+            else:
+                flash(f'Se registraron {len(bienes_nuevos)} bienes "{bien.nombre}": '
+                      f'del {bienes_nuevos[0].codigo} al {bien.codigo}.', 'success')
             if request.form.get('accion') == 'otro':
                 return redirect(url_for('patrimonio.nuevo_bien', categoria_id=bien.categoria_id,
                                         ubicacion_id=bien.ubicacion_id))
+            if len(bienes_nuevos) > 1:
+                return redirect(url_for('patrimonio.bienes'))
             return redirect(url_for('patrimonio.ver_bien', id=bien.id))
-    return _mostrar_formulario(request.form if request.method == 'POST' else request.args, repetidos)
+    return _mostrar_formulario(request.form if request.method == 'POST' else request.args, repetidos, series=series)
 
 
 @patrimonio_bp.route('/bienes/<int:id>')
@@ -209,11 +304,23 @@ def ver_bien(id):
     return render_template('patrimonio/bien.html', b=db.get_or_404(PatBien, id))
 
 
+@patrimonio_bp.route('/documentos/<int:id>')
+def ver_documento(id):
+    documento = db.get_or_404(PatDocumento, id)
+    ruta = ruta_comprobante(documento.archivo, CARPETA_PATRIMONIO)
+    if not ruta:
+        abort(404)
+    ext = documento.archivo.rsplit('.', 1)[-1].lower()
+    return send_file(ruta, mimetype=MIMETYPES.get(ext, 'application/octet-stream'),
+                     download_name=f'Patrimonio {documento.tipo} {documento.id}.{ext}')
+
+
 # Datos editables: (atributo, etiqueta en el historial)
 CAMPOS_EDITABLES = (
     ('nombre', 'Nombre'), ('marca', 'Marca'), ('modelo', 'Modelo'), ('serie', 'Número de serie'),
     ('ubicacion', 'Ubicación'), ('condicion', 'Condición'), ('fecha_compra', 'Fecha de compra'),
-    ('costo', 'Costo sin IGV'), ('codigo_anterior', 'Código anterior'), ('observaciones', 'Observaciones'),
+    ('costo', 'Costo sin IGV'), ('proveedor', 'Proveedor'), ('comprobante_numero', 'N° de comprobante'),
+    ('codigo_anterior', 'Código anterior'), ('observaciones', 'Observaciones'),
 )
 
 
@@ -247,7 +354,8 @@ def editar_bien(id):
     if request.method == 'GET':
         valores = {
             campo: getattr(bien, campo) or '' for campo in
-            ('nombre', 'marca', 'modelo', 'serie', 'codigo_anterior', 'condicion', 'observaciones')
+            ('nombre', 'marca', 'modelo', 'serie', 'codigo_anterior', 'condicion', 'observaciones',
+             'proveedor', 'comprobante_numero')
         }
         valores['ubicacion_id'] = str(bien.ubicacion_id)
         valores['fecha_compra'] = bien.fecha_compra.isoformat() if bien.fecha_compra else ''
@@ -262,13 +370,15 @@ def editar_bien(id):
     motivo = _texto('motivo', 300)
     if motivo is None:
         errores.append('El motivo admite hasta 300 caracteres.')
+    repetidos, documentos = [], {}
+    if not errores and datos['serie'] != bien.serie:
+        repetidos = _series_repetidas([datos['serie']], propio_id=id)
+    if not errores and not repetidos:
+        documentos, errores = _recibir_archivos()
     for e in errores:
         flash(e, 'danger')
-    repetidos = []
-    if not errores and datos['serie'] != bien.serie:
-        repetidos = _series_repetidas(datos['serie'], propio_id=id)
     if errores or repetidos:
-        return _mostrar_formulario(request.form, repetidos, bien, version)
+        return _mostrar_formulario(request.form, repetidos, bien, version, series=[datos['serie']])
 
     cambios = []
     for campo, etiqueta in CAMPOS_EDITABLES:
@@ -278,7 +388,9 @@ def editar_bien(id):
             setattr(bien, campo, despues)
     if cambios:
         registrar_evento(bien, 'edicion', g.usuario, detalle=motivo or None, cambios=cambios)
-        db.session.commit()
+    _adjuntar(bien, documentos, detalle=motivo or None)
+    if cambios or documentos:
+        _confirmar(documentos)
         flash('Se guardaron los cambios y quedaron en el historial.', 'success')
     else:
         db.session.rollback()

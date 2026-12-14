@@ -1,4 +1,4 @@
-"""Compresión de las fotos de conformidad (comprobantes de ingreso y vales de salida firmados).
+"""Compresión de las fotos adjuntas: conformidad de Obra (comprobantes y vales) y documentos de Patrimonio.
 
 Las fotos de celular pesan 3–8 MB. Aquí se reducen a un tamaño legible (lado mayor de 2000 px,
 JPEG calidad 80), que pesa unos 300–600 KB. No es un .zip: el archivo comprimido se abre igual de
@@ -18,8 +18,14 @@ from datetime import datetime, timedelta
 from PIL import Image, ImageOps
 
 from models.insumo import Movimiento, db
+from models.patrimonio import CARPETA_PATRIMONIO, PatDocumento
 from routes.comprobantes import carpeta_comprobantes, ruta_comprobante
 
+# (modelo, columna del archivo, columna «ya comprimido», subcarpeta)
+ORIGENES = (
+    (Movimiento, 'comprobante_archivo', 'comprobante_comprimido', ''),
+    (PatDocumento, 'archivo', 'comprimido', CARPETA_PATRIMONIO),
+)
 EXT_COMPRIMIBLES = {'jpg', 'jpeg', 'png', 'webp'}
 LADO_MAXIMO = 2000
 CALIDAD_JPEG = 80
@@ -37,14 +43,15 @@ def _ext(nombre):
 
 
 def _pendientes(dias_minimos):
-    """Movimientos con foto comprimible que aún no se procesó y con la antigüedad pedida."""
-    q = Movimiento.query.filter(
-        Movimiento.comprobante_archivo.isnot(None),
-        Movimiento.comprobante_comprimido.isnot(True),
-    )
-    if dias_minimos > 0:
-        q = q.filter(Movimiento.fecha <= datetime.now() - timedelta(days=dias_minimos))
-    return [m for m in q.order_by(Movimiento.id.asc()).all() if _ext(m.comprobante_archivo) in EXT_COMPRIMIBLES]
+    """Fotos comprimibles que aún no se procesaron y con la antigüedad pedida, de todos los módulos."""
+    pendientes = []
+    for modelo, col_archivo, col_listo, subcarpeta in ORIGENES:
+        q = modelo.query.filter(getattr(modelo, col_archivo).isnot(None), getattr(modelo, col_listo).isnot(True))
+        if dias_minimos > 0:
+            q = q.filter(modelo.fecha <= datetime.now() - timedelta(days=dias_minimos))
+        pendientes += [(r, col_archivo, col_listo, subcarpeta) for r in q.order_by(modelo.id.asc()).all()
+                       if _ext(getattr(r, col_archivo)) in EXT_COMPRIMIBLES]
+    return pendientes
 
 
 def _comprimir_archivo(ruta):
@@ -106,11 +113,12 @@ def comprimir_comprobantes(dias_minimos=2, origen='automática', limite_segundos
     inicio = time.monotonic()
     try:
         pendientes = _pendientes(dias_minimos)
-        for i, mov in enumerate(pendientes):
+        for i, (registro, col_archivo, col_listo, subcarpeta) in enumerate(pendientes):
             if limite_segundos and time.monotonic() - inicio > limite_segundos:
                 resumen['quedan'] = len(pendientes) - i
                 break
-            ruta = ruta_comprobante(mov.comprobante_archivo)
+            nombre = getattr(registro, col_archivo)
+            ruta = ruta_comprobante(nombre, subcarpeta)
             if not ruta:
                 resumen['faltantes'] += 1
                 continue
@@ -120,16 +128,16 @@ def comprimir_comprobantes(dias_minimos=2, origen='automática', limite_segundos
                 resumen['errores'] += 1
                 continue
             if resultado is None:
-                mov.comprobante_comprimido = True
+                setattr(registro, col_listo, True)
                 db.session.commit()
                 resumen['sin_ahorro'] += 1
                 continue
             temporal, antes, despues = resultado
-            nombre_nuevo = mov.comprobante_archivo.rsplit('.', 1)[0] + '.jpg'
-            ruta_nueva = os.path.join(carpeta_comprobantes(), nombre_nuevo)
+            nombre_nuevo = nombre.rsplit('.', 1)[0] + '.jpg'
+            ruta_nueva = os.path.join(carpeta_comprobantes(subcarpeta), nombre_nuevo)
             os.replace(temporal, ruta_nueva)
-            mov.comprobante_archivo = nombre_nuevo
-            mov.comprobante_comprimido = True
+            setattr(registro, col_archivo, nombre_nuevo)
+            setattr(registro, col_listo, True)
             try:
                 db.session.commit()
             except Exception:
@@ -171,16 +179,18 @@ def ultima_compresion():
 def estado_almacenamiento():
     """Cifras para la tarjeta de Gestión."""
     total = tamano = pendientes = tamano_pendiente = 0
-    for mov in Movimiento.query.filter(Movimiento.comprobante_archivo.isnot(None)).all():
-        ruta = ruta_comprobante(mov.comprobante_archivo)
-        if not ruta:
-            continue
-        peso = os.path.getsize(ruta)
-        total += 1
-        tamano += peso
-        if not mov.comprobante_comprimido and _ext(mov.comprobante_archivo) in EXT_COMPRIMIBLES:
-            pendientes += 1
-            tamano_pendiente += peso
+    for modelo, col_archivo, col_listo, subcarpeta in ORIGENES:
+        for registro in modelo.query.filter(getattr(modelo, col_archivo).isnot(None)).all():
+            nombre = getattr(registro, col_archivo)
+            ruta = ruta_comprobante(nombre, subcarpeta)
+            if not ruta:
+                continue
+            peso = os.path.getsize(ruta)
+            total += 1
+            tamano += peso
+            if not getattr(registro, col_listo) and _ext(nombre) in EXT_COMPRIMIBLES:
+                pendientes += 1
+                tamano_pendiente += peso
     return {
         'total': total,
         'tamano': tamano,

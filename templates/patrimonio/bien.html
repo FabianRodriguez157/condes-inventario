@@ -33,6 +33,13 @@
 
 <div class="row g-3">
     <div class="col-12 col-lg-7">
+        {% if b.foto %}
+        <div class="card shadow-sm mb-3 overflow-hidden">
+            <a href="{{ url_for('patrimonio.ver_documento', id=b.foto_id) }}" target="_blank" title="Ver en tamaño completo" class="bg-white text-center">
+                <img src="{{ url_for('patrimonio.ver_documento', id=b.foto_id) }}" alt="Foto de {{ b.nombre }}" style="max-height: 320px; max-width: 100%; object-fit: contain;">
+            </a>
+        </div>
+        {% endif %}
         <div class="card shadow-sm mb-3">
             <div class="card-header bg-dark text-white fw-semibold">Datos del bien</div>
             <div class="card-body row g-3">
@@ -49,6 +56,13 @@
             <div class="card-body row g-3">
                 {{ dato('Fecha de compra', b.fecha_compra.strftime('%d/%m/%Y') if b.fecha_compra else '') }}
                 {{ dato('Costo sin IGV', 'S/ {:,.2f}'.format(b.costo) if b.costo is not none else '') }}
+                {{ dato('N° de comprobante', b.comprobante_numero) }}
+                {{ dato('Proveedor', b.proveedor) }}
+                {% if b.comprobante %}
+                <div class="col-12">
+                    <a href="{{ url_for('patrimonio.ver_documento', id=b.comprobante_id) }}" target="_blank" class="btn btn-outline-dark btn-sm"><i class="bi {{ 'bi-file-earmark-pdf' if b.comprobante.es_pdf else 'bi-file-earmark-image' }} me-1"></i>Ver comprobante</a>
+                </div>
+                {% endif %}
                 <div class="col-12">
                     <div class="small text-muted">Observaciones</div>
                     <div class="text-break" style="white-space: pre-line">{{ b.observaciones or '—' }}</div>
@@ -68,6 +82,7 @@
                         <div class="fw-semibold">{{ e.etiqueta }}</div>
                         <div class="small text-muted">{{ e.fecha.strftime('%d/%m/%Y %H:%M') }}{% if e.usuario_nombre %} · {{ e.usuario_nombre }}{% endif %}</div>
                         {% if e.detalle %}<div class="small mt-1 text-break">Motivo: {{ e.detalle }}</div>{% endif %}
+                        {% if e.documento_id %}<div class="small mt-1"><a href="{{ url_for('patrimonio.ver_documento', id=e.documento_id) }}" target="_blank">Ver archivo</a></div>{% endif %}
                         {% for c in e.cambios or [] %}
                         <div class="small mt-1 text-break"><span class="text-muted">{{ c.campo }}:</span> {{ c.antes or 'vacío' }} <i class="bi bi-arrow-right text-muted" aria-label="cambió a"></i> <strong>{{ c.despues or 'vacío' }}</strong></div>
                         {% endfor %}

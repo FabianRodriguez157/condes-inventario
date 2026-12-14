@@ -256,7 +256,7 @@ Cada etapa es corta, se puede ver funcionando y se sube por separado.
 | 1 | Estructura | Patrimonio con su propio menú, panel, categorías y ubicaciones | ✅ |
 | 2 | Alta y lista | Registrar un bien con código automático, verlo en la lista, buscar y filtrar | ✅ |
 | 3 | Ficha e historial | Ficha de cada bien, edición y línea de tiempo que no se borra | ✅ |
-| 4 | Fotos y compra | Foto del bien, comprobante adjunto y registro de varios iguales a la vez | ⬜ |
+| 4 | Fotos y compra | Foto del bien, comprobante adjunto y registro de varios iguales a la vez | ✅ |
 | | **B. Carga rápida** | | |
 | 5 | Escaneo | Leer series y códigos con la cámara o un lector USB | ⬜ |
 | 6 | Etiquetas QR | Imprimir etiquetas y abrir la ficha al escanearlas; etiquetas en blanco | ⬜ |

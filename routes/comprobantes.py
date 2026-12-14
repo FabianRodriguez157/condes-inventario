@@ -1,4 +1,4 @@
-"""Almacenamiento y validación de comprobantes de ingreso (guía de remisión / comprobante de compra)."""
+"""Almacenamiento y validación de archivos adjuntos: comprobantes de Obra y documentos de Patrimonio."""
 import os
 import re
 import secrets
@@ -30,8 +30,10 @@ MIMETYPES = {
 }
 
 
-def carpeta_comprobantes():
-    carpeta = current_app.config.get('COMPROBANTES_DIR') or os.path.join(current_app.instance_path, 'comprobantes')
+def carpeta_comprobantes(subcarpeta=''):
+    """Carpeta de Obra o, con subcarpeta, la de otro módulo dentro del mismo volumen."""
+    base = current_app.config.get('COMPROBANTES_DIR') or os.path.join(current_app.instance_path, 'comprobantes')
+    carpeta = os.path.join(base, subcarpeta) if subcarpeta else base
     os.makedirs(carpeta, exist_ok=True)
     return carpeta
 
@@ -40,14 +42,15 @@ def numero_valido(numero):
     return bool(PATRON_NUMERO.match(numero or ''))
 
 
-def guardar_comprobante(archivo):
+def guardar_comprobante(archivo, subcarpeta='', permitidas=tuple(_FIRMAS)):
     """Valida y guarda el archivo. Devuelve (nombre_guardado, error)."""
     if archivo is None or not archivo.filename:
         return None, 'Adjunta el comprobante de compra o la guía de remisión.'
 
     ext = archivo.filename.rsplit('.', 1)[-1].lower() if '.' in archivo.filename else ''
-    if ext not in _FIRMAS:
-        return None, 'Formato de comprobante no permitido. Usa PDF, JPG, PNG, WEBP o HEIC.'
+    if ext not in _FIRMAS or ext not in permitidas:
+        formatos = ', '.join(e.upper() for e in permitidas if e not in ('jpeg', 'heif'))
+        return None, f'Formato de archivo no permitido. Usa {formatos}.'
 
     cabecera = archivo.stream.read(16)
     archivo.stream.seek(0)
@@ -55,12 +58,12 @@ def guardar_comprobante(archivo):
         return None, 'El archivo adjunto no es un PDF o imagen válido.'
 
     nombre = f"{datetime.now().strftime('%Y%m%d_%H%M%S')}_{secrets.token_hex(8)}.{ext}"
-    archivo.save(os.path.join(carpeta_comprobantes(), nombre))
+    archivo.save(os.path.join(carpeta_comprobantes(subcarpeta), nombre))
     return nombre, None
 
 
-def ruta_comprobante(nombre):
+def ruta_comprobante(nombre, subcarpeta=''):
     if not nombre or '/' in nombre or '\\' in nombre or nombre.startswith('.'):
         return None
-    ruta = os.path.join(carpeta_comprobantes(), nombre)
+    ruta = os.path.join(carpeta_comprobantes(subcarpeta), nombre)
     return ruta if os.path.isfile(ruta) else None

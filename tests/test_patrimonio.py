@@ -1,4 +1,5 @@
 """Pruebas del módulo de Patrimonio. Ejecutar desde la raíz: python -m unittest discover -s tests -t ."""
+import io
 import os
 import secrets
 import tempfile
@@ -12,10 +13,28 @@ _carpeta = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
 os.environ['DATABASE_URL'] = 'sqlite:///' + os.path.join(_carpeta.name, 'pruebas.db').replace('\\', '/')
 os.environ['COMPROBANTES_DIR'] = os.path.join(_carpeta.name, 'comprobantes')
 
+from PIL import Image  # noqa: E402
+
 from app import app  # noqa: E402
 from models.insumo import Catalogo, db  # noqa: E402
-from models.patrimonio import PatBien, PatCategoria, PatEvento, PatUbicacion, migrar_eventos_de_alta  # noqa: E402
+from models.patrimonio import (  # noqa: E402
+    PatBien, PatCategoria, PatDocumento, PatEvento, PatUbicacion, migrar_eventos_de_alta)
 from models.usuario import ROLES_USUARIO, Usuario  # noqa: E402
+from routes.compresion import comprimir_comprobantes, estado_almacenamiento  # noqa: E402
+
+
+CARPETA = os.path.join(os.environ['COMPROBANTES_DIR'], 'patrimonio')
+
+
+def imagen(formato='JPEG', lado=60):
+    b = io.BytesIO()
+    Image.effect_noise((lado, lado), 60).convert('RGB').save(b, formato)
+    b.seek(0)
+    return b
+
+
+def en_disco():
+    return sorted(os.listdir(CARPETA)) if os.path.isdir(CARPETA) else []
 
 
 class PatrimonioTest(unittest.TestCase):
@@ -31,9 +50,12 @@ class PatrimonioTest(unittest.TestCase):
                 cls.sesiones[rol] = (u.id, u.password_hash[-16:])
 
     def setUp(self):
+        for nombre in en_disco():
+            os.remove(os.path.join(CARPETA, nombre))
         with app.app_context():
             PatEvento.query.delete()
             PatBien.query.delete()
+            PatDocumento.query.delete()
             PatUbicacion.query.delete()
             PatCategoria.query.update({'ultimo_numero': 0})
             oficina = PatUbicacion(tipo='sede', nombre='Sede Base', area='TI')
@@ -351,6 +373,93 @@ class PatrimonioTest(unittest.TestCase):
             migrar_eventos_de_alta(); migrar_eventos_de_alta()
             b = db.session.get(PatBien, bid)
             self.assertEqual([(e.tipo, e.fecha, e.usuario_nombre) for e in b.eventos], [('alta', b.fecha_creacion, 'logistica')])
+
+    # ---------- Archivos, compra y registro múltiple ----------
+
+    def test_foto_y_comprobante(self):
+        bid = self.crear(foto=(imagen(), 'f.jpg'), comprobante=(io.BytesIO(b'%PDF-1.4 x'), 'f.pdf'),
+                         proveedor='ACME SAC', comprobante_numero='F001-123')
+        with app.app_context():
+            b = db.session.get(PatBien, bid)
+            self.assertEqual((b.proveedor, b.comprobante_numero, b.comprobante.es_pdf), ('ACME SAC', 'F001-123', True))
+            foto, pdf = b.foto_id, b.comprobante_id
+        c = self.cliente('logistica')
+        with c.get(f'/patrimonio/documentos/{foto}') as r:
+            self.assertEqual((r.status_code, r.mimetype), (200, 'image/jpeg'))
+        with c.get(f'/patrimonio/documentos/{pdf}') as r:
+            self.assertEqual((r.status_code, r.mimetype), (200, 'application/pdf'))
+        self.assertEqual(self.cliente('residente').get(f'/patrimonio/documentos/{foto}').status_code, 403)
+        self.assertEqual(app.test_client().get(f'/patrimonio/documentos/{foto}').status_code, 302)
+        self.assertEqual([e[0] for e in self.historial(bid)], ['alta', 'foto', 'compra'])
+        ficha = c.get(f'/patrimonio/bienes/{bid}').get_data(as_text=True)
+        self.assertIn('Ver comprobante', ficha)
+        self.assertIn('Foto de Laptop', ficha)
+
+    def test_archivos_invalidos_no_dejan_rastro(self):
+        falso = (io.BytesIO(b'<script>'), 'f.jpg')
+        self.assertIn('Foto: ', self.bien(foto=falso))
+        self.assertIn('Formato de archivo no permitido', self.bien(foto=(io.BytesIO(b'%PDF'), 'f.pdf')))
+        # Una foto válida se descarta si el comprobante es inválido
+        html = self.bien(foto=(imagen(), 'f.jpg'), comprobante=(io.BytesIO(b'x'), 'virus.exe'))
+        self.assertIn('Comprobante: ', html)
+        self.assertIn('Vuelve a elegir', html)
+        # Con otro error del formulario no se guarda nada en el disco
+        self.bien(nombre=' ', foto=(imagen(), 'f.jpg'))
+        self.assertEqual((self.codigos(), en_disco()), ([], []))
+
+    def test_reemplazar_foto_conserva_la_anterior(self):
+        bid = self.crear(foto=(imagen(), 'a.jpg'))
+        with app.app_context():
+            primera = db.session.get(PatBien, bid).foto_id
+        self.assertIn('Se guardaron', self.editar(bid, foto=(imagen('PNG'), 'b.png'), motivo='Mejor foto'))
+        with app.app_context():
+            self.assertNotEqual(db.session.get(PatBien, bid).foto_id, primera)
+        self.assertEqual([e[:2] for e in self.historial(bid)], [('alta', None), ('foto', None), ('foto', 'Mejor foto')])
+        with self.cliente('logistica').get(f'/patrimonio/documentos/{primera}') as r:
+            self.assertEqual(r.status_code, 200)
+        self.assertEqual(len(en_disco()), 2)
+
+    def test_registro_multiple(self):
+        html = self.bien(nombre='Silla', categoria_id=self.mob, cantidad=3, codigo_anterior='X', costo='100',
+                         comprobante=(imagen(), 'f.jpg'))
+        self.assertIn('del PAT-MOB-0001 al PAT-MOB-0003', html)
+        with app.app_context():
+            bienes = PatBien.query.all()
+            self.assertEqual(len({b.comprobante_id for b in bienes}), 1)
+            self.assertEqual([b.codigo_anterior for b in bienes], [None] * 3)
+            self.assertEqual([len(b.eventos) for b in bienes], [2, 2, 2])
+        self.assertEqual(len(en_disco()), 1)
+
+    def test_registro_multiple_con_series(self):
+        self.bien(cantidad=3, series='a1\r\n\r\n A2 \r\na3')
+        with app.app_context():
+            self.assertEqual([b.serie for b in PatBien.query.order_by(PatBien.id)], ['A1', 'A2', 'A3'])
+        self.assertIn('Escribiste 1 series para 2', self.bien(cantidad=2, series='b1'))
+        self.assertIn('Hay series repetidas en la lista: B1', self.bien(cantidad=2, series='b1\nB1'))
+        self.assertIn('ya está registrada', self.bien(cantidad=2, series='a1\nb1'))
+        self.assertEqual(len(self.codigos()), 3)
+        self.bien(cantidad=2, series='a1\nb1', confirmar_serie='A1|B1')
+        self.assertEqual(len(self.codigos()), 5)
+
+    def test_cantidad_invalida(self):
+        for n in ('0', '-2', '101'):
+            self.assertIn('La cantidad debe estar', self.bien(cantidad=n))
+        self.assertEqual(self.codigos(), [])
+
+    def test_compresion_incluye_patrimonio(self):
+        bid = self.crear(foto=(imagen('PNG', 1200), 'a.png'), comprobante=(io.BytesIO(b'%PDF-1.4'), 'b.pdf'))
+        with app.app_context():
+            self.assertEqual(estado_almacenamiento()['pendientes'], 1)
+            self.assertEqual(comprimir_comprobantes(2)['comprimidos'], 0)  # es de hoy
+            r = comprimir_comprobantes(0)
+            self.assertEqual((r['comprimidos'], r['errores'], r['faltantes']), (1, 0, 0))
+            foto = db.session.get(PatBien, bid).foto
+            self.assertTrue(foto.comprimido and foto.archivo.endswith('.jpg'))
+            self.assertEqual(estado_almacenamiento()['pendientes'], 0)
+            self.assertEqual(len(en_disco()), 2)
+            fid = foto.id
+        with self.cliente('logistica').get(f'/patrimonio/documentos/{fid}') as r:
+            self.assertEqual((r.status_code, r.mimetype), (200, 'image/jpeg'))
 
 
 if __name__ == '__main__':

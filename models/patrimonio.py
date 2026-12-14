@@ -8,6 +8,9 @@ from sqlalchemy import event
 
 from models.insumo import db
 
+# Subcarpeta de los archivos dentro del volumen de comprobantes
+CARPETA_PATRIMONIO = 'patrimonio'
+
 TIPOS_UBICACION = {
     'sede': 'Sede u oficina',
     'obra': 'Obra',
@@ -27,6 +30,8 @@ SITUACIONES = {
 TIPOS_EVENTO = {
     'alta': ('Registro del bien', 'bi-plus-circle'),
     'edicion': ('Datos modificados', 'bi-pencil'),
+    'foto': ('Foto agregada', 'bi-camera'),
+    'compra': ('Comprobante de compra agregado', 'bi-file-earmark-text'),
 }
 
 # (nombre, prefijo del código patrimonial: PAT-COM-0001)
@@ -79,6 +84,25 @@ class PatUbicacion(db.Model):
         return f'{self.nombre} — {self.area}' if self.area else self.nombre
 
 
+class PatDocumento(db.Model):
+    """Archivo adjunto. Uno solo puede servir a varios bienes (una factura por 10 sillas).
+
+    Al reemplazarlo se agrega otro: el anterior sigue disponible desde el historial.
+    """
+    __tablename__ = 'pat_documentos'
+
+    id = db.Column(db.Integer, primary_key=True)
+    tipo = db.Column(db.String(20), nullable=False)  # foto | compra
+    archivo = db.Column(db.String(255), nullable=False)
+    comprimido = db.Column(db.Boolean, default=False, nullable=False)
+    subido_por_id = db.Column(db.Integer, db.ForeignKey('usuarios.id'), nullable=True)
+    fecha = db.Column(db.DateTime, default=datetime.now, nullable=False)
+
+    @property
+    def es_pdf(self):
+        return self.archivo.lower().endswith('.pdf')
+
+
 class PatBien(db.Model):
     """Un bien físico: cada laptop, silla o camioneta es un registro propio."""
     __tablename__ = 'pat_bienes'
@@ -96,6 +120,10 @@ class PatBien(db.Model):
     situacion = db.Column(db.String(20), nullable=False, default='disponible', index=True)
     fecha_compra = db.Column(db.Date, nullable=True)
     costo = db.Column(db.Numeric(12, 2), nullable=True)  # soles, sin IGV
+    proveedor = db.Column(db.String(120), nullable=True)
+    comprobante_numero = db.Column(db.String(30), nullable=True)
+    comprobante_id = db.Column(db.Integer, db.ForeignKey('pat_documentos.id'), nullable=True)
+    foto_id = db.Column(db.Integer, db.ForeignKey('pat_documentos.id'), nullable=True)
     observaciones = db.Column(db.Text, nullable=True)
     creado_por_id = db.Column(db.Integer, db.ForeignKey('usuarios.id'), nullable=True)
     fecha_creacion = db.Column(db.DateTime, default=datetime.now, nullable=False)
@@ -103,6 +131,8 @@ class PatBien(db.Model):
     categoria = db.relationship('PatCategoria', lazy='joined')
     ubicacion = db.relationship('PatUbicacion', lazy='joined')
     creado_por = db.relationship('Usuario')
+    comprobante = db.relationship('PatDocumento', foreign_keys=[comprobante_id])
+    foto = db.relationship('PatDocumento', foreign_keys=[foto_id])
     eventos = db.relationship('PatEvento', back_populates='bien', order_by='PatEvento.id.desc()')
 
     @property
@@ -132,11 +162,13 @@ class PatEvento(db.Model):
     detalle = db.Column(db.String(300), nullable=True)
     # [{'campo': 'Ubicación', 'antes': '...', 'despues': '...'}] con los textos de ese momento
     cambios = db.Column(db.JSON, nullable=True)
+    documento_id = db.Column(db.Integer, db.ForeignKey('pat_documentos.id'), nullable=True)
     usuario_id = db.Column(db.Integer, db.ForeignKey('usuarios.id'), nullable=True)
     usuario_nombre = db.Column(db.String(120), nullable=True)
     fecha = db.Column(db.DateTime, default=datetime.now, nullable=False)
 
     bien = db.relationship('PatBien', back_populates='eventos')
+    documento = db.relationship('PatDocumento')
 
     @property
     def etiqueta(self):
@@ -153,9 +185,9 @@ def _historial_inalterable(_mapper, _conexion, _evento):
     raise RuntimeError('El historial de un bien no se modifica ni se borra.')
 
 
-def registrar_evento(bien, tipo, usuario, detalle=None, cambios=None):
+def registrar_evento(bien, tipo, usuario, detalle=None, cambios=None, documento=None):
     """Agrega un evento al historial; se guarda con el commit de quien lo llama."""
-    evento = PatEvento(bien=bien, tipo=tipo, detalle=detalle, cambios=cambios,
+    evento = PatEvento(bien=bien, tipo=tipo, detalle=detalle, cambios=cambios, documento=documento,
                        usuario_id=usuario.id, usuario_nombre=usuario.nombre_completo)
     db.session.add(evento)
     return evento

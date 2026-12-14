@@ -45,6 +45,15 @@ def _ensure_schema_columns():
         'pat_categorias': {
             'ultimo_numero': 'INTEGER DEFAULT 0 NOT NULL',
         },
+        'pat_bienes': {
+            'proveedor': 'VARCHAR(120)',
+            'comprobante_numero': 'VARCHAR(30)',
+            'comprobante_id': 'INTEGER REFERENCES pat_documentos(id)',
+            'foto_id': 'INTEGER REFERENCES pat_documentos(id)',
+        },
+        'pat_eventos': {
+            'documento_id': 'INTEGER REFERENCES pat_documentos(id)',
+        },
         'insumos': {
             'stock_minimo': 'INTEGER DEFAULT 10',
             'precio_unitario': 'FLOAT DEFAULT 0.0',
