@@ -13,3 +13,6 @@ Thumbs.db
 .vscode/
 .idea/
 .claude/
+
+# Ajustes propios del servidor (p. ej. la red de OCS)
+docker-compose.override.yml

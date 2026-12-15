@@ -261,7 +261,7 @@ Cada etapa es corta, se puede ver funcionando y se sube por separado.
 | 5 | Escaneo | Leer series y códigos con la cámara o un lector USB | ✅ |
 | 6 | Etiquetas QR | Imprimir etiquetas y abrir la ficha al escanearlas; etiquetas en blanco | ✅ |
 | 7 | Excel | Importar la lista actual, revisándola antes de guardar | ✅ |
-| 8 | OCS | Computadoras de OCS en la bandeja «Por registrar» | ⬜ |
+| 8 | OCS | Computadoras de OCS en la bandeja «Por registrar» | ✅ |
 | | **C. Responsables** | | |
 | 9 | Trabajadores y entrega | Asignar bienes a una persona con acta en PDF | ⬜ |
 | 10 | Firma y devolución | Adjuntar el acta firmada, devolver y trasladar bienes | ⬜ |

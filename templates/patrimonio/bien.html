@@ -78,6 +78,28 @@
     </div>
 
     <div class="col-12 col-lg-5">
+        {% if b.detectado %}
+        {% set d = b.detectado %}{% set t = d.datos or {} %}
+        <div class="card shadow-sm mb-3">
+            <div class="card-header bg-dark text-white fw-semibold"><i class="bi bi-pc-display me-2"></i>Datos técnicos (OCS)</div>
+            <div class="card-body small">
+                {% if d.ultimo_reporte and d.ultimo_reporte < sin_reporte_desde %}
+                <div class="alert alert-warning py-2">No reporta a OCS desde el {{ d.ultimo_reporte.strftime('%d/%m/%Y') }}. Verifica que siga en uso.</div>
+                {% endif %}
+                <dl class="row mb-0">
+                    <dt class="col-5 fw-normal text-muted">Equipo</dt><dd class="col-7 text-break">{{ d.nombre }}</dd>
+                    {% if t.so %}<dt class="col-5 fw-normal text-muted">Sistema</dt><dd class="col-7 text-break">{{ t.so }}</dd>{% endif %}
+                    {% if t.cpu %}<dt class="col-5 fw-normal text-muted">Procesador</dt><dd class="col-7 text-break">{{ t.cpu }}</dd>{% endif %}
+                    {% if t.ram_mb %}<dt class="col-5 fw-normal text-muted">Memoria</dt><dd class="col-7">{{ formato_hardware('ram_mb', t.ram_mb) }}</dd>{% endif %}
+                    {% if t.disco_gb %}<dt class="col-5 fw-normal text-muted">Disco</dt><dd class="col-7">{{ formato_hardware('disco_gb', t.disco_gb) }}</dd>{% endif %}
+                    {% if t.ip %}<dt class="col-5 fw-normal text-muted">IP</dt><dd class="col-7 text-break">{{ t.ip }}</dd>{% endif %}
+                    {% if t.usuario %}<dt class="col-5 fw-normal text-muted">Usuario</dt><dd class="col-7 text-break">{{ t.usuario }}</dd>{% endif %}
+                    {% for m in t.monitores or [] %}<dt class="col-5 fw-normal text-muted">Monitor</dt><dd class="col-7 text-break">{{ m }}</dd>{% endfor %}
+                    <dt class="col-5 fw-normal text-muted">Último reporte</dt><dd class="col-7">{{ d.ultimo_reporte.strftime('%d/%m/%Y %H:%M') if d.ultimo_reporte else '—' }}</dd>
+                </dl>
+            </div>
+        </div>
+        {% endif %}
         <div class="card shadow-sm">
             <div class="card-header bg-dark text-white fw-semibold"><i class="bi bi-clock-history me-2"></i>Historial</div>
             <div class="card-body">
@@ -87,7 +109,7 @@
                         <span class="punto"><i class="bi {{ e.icono }}"></i></span>
                         <div class="fw-semibold">{{ e.etiqueta }}</div>
                         <div class="small text-muted">{{ e.fecha.strftime('%d/%m/%Y %H:%M') }}{% if e.usuario_nombre %} · {{ e.usuario_nombre }}{% endif %}</div>
-                        {% if e.detalle %}<div class="small mt-1 text-break">Motivo: {{ e.detalle }}</div>{% endif %}
+                        {% if e.detalle %}<div class="small mt-1 text-break">{{ 'Motivo: ' if e.tipo == 'edicion' }}{{ e.detalle }}</div>{% endif %}
                         {% if e.documento_id %}<div class="small mt-1"><a href="{{ url_for('patrimonio.ver_documento', id=e.documento_id) }}" target="_blank">Ver archivo</a></div>{% endif %}
                         {% for c in e.cambios or [] %}
                         <div class="small mt-1 text-break"><span class="text-muted">{{ c.campo }}:</span> {{ c.antes or 'vacío' }} <i class="bi bi-arrow-right text-muted" aria-label="cambió a"></i> <strong>{{ c.despues or 'vacío' }}</strong></div>

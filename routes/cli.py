@@ -29,6 +29,22 @@ def registrar_comandos(app):
                    f"faltantes: {r['faltantes']} | errores: {r['errores']} | "
                    f"{formato_peso(r['bytes_antes'])} -> {formato_peso(r['bytes_despues'])}")
 
+    @app.cli.command('sincronizar-ocs')
+    def sincronizar_ocs():
+        """Lee las computadoras de OCS Inventory (lo ejecuta el servicio «sincronizador» una vez al día)."""
+        from routes.ocs import configurada, sincronizar
+        if not configurada():
+            click.echo('OCS no está configurado (OCS_API_URL vacío); no se hace nada.')
+            return
+        r = sincronizar(origen='automática')
+        if r['ocupado']:
+            click.echo('Ya hay una sincronización en curso; se omite esta ejecución.')
+        elif r['error']:
+            click.echo(f"[{r['fecha']}] Error: {r['error']}")
+        else:
+            click.echo(f"[{r['fecha']}] OCS: {r['en_ocs']} equipos | leídos: {r['leidos']} | nuevos: {r['nuevos']} | "
+                       f"vinculados: {r['vinculados']} | cambios de hardware: {r['cambios']} | errores: {r['errores']}")
+
     @app.cli.command('crear-usuario')
     @click.argument('username')
     @click.option('--rol', type=click.Choice(list(ROLES_USUARIO)), prompt='Rol (administrador / logistica / logistica_obras)')

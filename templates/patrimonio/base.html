@@ -20,6 +20,11 @@
     </a>
 </li>
 <li class="nav-item">
+    <a class="nav-link {% if request.endpoint == 'patrimonio.bandeja_ocs' %}active{% endif %}" href="{{ url_for('patrimonio.bandeja_ocs') }}">
+        <i class="bi bi-pc-display me-1"></i>OCS
+    </a>
+</li>
+<li class="nav-item">
     <a class="nav-link {% if request.endpoint == 'patrimonio.etiquetas' %}active{% endif %}" href="{{ url_for('patrimonio.etiquetas') }}">
         <i class="bi bi-qr-code me-1"></i>Etiquetas
     </a>

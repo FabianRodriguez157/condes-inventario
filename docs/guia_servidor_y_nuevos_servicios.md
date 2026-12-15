@@ -143,6 +143,60 @@ cd ~/condes-inventario && git pull && docker compose up -d --build
 | Listar usuarios | `docker compose exec web flask --app app listar-usuarios` |
 | Uso de disco de Docker | `docker system df` |
 | Puertos ocupados en el host | `sudo ss -tlnp` |
+| Sincronizar OCS a mano | `docker compose exec web flask --app app sincronizar-ocs` |
+| Ver la última sincronización con OCS | `docker logs --tail=20 condes_sincronizador` |
+
+### 3.4 Conectar Patrimonio con OCS Inventory
+
+Patrimonio lee las computadoras de OCS por su API, **solo lectura**, una vez al día (servicio `condes_sincronizador`) o con el botón «Sincronizar ahora» de la página **OCS**. La API se usa por la red interna de Docker: no se publica a internet ni se abre ningún puerto.
+
+**1. Ver cómo corre OCS** (nombre del contenedor y su red):
+
+```bash
+docker ps --format '{{.Names}}  {{.Image}}'
+docker inspect -f '{{range $red, $_ := .NetworkSettings.Networks}}{{$red}} {{end}}' <contenedor_de_ocs>
+```
+
+**2. Comprobar que la API responde** desde el propio contenedor de OCS (el `-u` solo si Apache la protege con contraseña):
+
+```bash
+docker exec <contenedor_de_ocs> curl -s -o /dev/null -w '%{http_code}\n' http://localhost/ocsapi/v1/computers/listID
+```
+
+`200` = activa. `401` = pide usuario y clave. `404` = la API no está activa en esa versión de OCS (requiere 2.4 o posterior).
+
+**3. Unir la app a la red de OCS.** En `~/condes-inventario` crea `docker-compose.override.yml` (está en `.gitignore`, así que `git pull` no lo toca):
+
+```yaml
+services:
+  web:
+    networks: [default, ocs]
+  sincronizador:
+    networks: [default, ocs]
+networks:
+  ocs:
+    external: true
+    name: <red_de_ocs>
+```
+
+**4. Agregar al `.env`** (con el nombre del contenedor de OCS, no con su IP):
+
+```bash
+OCS_API_URL=http://<contenedor_de_ocs>/ocsapi/v1
+OCS_USUARIO=        # solo si el paso 2 dio 401
+OCS_CLAVE=
+```
+
+**5. Aplicar y probar:**
+
+```bash
+docker compose up -d
+docker compose exec web flask --app app sincronizar-ocs
+```
+
+Debe responder algo como `OCS: 25 equipos | leídos: 25 | nuevos: 25 ...`. Luego, en Patrimonio → **OCS**, aparecen en «Por registrar».
+
+**Seguridad.** La API de OCS no tiene claves propias: quien llegue a ella ve todo el inventario técnico. No la publiques en Cloudflare ni abras su puerto. Si el contenedor de OCS publica el puerto 80 al host, conviene protegerla en su Apache con usuario y contraseña, y poner esos datos en `OCS_USUARIO` y `OCS_CLAVE`.
 
 ---
 
@@ -342,7 +396,7 @@ gunzip -c inventario_db_<fecha>.sql.gz | docker compose exec -T db psql -U <usua
 
 | Sistema | Carpeta | Contenedores | Puerto host | Subdominio | Volúmenes a respaldar | Responsable |
 |---|---|---|---|---|---|---|
-| Inventario y Kardex | `~/condes-inventario` | `condes_postgres`, `condes_inventario_web`, `condes_compresor`, `condes_cloudflared` | `5000` (o el `APP_PORT` del `.env`) | `<inventario.tu-dominio>` | `postgres_data`, `comprobantes_data` | Área de TI |
+| Inventario y Kardex | `~/condes-inventario` | `condes_postgres`, `condes_inventario_web`, `condes_compresor`, `condes_sincronizador`, `condes_cloudflared` | `5000` (o el `APP_PORT` del `.env`) | `<inventario.tu-dominio>` | `postgres_data`, `comprobantes_data` | Área de TI |
 | `<nuevo>` | `~/<nuevo>` | `<prefijo>_web`, `<prefijo>_postgres` | `<puerto>` / ninguno | `<nuevo.tu-dominio>` | `<volúmenes>` | `<nombre>` |
 
 ---
@@ -357,6 +411,7 @@ gunzip -c inventario_db_<fecha>.sql.gz | docker compose exec -T db psql -U <usua
 | La app redirige a `http://` o pierde la sesión | No confía en las cabeceras del proxy o la cookie segura está mal | Activa *trusted proxy* en la app; `SESSION_COOKIE_SECURE=true` |
 | El contenedor de la app se reinicia en bucle | Error al arrancar (variable faltante o base de datos no lista) | `docker compose logs web`; revisa el `.env` y el `depends_on` con `service_healthy` |
 | Se llena el disco | Imágenes viejas, logs o fotos | `docker system df`; `docker image prune -f` (borra solo imágenes sin usar; **no** uses `docker volume prune` sin revisar, porque borra datos) |
+| Patrimonio → OCS dice «No se pudo conectar con OCS» | La app no está en la red de OCS o el nombre del contenedor es otro | Revisa el paso 3 y 4 de la sección 3.4; prueba con `docker compose exec web python -c "import urllib.request as u; print(u.urlopen('http://<contenedor_de_ocs>/ocsapi/v1/computers/listID').status)"` |
 | Tras `git pull` no se ven los cambios | No se reconstruyó la imagen | Usa `docker compose up -d --build` |
 | Cambié el `.env` y no toma el valor | Los contenedores leen el `.env` al crearse | `docker compose up -d` (los recrea con los valores nuevos) |
 

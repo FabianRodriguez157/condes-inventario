@@ -1,0 +1,117 @@
+{% extends "patrimonio/base.html" %}
+{% block title %}OCS Inventory | Sistema de Inventario{% endblock %}
+
+{% block content %}
+<div class="cabecera-pagina d-flex justify-content-between align-items-center gap-2 mb-3">
+    <div>
+        <h2 class="fw-bold mb-0"><i class="bi bi-pc-display text-acento me-2"></i>Computadoras de OCS</h2>
+        <p class="text-muted mb-0">Lo que reporta OCS Inventory. Nada se registra solo: registra, vincula o descarta cada equipo.</p>
+    </div>
+    {% if configurada %}
+    <form method="POST" action="{{ url_for('patrimonio.sincronizar_ocs') }}" class="acciones" id="formSincronizar">
+        <button type="submit" class="btn btn-dark"><i class="bi bi-arrow-repeat me-1"></i>Sincronizar ahora</button>
+    </form>
+    {% endif %}
+</div>
+
+{% if not configurada %}
+<div class="alert alert-warning shadow-sm">
+    <strong>OCS todavía no está conectado.</strong> En el <code>.env</code> del servidor falta <code>OCS_API_URL</code>,
+    la dirección de la API de OCS dentro de la red de Docker (por ejemplo <code>http://ocsinventory-server/ocsapi/v1</code>).
+    Los pasos están en <code>docs/guia_servidor_y_nuevos_servicios.md</code>.
+</div>
+{% elif ultima %}
+<div class="small text-muted mb-3">
+    Última sincronización: {{ ultima.fecha }} ({{ ultima.origen }}).
+    {% if ultima.error %}<span class="text-danger">{{ ultima.error }}</span>
+    {% else %}{{ ultima.en_ocs }} equipos en OCS{% if ultima.faltan %}, faltaron {{ ultima.faltan }}{% endif %}.{% endif %}
+    Se sincroniza sola una vez al día.
+</div>
+{% endif %}
+
+{% if sin_reporte or cambios %}
+<div class="card shadow-sm border-warning mb-3">
+    <div class="card-header fw-semibold"><i class="bi bi-exclamation-triangle text-warning me-1"></i>Avisos</div>
+    <div class="list-group list-group-flush small">
+        {% for d in sin_reporte %}
+        <a href="{{ url_for('patrimonio.ver_bien', id=d.bien_id) }}" class="list-group-item list-group-item-action">
+            <strong>{{ d.bien.codigo }}</strong> ({{ d.nombre }}) no reporta a OCS desde el {{ d.ultimo_reporte.strftime('%d/%m/%Y') }}. Verifica que siga en uso.
+        </a>
+        {% endfor %}
+        {% for e in cambios %}
+        <a href="{{ url_for('patrimonio.ver_bien', id=e.bien_id) }}" class="list-group-item list-group-item-action">
+            <strong>{{ e.bien.codigo }}</strong> cambió de hardware el {{ e.fecha.strftime('%d/%m/%Y') }}:
+            {% for c in e.cambios or [] %}{{ c.campo }} {{ c.antes }} → {{ c.despues }}{{ '; ' if not loop.last }}{% endfor %}
+        </a>
+        {% endfor %}
+    </div>
+</div>
+{% endif %}
+
+<ul class="nav nav-tabs mb-0">
+    {% for clave, nombre in vistas.items() %}
+    <li class="nav-item">
+        <a class="nav-link {{ 'active fw-semibold' if vista == clave }}" href="{{ url_for('patrimonio.bandeja_ocs', vista=clave) }}">{{ nombre }} <span class="badge text-bg-{{ 'warning' if clave == 'pendientes' and cuentas[clave] else 'secondary' }}">{{ cuentas[clave] }}</span></a>
+    </li>
+    {% endfor %}
+</ul>
+
+<div class="card shadow-sm border-top-0 rounded-top-0">
+    {% if not equipos %}
+    <div class="card-body text-muted text-center py-5">
+        {% if vista == 'pendientes' %}No hay computadoras por registrar.{% elif vista == 'vinculados' %}Todavía no hay equipos vinculados.{% else %}No hay equipos descartados.{% endif %}
+    </div>
+    {% else %}
+    <div class="list-group list-group-flush">
+        {% for d in equipos %}{% set t = d.datos or {} %}
+        <div class="list-group-item py-3">
+            <div class="d-flex flex-column flex-lg-row justify-content-between gap-2">
+                <div class="text-break">
+                    <div class="fw-bold">{{ d.nombre }}{% if d.bien %} <a href="{{ url_for('patrimonio.ver_bien', id=d.bien_id) }}" class="badge text-bg-success text-decoration-none ms-1">{{ d.bien.codigo }}</a>{% endif %}</div>
+                    <div class="small">{{ d.fabricante_modelo or 'Fabricante desconocido' }}{% if d.tipo %} · {{ d.tipo }}{% endif %} · {% if d.serie %}Serie {{ d.serie }}{% else %}<span class="text-warning-emphasis">sin serie válida</span>{% endif %}</div>
+                    <div class="small text-muted">
+                        {{ t.so or '' }}{% if t.cpu %} · {{ t.cpu }}{% endif %}{% if t.ram_mb %} · {{ formato_hardware('ram_mb', t.ram_mb) }}{% endif %}{% if t.ip %} · {{ t.ip }}{% endif %}{% if t.usuario %} · {{ t.usuario }}{% endif %}
+                    </div>
+                    <div class="small {{ 'text-danger' if d.ultimo_reporte and d.ultimo_reporte < limite else 'text-muted' }}">Último reporte: {{ d.ultimo_reporte.strftime('%d/%m/%Y') if d.ultimo_reporte else '—' }}</div>
+                </div>
+                <div class="d-flex flex-wrap align-items-start gap-2 flex-shrink-0">
+                    {% if vista == 'pendientes' %}
+                    <a href="{{ url_for('patrimonio.nuevo_bien', detectado=d.id) }}" class="btn btn-sm btn-dark"><i class="bi bi-plus-lg me-1"></i>Registrar</a>
+                    <form method="POST" action="{{ url_for('patrimonio.vincular_ocs', id=d.id) }}" class="d-flex gap-1">
+                        <input type="text" name="codigo" class="form-control form-control-sm" style="width: 9.5rem;" placeholder="PAT-COM-0001" aria-label="Código del bien ya registrado" required>
+                        <button type="submit" class="btn btn-sm btn-outline-dark text-nowrap">Vincular</button>
+                    </form>
+                    <form method="POST" action="{{ url_for('patrimonio.descartar_ocs', id=d.id) }}">
+                        <button type="submit" class="btn btn-sm btn-outline-secondary" title="Máquinas virtuales, duplicados o equipos que no son de la empresa">Descartar</button>
+                    </form>
+                    {% elif vista == 'vinculados' %}
+                    <form method="POST" action="{{ url_for('patrimonio.desvincular_ocs', id=d.id) }}" data-confirmar="¿Separar «{{ d.nombre }}» de {{ d.bien.codigo }}? Volverá a «Por registrar».">
+                        <button type="submit" class="btn btn-sm btn-outline-secondary">Desvincular</button>
+                    </form>
+                    {% else %}
+                    <form method="POST" action="{{ url_for('patrimonio.descartar_ocs', id=d.id) }}">
+                        <button type="submit" class="btn btn-sm btn-outline-dark">Volver a «Por registrar»</button>
+                    </form>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.querySelectorAll('form[data-confirmar]').forEach(f => f.addEventListener('submit', ev => {
+    if (!confirm(f.dataset.confirmar)) ev.preventDefault();
+}));
+const sincronizar = document.getElementById('formSincronizar');
+if (sincronizar) sincronizar.addEventListener('submit', () => {
+    const b = sincronizar.querySelector('button');
+    b.disabled = true;
+    b.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Leyendo OCS…';
+});
+</script>
+{% endblock %}

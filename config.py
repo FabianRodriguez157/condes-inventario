@@ -28,6 +28,12 @@ class Config:
     # Ej: https://inventario.empresa.pe  — sin ella se usa la dirección de quien imprime.
     PATRIMONIO_URL_BASE = os.environ.get('PATRIMONIO_URL_BASE', '').strip().rstrip('/')
 
+    # API de OCS Inventory (solo lectura). Ej: http://ocsinventory-server/ocsapi/v1
+    # Usuario y clave solo si el Apache de OCS protege la API con contraseña.
+    OCS_API_URL = os.environ.get('OCS_API_URL', '').strip()
+    OCS_USUARIO = os.environ.get('OCS_USUARIO', '').strip()
+    OCS_CLAVE = os.environ.get('OCS_CLAVE', '')
+
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = 'Lax'
     # Activar en producción detrás de HTTPS (Cloudflare Tunnel)

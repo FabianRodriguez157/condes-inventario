@@ -32,6 +32,9 @@ TIPOS_EVENTO = {
     'edicion': ('Datos modificados', 'bi-pencil'),
     'foto': ('Foto agregada', 'bi-camera'),
     'compra': ('Comprobante de compra agregado', 'bi-file-earmark-text'),
+    'ocs': ('Vinculado con OCS', 'bi-pc-display'),
+    'ocs_desvinculo': ('Desvinculado de OCS', 'bi-x-circle'),
+    'hardware': ('Cambio de hardware detectado', 'bi-cpu'),
 }
 
 # (nombre, prefijo del código patrimonial: PAT-COM-0001)
@@ -135,6 +138,7 @@ class PatBien(db.Model):
     comprobante = db.relationship('PatDocumento', foreign_keys=[comprobante_id])
     foto = db.relationship('PatDocumento', foreign_keys=[foto_id])
     eventos = db.relationship('PatEvento', back_populates='bien', order_by='PatEvento.id.desc()')
+    detectado = db.relationship('PatDetectado', back_populates='bien', uselist=False)
 
     @property
     def editable(self):
@@ -187,9 +191,13 @@ def _historial_inalterable(_mapper, _conexion, _evento):
 
 
 def registrar_evento(bien, tipo, usuario, detalle=None, cambios=None, documento=None):
-    """Agrega un evento al historial; se guarda con el commit de quien lo llama."""
+    """Agrega un evento al historial; se guarda con el commit de quien lo llama.
+
+    usuario None: lo registró el sistema (p. ej. la sincronización con OCS).
+    """
     evento = PatEvento(bien=bien, tipo=tipo, detalle=detalle, cambios=cambios, documento=documento,
-                       usuario_id=usuario.id, usuario_nombre=usuario.nombre_completo)
+                       usuario_id=usuario.id if usuario else None,
+                       usuario_nombre=usuario.nombre_completo if usuario else 'Sistema (OCS)')
     db.session.add(evento)
     return evento
 
@@ -203,6 +211,35 @@ def migrar_eventos_de_alta():
             usuario_nombre=b.creado_por.nombre_completo if b.creado_por else None))
     if sin_historial:
         db.session.commit()
+
+
+class PatDetectado(db.Model):
+    """Equipo informado por otro sistema (por ahora OCS Inventory), esperando registro o ya vinculado."""
+    __tablename__ = 'pat_detectados'
+    __table_args__ = (db.UniqueConstraint('origen', 'id_externo', name='uq_pat_detectado'),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    origen = db.Column(db.String(20), nullable=False, default='ocs')
+    id_externo = db.Column(db.String(40), nullable=False)  # su identificador en OCS
+    nombre = db.Column(db.String(120), nullable=False)  # nombre del equipo en la red
+    serie = db.Column(db.String(80), nullable=True)
+    fabricante = db.Column(db.String(80), nullable=True)
+    modelo = db.Column(db.String(80), nullable=True)
+    tipo = db.Column(db.String(40), nullable=True)  # Notebook, Desktop...
+    datos = db.Column(db.JSON, nullable=True)  # sistema operativo, procesador, memoria, disco, IP, MAC, monitores
+    ultimo_reporte = db.Column(db.DateTime, nullable=True)  # última vez que el agente reportó a OCS
+    ultima_lectura = db.Column(db.DateTime, nullable=True)  # última vez que Patrimonio lo leyó de OCS
+    primera_vez = db.Column(db.DateTime, default=datetime.now, nullable=False)
+    bien_id = db.Column(db.Integer, db.ForeignKey('pat_bienes.id'), nullable=True, unique=True)
+    descartado = db.Column(db.Boolean, default=False, nullable=False)
+
+    bien = db.relationship('PatBien', back_populates='detectado')
+
+    @property
+    def fabricante_modelo(self):
+        if self.fabricante and self.modelo and self.modelo.lower().startswith(self.fabricante.lower()):
+            return self.modelo  # «ASUS PRIME H510M», no «ASUS ASUS PRIME H510M»
+        return ' '.join(x for x in (self.fabricante, self.modelo) if x)
 
 
 class PatEtiqueta(db.Model):

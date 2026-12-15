@@ -1,7 +1,7 @@
 """Inventario de Patrimonio. El acceso al módulo completo se controla en routes/auth.py (ROLES_PATRIMONIO)."""
 import os
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from urllib.parse import unquote
 
@@ -19,6 +19,7 @@ from models.patrimonio import (
     TIPOS_UBICACION,
     PatBien,
     PatCategoria,
+    PatDetectado,
     PatDocumento,
     PatEtiqueta,
     PatEvento,
@@ -32,6 +33,7 @@ from routes.auth import solo_roles
 from routes.comprobantes import MIMETYPES, carpeta_comprobantes, guardar_comprobante, ruta_comprobante
 from routes.etiquetas_pdf import FORMATO_INICIAL, FORMATOS, pdf_etiquetas
 from routes.importar_excel import MAX_FILAS, ErrorArchivo, leer_filas, normalizar, plantilla
+from routes import ocs
 
 patrimonio_bp = Blueprint('patrimonio', __name__, url_prefix='/patrimonio')
 
@@ -305,11 +307,12 @@ def _confirmar(documentos):
         raise
 
 
-def _mostrar_formulario(valores, repetidos, bien=None, version=None, series=(), etiqueta=None):
+def _mostrar_formulario(valores, repetidos, bien=None, version=None, series=(), etiqueta=None, detectado=None):
     if request.method == 'POST' and any(a.filename for a in request.files.values()):
         flash('Vuelve a elegir la foto y el comprobante: el navegador no los conserva.', 'info')
     return render_template(
         'patrimonio/bien_form.html', valores=valores, repetidos=repetidos, bien=bien, version=version, etiqueta=etiqueta,
+        detectado=detectado,
         confirmacion='|'.join(x for x in series if x), max_cantidad=MAX_POR_REGISTRO,
         condiciones=CONDICIONES, hoy=date.today().isoformat(),
         categorias=PatCategoria.query.filter_by(activa=True).order_by(PatCategoria.nombre).all(),
@@ -333,9 +336,19 @@ def nuevo_bien():
             db.session.rollback()
             flash(f'La etiqueta {codigo_etiqueta} ya se usó o no existe.', 'warning')
             return redirect(url_for('patrimonio.buscar', codigo=codigo_etiqueta))
+    detectado = None
+    if request.values.get('detectado'):  # equipo de la bandeja de OCS
+        consulta = PatDetectado.query.filter_by(id=request.values.get('detectado', 0, type=int))
+        if request.method == 'POST':
+            consulta = consulta.with_for_update(of=PatDetectado)
+        detectado = consulta.first()
+        if detectado is None or detectado.bien_id or detectado.descartado:
+            db.session.rollback()
+            flash('Ese equipo de OCS ya se registró, se descartó o ya no existe.', 'warning')
+            return redirect(url_for('patrimonio.bandeja_ocs'))
     if request.method == 'POST':
         datos, errores = _leer_bien(categoria=etiqueta.categoria if etiqueta else None)
-        if etiqueta:
+        if etiqueta or detectado:
             series, errores_series = [datos['serie']], []
         else:
             series, errores_series = _leer_cantidad(datos)
@@ -356,6 +369,9 @@ def nuevo_bien():
                 if etiqueta:
                     etiqueta.bien = bien
                     bien.etiqueta_impresa = etiqueta.fecha
+                if detectado:
+                    detectado.bien = bien
+                    registrar_evento(bien, 'ocs', g.usuario, detalle=f'Registrado desde el equipo «{detectado.nombre}» de OCS.')
                 registrar_evento(bien, 'alta', g.usuario)
                 _adjuntar(bien, documentos)
                 bienes_nuevos.append(bien)
@@ -365,6 +381,8 @@ def nuevo_bien():
             else:
                 flash(f'Se registraron {len(bienes_nuevos)} bienes "{bien.nombre}": '
                       f'del {bienes_nuevos[0].codigo} al {bien.codigo}.', 'success')
+            if request.form.get('accion') == 'otro' and detectado:
+                return redirect(url_for('patrimonio.bandeja_ocs'))
             if request.form.get('accion') == 'otro' and etiqueta:
                 return redirect(url_for('patrimonio.escanear'))
             if request.form.get('accion') == 'otro':
@@ -373,13 +391,17 @@ def nuevo_bien():
             if len(bienes_nuevos) > 1:
                 return redirect(url_for('patrimonio.bienes'))
             return redirect(url_for('patrimonio.ver_bien', id=bien.id))
-    return _mostrar_formulario(request.form if request.method == 'POST' else request.args, repetidos,
-                               series=series, etiqueta=etiqueta)
+    valores = request.form if request.method == 'POST' else request.args
+    if request.method == 'GET' and detectado:
+        valores = {**ocs.sugerencia_de_registro(detectado, PatCategoria.query.filter_by(activa=True).all()),
+                   **request.args}
+    return _mostrar_formulario(valores, repetidos, series=series, etiqueta=etiqueta, detectado=detectado)
 
 
 @patrimonio_bp.route('/bienes/<int:id>')
 def ver_bien(id):
-    return render_template('patrimonio/bien.html', b=db.get_or_404(PatBien, id))
+    return render_template('patrimonio/bien.html', b=db.get_or_404(PatBien, id),
+                           formato_hardware=ocs.formato_hardware, sin_reporte_desde=ocs.sin_reporte_desde())
 
 
 # ---------- Etiquetas ----------
@@ -642,6 +664,111 @@ def cancelar_importacion():
     _olvidar_pendiente()
     flash('Se canceló la importación. No se guardó nada.', 'info')
     return redirect(url_for('patrimonio.importar'))
+
+
+# ---------- Bandeja de OCS Inventory ----------
+
+VISTAS_OCS = {'pendientes': 'Por registrar', 'vinculados': 'Vinculados', 'descartados': 'Descartados'}
+
+
+@patrimonio_bp.route('/ocs')
+def bandeja_ocs():
+    vista = request.args.get('vista') if request.args.get('vista') in VISTAS_OCS else 'pendientes'
+    base = PatDetectado.query.filter_by(origen='ocs')
+    filtros = {
+        'pendientes': base.filter(PatDetectado.bien_id.is_(None), PatDetectado.descartado.is_(False)),
+        'vinculados': base.filter(PatDetectado.bien_id.isnot(None)),
+        'descartados': base.filter(PatDetectado.bien_id.is_(None), PatDetectado.descartado.is_(True)),
+    }
+    limite = ocs.sin_reporte_desde()
+    hace_un_mes = datetime.now() - timedelta(days=ocs.DIAS_SIN_REPORTE)
+    return render_template(
+        'patrimonio/ocs.html', vista=vista, vistas=VISTAS_OCS,
+        equipos=filtros[vista].order_by(PatDetectado.nombre).all(),
+        cuentas={v: q.count() for v, q in filtros.items()},
+        sin_reporte=filtros['vinculados'].filter(PatDetectado.ultimo_reporte < limite)
+            .order_by(PatDetectado.ultimo_reporte).all(),
+        cambios=PatEvento.query.filter(PatEvento.tipo == 'hardware', PatEvento.fecha >= hace_un_mes)
+            .order_by(PatEvento.id.desc()).limit(20).all(),
+        configurada=ocs.configurada(), ultima=ocs.ultima_sincronizacion(), limite=limite,
+        formato_hardware=ocs.formato_hardware,
+    )
+
+
+@patrimonio_bp.route('/ocs/sincronizar', methods=['POST'])
+def sincronizar_ocs():
+    # Con límite de tiempo para no cortar la página; lo que falte sigue en la próxima sincronización
+    r = ocs.sincronizar(origen='manual', limite_segundos=20)
+    if r['ocupado']:
+        flash('Ya hay una sincronización en curso. Espera un momento y vuelve a cargar la página.', 'info')
+    elif r['error']:
+        flash(r['error'], 'danger')
+    else:
+        texto = (f"Se leyeron {r['leidos']} de {r['en_ocs']} equipos de OCS: {r['nuevos']} nuevos, "
+                 f"{r['vinculados']} vinculados por serie y {r['cambios']} con cambios de hardware.")
+        if r['faltan']:
+            texto += f" Faltan {r['faltan']}: vuelve a sincronizar para seguir."
+        if r['errores']:
+            texto += f" {r['errores']} no se pudieron leer."
+        flash(texto, 'warning' if r['errores'] else 'success')
+    return redirect(url_for('patrimonio.bandeja_ocs'))
+
+
+def _detectado_bloqueado(id):
+    detectado = PatDetectado.query.filter_by(id=id).with_for_update(of=PatDetectado).first()
+    if detectado is None:
+        abort(404)
+    return detectado
+
+
+@patrimonio_bp.route('/ocs/<int:id>/vincular', methods=['POST'])
+def vincular_ocs(id):
+    detectado = _detectado_bloqueado(id)
+    codigo = _codigo_leido(request.form.get('codigo'))
+    bien = PatBien.query.filter_by(codigo=codigo).first() if codigo else None
+    if detectado.bien_id:
+        flash(f'«{detectado.nombre}» ya está vinculado con {detectado.bien.codigo}.', 'warning')
+    elif bien is None:
+        flash(f'No hay ningún bien con el código «{codigo}».', 'danger')
+    elif bien.detectado:
+        flash(f'{bien.codigo} ya está vinculado con el equipo «{bien.detectado.nombre}» de OCS.', 'warning')
+    else:
+        detectado.bien = bien
+        detectado.descartado = False
+        registrar_evento(bien, 'ocs', g.usuario, detalle=f'Vinculado con el equipo «{detectado.nombre}» de OCS.')
+        db.session.commit()
+        flash(f'«{detectado.nombre}» quedó vinculado con {bien.codigo}.', 'success')
+        return redirect(url_for('patrimonio.bandeja_ocs'))
+    db.session.rollback()
+    return redirect(url_for('patrimonio.bandeja_ocs'))
+
+
+@patrimonio_bp.route('/ocs/<int:id>/desvincular', methods=['POST'])
+def desvincular_ocs(id):
+    detectado = _detectado_bloqueado(id)
+    if detectado.bien_id:
+        registrar_evento(detectado.bien, 'ocs_desvinculo', g.usuario,
+                         detalle=f'Se separó del equipo «{detectado.nombre}» de OCS.')
+        codigo = detectado.bien.codigo
+        detectado.bien = None
+        db.session.commit()
+        flash(f'«{detectado.nombre}» ya no está vinculado con {codigo}; volvió a «Por registrar».', 'info')
+    else:
+        db.session.rollback()
+    return redirect(url_for('patrimonio.bandeja_ocs', vista='vinculados'))
+
+
+@patrimonio_bp.route('/ocs/<int:id>/descartar', methods=['POST'])
+def descartar_ocs(id):
+    detectado = _detectado_bloqueado(id)
+    if not detectado.bien_id:
+        detectado.descartado = not detectado.descartado
+        db.session.commit()
+        flash(f'«{detectado.nombre}» ' + ('se descartó: no se pedirá registrarlo.' if detectado.descartado
+                                          else 'volvió a «Por registrar».'), 'info')
+    else:
+        db.session.rollback()
+    return redirect(url_for('patrimonio.bandeja_ocs', vista='descartados' if not detectado.descartado else None))
 
 
 @patrimonio_bp.route('/documentos/<int:id>')

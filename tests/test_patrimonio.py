@@ -6,6 +6,8 @@ import secrets
 import tempfile
 import threading
 import unittest
+from datetime import datetime
+from unittest import mock
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -19,8 +21,9 @@ from PIL import Image  # noqa: E402
 from app import app  # noqa: E402
 from models.insumo import Catalogo, db  # noqa: E402
 from models.patrimonio import (  # noqa: E402
-    PatBien, PatCategoria, PatDocumento, PatEtiqueta, PatEvento, PatUbicacion, migrar_eventos_de_alta)
+    PatBien, PatCategoria, PatDetectado, PatDocumento, PatEtiqueta, PatEvento, PatUbicacion, migrar_eventos_de_alta)
 from models.usuario import ROLES_USUARIO, Usuario  # noqa: E402
+from routes import ocs  # noqa: E402
 from routes.compresion import comprimir_comprobantes, estado_almacenamiento  # noqa: E402
 
 
@@ -45,10 +48,12 @@ class PatrimonioTest(unittest.TestCase):
         cls.sesiones = {}
         with app.app_context():
             for rol in ROLES_USUARIO:
-                u = Usuario(username=f'prueba_{rol}', nombre_completo=rol, rol=rol)
-                u.set_password(secrets.token_urlsafe(16))
-                db.session.add(u)
-                db.session.commit()
+                u = Usuario.query.filter_by(username=f'prueba_{rol}').first()  # ya creado por otra clase
+                if u is None:
+                    u = Usuario(username=f'prueba_{rol}', nombre_completo=rol, rol=rol)
+                    u.set_password(secrets.token_urlsafe(16))
+                    db.session.add(u)
+                    db.session.commit()
                 cls.sesiones[rol] = (u.id, u.password_hash[-16:])
 
     def setUp(self):
@@ -58,6 +63,7 @@ class PatrimonioTest(unittest.TestCase):
         with app.app_context():
             PatEvento.query.delete()
             PatEtiqueta.query.delete()
+            PatDetectado.query.delete()
             PatBien.query.delete()
             PatDocumento.query.delete()
             PatUbicacion.query.delete()
@@ -708,6 +714,173 @@ class PatrimonioTest(unittest.TestCase):
                              ('S/. 2 500.00', '2500.00')):
             self.assertEqual(_costo(texto), Decimal(valor), texto)
 
+
+def equipo_ocs(nombre, serie, memoria=8192, dias=1, tipo='Notebook'):
+    """Ficha como la devuelve /ocsapi/v1/computer/<id> (claves en mayúsculas, como OCS 2.x)."""
+    fecha = (datetime.now() - timedelta(days=dias)).strftime('%Y-%m-%d %H:%M:%S')
+    return {'hardware': {'NAME': nombre, 'OSNAME': 'Microsoft Windows 11 Pro', 'OSVERSION': '10.0.26100',
+                         'PROCESSORT': 'Intel Core i5-1235U', 'MEMORY': memoria, 'IPADDR': '192.168.1.20',
+                         'USERID': 'jperez', 'LASTDATE': fecha},
+            'bios': {'SSN': serie, 'SMANUFACTURER': 'LENOVO', 'SMODEL': 'ThinkPad E14', 'TYPE': tipo},
+            'storages': [{'TYPE': 'Fixed hard disk media', 'DISKSIZE': 512000}],
+            'networks': [{'MACADDR': 'aa:bb:cc:dd:ee:ff'}],
+            'monitors': [{'MANUFACTURER': 'Dell', 'CAPTION': 'P2422H', 'SERIAL': 'CN0ABC'}]}
+
+
+class OcsTest(PatrimonioTest):
+    """Bandeja de OCS con un OCS simulado: no se conecta a ningún servidor."""
+
+    def setUp(self):
+        super().setUp()
+        self.equipos = {'1': equipo_ocs('PC-CONTA-01', 'PF3ABC12'), '2': equipo_ocs('PC-LOG-02', 'PF9XYZ99'),
+                        '3': equipo_ocs('ARMADA-01', 'To be filled by O.E.M.', tipo='Desktop')}
+        self.caido = False
+        app.config['OCS_API_URL'] = 'http://ocs-simulado/ocsapi/v1'
+        parche = mock.patch.object(ocs, '_pedir', side_effect=self.responder)
+        parche.start()
+        self.addCleanup(parche.stop)
+        self.addCleanup(app.config.update, OCS_API_URL='')
+
+    def responder(self, ruta):
+        if self.caido:
+            raise ocs.ErrorOCS('No se pudo conectar con OCS. Revisa que esté encendido y en la misma red.')
+        if ruta == '/computers/listID':
+            return [{'ID': i} for i in self.equipos]
+        return {ruta.rsplit('/', 1)[1]: self.equipos[ruta.rsplit('/', 1)[1]]}
+
+    def sincronizar(self):
+        return self.enviar('/ocs/sincronizar')[1]
+
+    def detectado(self, nombre):
+        with app.app_context():
+            return PatDetectado.query.filter_by(nombre=nombre).one()
+
+    def test_sin_configurar(self):
+        app.config['OCS_API_URL'] = ''
+        self.assertIn('OCS todavía no está conectado', self.cliente('logistica').get('/patrimonio/ocs').get_data(as_text=True))
+        self.assertIn('no está configurado', self.sincronizar())
+
+    def test_bandeja_y_datos_leidos(self):
+        html = self.sincronizar()
+        self.assertIn('Se leyeron 3 de 3 equipos de OCS: 3 nuevos', html)
+        self.assertIn('PC-CONTA-01', html)
+        self.assertIn('sin serie válida', html)  # serie genérica de placa
+        d = self.detectado('PC-CONTA-01')
+        self.assertEqual((d.serie, d.fabricante, d.modelo), ('PF3ABC12', 'LENOVO', 'ThinkPad E14'))
+        self.assertEqual((d.datos['ram_mb'], d.datos['disco_gb'], d.datos['macs']), (8192, 500, ['AA:BB:CC:DD:EE:FF']))
+        self.assertEqual(self.detectado('ARMADA-01').serie, '')
+        # Una segunda lectura no duplica
+        self.assertIn('0 nuevos', self.sincronizar())
+        with app.app_context():
+            self.assertEqual(PatDetectado.query.count(), 3)
+            self.assertEqual(PatBien.query.count(), 0)  # nada se registra solo
+
+    def test_ocs_caido(self):
+        self.caido = True
+        self.assertIn('No se pudo conectar con OCS', self.sincronizar())
+        self.assertIn('No se pudo conectar con OCS', self.cliente('logistica').get('/patrimonio/ocs').get_data(as_text=True))
+
+    def test_registrar_desde_la_bandeja(self):
+        self.sincronizar()
+        d = self.detectado('PC-CONTA-01')
+        html = self.cliente('logistica').get(f'/patrimonio/bienes/nuevo?detectado={d.id}').get_data(as_text=True)
+        self.assertIn('Datos tomados de OCS', html)
+        self.assertIn('value="PF3ABC12"', html)
+        self.assertIn('Intel Core i5-1235U', html)
+        self.bien(detectado=d.id, serie='PF3ABC12', marca='LENOVO')
+        with app.app_context():
+            b = PatBien.query.one()
+            self.assertEqual((b.detectado.nombre, b.serie), ('PC-CONTA-01', 'PF3ABC12'))
+            self.assertIn('ocs', [e.tipo for e in b.eventos])
+            bid = b.id
+        html = self.cliente('logistica').get(f'/patrimonio/bienes/{bid}').get_data(as_text=True)
+        self.assertIn('Datos técnicos (OCS)', html)
+        self.assertIn('8 GB', html)
+        # Ya no está por registrar, y no se puede registrar dos veces
+        self.assertIn('ya se registró', self.bien(detectado=d.id))
+        with app.app_context():
+            self.assertEqual(PatBien.query.count(), 1)
+
+    def test_vincular_por_serie_automatico(self):
+        bid = self.crear(serie='PF9XYZ99')
+        self.assertIn('1 vinculados por serie', self.sincronizar())
+        self.assertEqual(self.detectado('PC-LOG-02').bien_id, bid)
+        with app.app_context():
+            evento = PatEvento.query.filter_by(bien_id=bid, tipo='ocs').one()
+            self.assertEqual(evento.usuario_nombre, 'Sistema (OCS)')
+
+    def test_serie_repetida_no_se_vincula_sola(self):
+        # Dos bienes con la misma serie (posible al importar un Excel marcando «incluir repetidas»)
+        self.crear(serie='PF9XYZ99')
+        self.crear(serie='OTRA')
+        with app.app_context():
+            PatBien.query.filter_by(serie='OTRA').update({'serie': 'PF9XYZ99'})
+            db.session.commit()
+        self.sincronizar()
+        self.assertIsNone(self.detectado('PC-LOG-02').bien_id)
+
+    def test_vincular_desvincular_y_descartar(self):
+        bid = self.crear(nombre='Laptop sin serie')
+        with app.app_context():
+            codigo = db.session.get(PatBien, bid).codigo
+        self.sincronizar()
+        armada, otra = self.detectado('ARMADA-01'), self.detectado('PC-CONTA-01')
+        self.assertIn('No hay ningún bien', self.enviar(f'/ocs/{armada.id}/vincular', codigo='PAT-XXX-9999')[1])
+        self.assertIn(f'quedó vinculado con {codigo}', self.enviar(f'/ocs/{armada.id}/vincular', codigo=codigo.lower())[1])
+        # El bien ya tiene equipo: no se vincula otro
+        self.assertIn('ya está vinculado con el equipo', self.enviar(f'/ocs/{otra.id}/vincular', codigo=codigo)[1])
+        html = self.enviar(f'/ocs/{armada.id}/desvincular')[1]
+        self.assertIn('volvió a «Por registrar»', html)
+        self.assertIsNone(self.detectado('ARMADA-01').bien_id)
+        self.assertIn('se descartó', self.enviar(f'/ocs/{otra.id}/descartar')[1])
+        self.assertTrue(self.detectado('PC-CONTA-01').descartado)
+        self.assertIn('ya se registró, se descartó', self.bien(detectado=otra.id))
+        self.assertIn('volvió a «Por registrar»', self.enviar(f'/ocs/{otra.id}/descartar')[1])
+        self.assertEqual([e[0] for e in self.historial(bid) if e[0].startswith('ocs')], ['ocs', 'ocs_desvinculo'])
+
+    def test_cambio_de_hardware_y_sin_reporte(self):
+        bid = self.crear(serie='PF3ABC12')
+        self.sincronizar()
+        self.equipos['1'] = equipo_ocs('PC-CONTA-01', 'PF3ABC12', memoria=4096, dias=45)
+        self.assertIn('1 con cambios de hardware', self.sincronizar())
+        with app.app_context():
+            evento = PatEvento.query.filter_by(bien_id=bid, tipo='hardware').one()
+            self.assertEqual(evento.cambios, [{'campo': 'Memoria', 'antes': '8 GB', 'despues': '4 GB'}])
+        html = self.cliente('logistica').get('/patrimonio/ocs').get_data(as_text=True)
+        self.assertIn('no reporta a OCS desde', html)
+        self.assertIn('Memoria 8 GB → 4 GB', html)
+        self.assertIn('No reporta a OCS desde', self.cliente('logistica').get(f'/patrimonio/bienes/{bid}').get_data(as_text=True))
+        # Una lectura sin cambios no repite el aviso
+        self.sincronizar()
+        with app.app_context():
+            self.assertEqual(PatEvento.query.filter_by(bien_id=bid, tipo='hardware').count(), 1)
+
+    def test_limite_de_tiempo_sigue_despues(self):
+        with app.app_context(), mock.patch.object(ocs.time, 'monotonic', side_effect=[0, 0, 0, 999, 999, 999]):
+            r = ocs.sincronizar(origen='manual', limite_segundos=20)
+        self.assertEqual((r['leidos'], r['faltan']), (2, 1))
+        self.sincronizar()  # la siguiente empieza por el que faltaba
+        with app.app_context():
+            self.assertEqual(PatDetectado.query.count(), 3)
+
+    def test_respuestas_raras(self):
+        self.equipos['2'] = {'otra': 'cosa'}
+        self.assertIn('1 no se pudieron leer', self.sincronizar())
+        self.assertEqual(ocs.serie_valida('0000'), False)
+        self.assertEqual(ocs.serie_valida('System Serial Number'), False)
+        self.assertTrue(ocs.serie_valida('PF3ABC12'))
+
+    def test_solo_roles_de_patrimonio(self):
+        for rol in ROLES_USUARIO:
+            esperado = 200 if rol in ('superadmin', 'administrador', 'logistica') else (302, 403)
+            codigo = self.cliente(rol).get('/patrimonio/ocs').status_code
+            self.assertIn(codigo, esperado if isinstance(esperado, tuple) else (esperado,), rol)
+
+
+
+# OcsTest reutiliza la preparación y las ayudas de PatrimonioTest, pero no repite sus pruebas
+for _nombre in [n for n in vars(PatrimonioTest) if n.startswith('test_')]:
+    setattr(OcsTest, _nombre, None)
 
 if __name__ == '__main__':
     unittest.main()
