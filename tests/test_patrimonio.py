@@ -21,7 +21,7 @@ from PIL import Image  # noqa: E402
 from app import app  # noqa: E402
 from models.insumo import Catalogo, db  # noqa: E402
 from models.patrimonio import (  # noqa: E402
-    PatBien, PatCategoria, PatDetectado, PatDocumento, PatEtiqueta, PatEvento, PatUbicacion, migrar_eventos_de_alta)
+    PatActa, PatActaBien, PatBien, PatCategoria, PatDetectado, PatDocumento, PatEtiqueta, PatEvento, PatTrabajador, PatUbicacion, migrar_eventos_de_alta)
 from models.usuario import ROLES_USUARIO, Usuario  # noqa: E402
 from routes import ocs  # noqa: E402
 from routes.compresion import comprimir_comprobantes, estado_almacenamiento  # noqa: E402
@@ -64,7 +64,10 @@ class PatrimonioTest(unittest.TestCase):
             PatEvento.query.delete()
             PatEtiqueta.query.delete()
             PatDetectado.query.delete()
+            PatActaBien.query.delete()
+            PatActa.query.delete()
             PatBien.query.delete()
+            PatTrabajador.query.delete()
             PatDocumento.query.delete()
             PatUbicacion.query.delete()
             PatCategoria.query.update({'ultimo_numero': 0})
@@ -945,11 +948,143 @@ class BoletaCompartidaTest(PatrimonioTest):
         self.assertNotIn('PAT-COM-0002', html)
 
 
+class EntregaTest(PatrimonioTest):
+    """Etapa 9: trabajadores y entrega de bienes con acta."""
+
+    def trabajador(self, nombre='Juan Pérez Quispe', dni='45678912', **extra):
+        self.enviar('/trabajadores', 'logistica', nombre=nombre, dni=dni, cargo='Asistente', area='Contabilidad', **extra)
+        with app.app_context():
+            return PatTrabajador.query.filter_by(nombre=nombre).one().id
+
+    def entregar(self, trabajador, bienes, **extra):
+        datos = {'trabajador': trabajador, 'fecha': date.today().isoformat(), 'bien': bienes, **extra}
+        return self.enviar('/entregas/nueva', 'logistica', **datos)[1]
+
+    def test_trabajadores(self):
+        tid = self.trabajador()
+        html = self.enviar('/trabajadores', nombre='Otra Persona', dni='45678912')[1]
+        self.assertIn('El DNI 45678912 ya es de Juan Pérez Quispe', html)
+        self.assertIn('8 a 12 letras', self.enviar('/trabajadores', nombre='X', dni='12 34')[1])
+        self.assertIn('Escribe el nombre', self.enviar('/trabajadores', nombre='  ')[1])
+        self.trabajador('Sin Documento', dni='')
+        self.trabajador('Extranjero', dni='ce001234567')
+        with app.app_context():
+            self.assertEqual(PatTrabajador.query.filter_by(nombre='Extranjero').one().dni, 'CE001234567')
+            self.assertIsNone(PatTrabajador.query.filter_by(nombre='Sin Documento').one().dni)
+        html = self.cliente('logistica').get('/patrimonio/trabajadores?q=contab').get_data(as_text=True)
+        self.assertIn('Juan Pérez Quispe', html)
+        self.enviar(f'/trabajadores/{tid}', nombre='Juan Pérez Q.', dni='45678912', cargo='Jefe', area='')
+        with app.app_context():
+            t = db.session.get(PatTrabajador, tid)
+            self.assertEqual((t.nombre, t.cargo, t.area), ('Juan Pérez Q.', 'Jefe', None))
+
+    def test_entrega_completa(self):
+        tid = self.trabajador()
+        laptop = self.crear(serie='PF1')
+        silla = self.crear(nombre='Silla', categoria_id=self.mob)
+        with app.app_context():
+            nueva = PatUbicacion(tipo='sede', nombre='Sede Base', area='Contabilidad')
+            db.session.add(nueva)
+            db.session.commit()
+            nueva = nueva.id
+        html = self.entregar(tid, [silla, laptop], ubicacion=nueva, observaciones='Con cargador')
+        self.assertIn('Se registró el acta N° 000001: 2 bien(es) a cargo de Juan Pérez Quispe', html)
+        self.assertIn('Pendiente de firma', html)
+        with app.app_context():
+            acta = PatActa.query.one()
+            self.assertEqual([d.bien.nombre for d in acta.detalle], ['Silla', 'Laptop'])  # en el orden elegido
+            self.assertEqual((acta.trabajador_dni, acta.observaciones), ('45678912', 'Con cargador'))
+            b = db.session.get(PatBien, laptop)
+            self.assertEqual((b.situacion, b.responsable_id, b.ubicacion_id), ('asignado', tid, nueva))
+            acta_id = acta.id
+        historial = self.historial(laptop)
+        entrega = [e for e in historial if e[0] == 'entrega'][0]
+        self.assertIn('Acta de entrega N° 000001', entrega[1])
+        self.assertEqual([c['campo'] for c in entrega[2]], ['Responsable', 'Situación', 'Ubicación'])
+        # PDF
+        r = self.cliente('logistica').get(f'/patrimonio/actas/{acta_id}/pdf')
+        self.assertEqual(r.mimetype, 'application/pdf')
+        self.assertTrue(r.data.startswith(b'%PDF'))
+        # Ficha del bien y del trabajador
+        ficha = self.cliente('logistica').get(f'/patrimonio/bienes/{laptop}').get_data(as_text=True)
+        self.assertIn('Juan Pérez Quispe', ficha)
+        self.assertNotIn('>Entregar<', ficha)
+        self.assertIn(f'/patrimonio/actas/{acta_id}', self.cliente('logistica').get(
+            f'/patrimonio/actas/bien/{laptop}', follow_redirects=False).headers['Location'])
+        persona = self.cliente('logistica').get(f'/patrimonio/trabajadores/{tid}').get_data(as_text=True)
+        self.assertIn('Bienes a su cargo (2)', persona)
+        # No se puede desactivar con bienes a cargo
+        self.assertIn('todavía tiene 2 bien(es)', self.enviar(f'/trabajadores/{tid}/estado')[1])
+
+    def test_no_se_entrega_dos_veces(self):
+        a, b = self.trabajador(), self.trabajador('Ana Torres', dni='11223344')
+        bid = self.crear()
+        self.entregar(a, [bid])
+        html = self.entregar(b, [bid])
+        self.assertIn('ya está a cargo de Juan Pérez Quispe', html)
+        with app.app_context():
+            self.assertEqual(PatActa.query.count(), 1)
+            self.assertEqual(db.session.get(PatBien, bid).responsable_id, a)
+
+    def test_validaciones(self):
+        tid = self.trabajador()
+        bid = self.crear()
+        self.assertIn('Agrega al menos un bien', self.entregar(tid, []))
+        self.assertIn('Elige a la persona', self.entregar(0, [bid]))
+        manana = (date.today() + timedelta(days=1)).isoformat()
+        self.assertIn('no puede ser futura', self.entregar(tid, [bid], fecha=manana))
+        self.assertIn('ya no existe', self.entregar(tid, [bid, 99999]))
+        with app.app_context():
+            db.session.get(PatBien, bid).situacion = 'baja'
+            db.session.commit()
+        self.assertIn('está dado de baja', self.entregar(tid, [bid]))
+        with app.app_context():
+            self.assertEqual(PatActa.query.count(), 0)
+            self.assertEqual(PatEvento.query.filter_by(tipo='entrega').count(), 0)
+
+    def test_trabajador_inactivo(self):
+        tid = self.trabajador()
+        self.enviar(f'/trabajadores/{tid}/estado')
+        self.assertIn('Elige a la persona', self.entregar(tid, [self.crear()]))
+        html = self.cliente('logistica').get('/patrimonio/entregas/nueva').get_data(as_text=True)
+        self.assertNotIn('Juan Pérez Quispe', html)
+
+    def test_numeracion_y_copia_de_datos(self):
+        tid = self.trabajador()
+        self.entregar(tid, [self.crear()])
+        self.enviar(f'/trabajadores/{tid}', nombre='Juan Pérez (nuevo nombre)', dni='45678912')
+        self.entregar(tid, [self.crear()])
+        with app.app_context():
+            actas = PatActa.query.order_by(PatActa.numero).all()
+            self.assertEqual([a.numero_texto for a in actas], ['000001', '000002'])
+            self.assertEqual(actas[0].trabajador_nombre, 'Juan Pérez Quispe')  # el acta firmada no cambia
+            self.assertEqual(actas[1].trabajador_nombre, 'Juan Pérez (nuevo nombre)')
+
+    def test_buscar_bien_para_entrega(self):
+        bid = self.crear(serie='ABC123', codigo_anterior='INV-9')
+        c = self.cliente('logistica')
+        self.assertEqual(c.get('/patrimonio/entregas/bien?codigo=pat-com-0001').get_json()['id'], bid)
+        self.assertEqual(c.get('/patrimonio/entregas/bien?codigo=abc123').get_json()['id'], bid)
+        self.assertEqual(c.get('/patrimonio/entregas/bien?codigo=https://x/patrimonio/b/PAT-COM-0001').get_json()['id'], bid)
+        self.assertEqual(c.get('/patrimonio/entregas/bien?codigo=NADA').status_code, 404)
+        self.entregar(self.trabajador(), [bid])
+        self.assertIn('ya está a cargo', c.get('/patrimonio/entregas/bien?codigo=ABC123').get_json()['error'])
+        # Desde la ficha: ?bien= trae el bien precargado
+        html = c.get(f'/patrimonio/entregas/nueva?bien={bid}').get_data(as_text=True)
+        self.assertIn('PAT-COM-0001', html)
+
+    def test_acceso(self):
+        for rol in ROLES_USUARIO:
+            codigo = self.cliente(rol).get('/patrimonio/trabajadores').status_code
+            self.assertEqual(codigo == 200, rol in ('superadmin', 'administrador', 'logistica'), rol)
+
+
 
 # OcsTest y BoletaCompartidaTest reutilizan la preparación y las ayudas de PatrimonioTest, pero no repiten sus pruebas
 for _nombre in [n for n in vars(PatrimonioTest) if n.startswith('test_')]:
     setattr(OcsTest, _nombre, None)
     setattr(BoletaCompartidaTest, _nombre, None)
+    setattr(EntregaTest, _nombre, None)
 
 if __name__ == '__main__':
     unittest.main()

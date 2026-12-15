@@ -1,0 +1,59 @@
+{% extends "patrimonio/base.html" %}
+{% block title %}Acta {{ a.numero_texto }} | Sistema de Inventario{% endblock %}
+
+{% block content %}
+<a href="{{ url_for('patrimonio.actas') }}" class="small text-decoration-none"><i class="bi bi-arrow-left me-1"></i>Todas las actas</a>
+<div class="cabecera-pagina d-flex justify-content-between align-items-center gap-2 mt-2 mb-4">
+    <div>
+        <h2 class="fw-bold mb-1">Acta de entrega N° {{ a.numero_texto }}</h2>
+        {% if a.firmada_id %}<span class="badge text-bg-success">Firmada</span>{% else %}<span class="badge text-bg-warning">Pendiente de firma</span>{% endif %}
+    </div>
+    <div class="acciones">
+        <a href="{{ url_for('patrimonio.acta_pdf', id=a.id) }}" target="_blank" class="btn btn-dark"><i class="bi bi-printer me-1"></i>Imprimir acta (PDF)</a>
+    </div>
+</div>
+
+{% if not a.firmada_id %}
+<div class="alert alert-warning small"><i class="bi bi-info-circle me-1"></i>Imprime el acta y hazla firmar por quien entrega y quien recibe. Guarda el original firmado.</div>
+{% endif %}
+
+<div class="row g-3">
+    <div class="col-12 col-lg-4">
+        <div class="card shadow-sm">
+            <div class="card-header bg-dark text-white fw-semibold">Datos</div>
+            <div class="card-body">
+                <dl class="row small mb-0">
+                    <dt class="col-5 fw-normal text-muted">Fecha</dt><dd class="col-7">{{ a.fecha.strftime('%d/%m/%Y') }}</dd>
+                    <dt class="col-5 fw-normal text-muted">Recibe</dt><dd class="col-7 text-break"><a href="{{ url_for('patrimonio.ver_trabajador', id=a.trabajador_id) }}">{{ a.trabajador_nombre }}</a></dd>
+                    <dt class="col-5 fw-normal text-muted">DNI</dt><dd class="col-7">{{ a.trabajador_dni or '—' }}</dd>
+                    <dt class="col-5 fw-normal text-muted">Cargo / área</dt><dd class="col-7 text-break">{{ [a.trabajador_cargo, a.trabajador_area]|select|join(' · ') or '—' }}</dd>
+                    <dt class="col-5 fw-normal text-muted">Ubicación</dt><dd class="col-7 text-break">{{ a.ubicacion.etiqueta if a.ubicacion else 'La de cada bien' }}</dd>
+                    <dt class="col-5 fw-normal text-muted">Entrega</dt><dd class="col-7 text-break">{{ a.creado_por_nombre or '—' }}</dd>
+                    <dt class="col-5 fw-normal text-muted">Registrada</dt><dd class="col-7">{{ a.fecha_creacion.strftime('%d/%m/%Y %H:%M') }}</dd>
+                </dl>
+                {% if a.observaciones %}<div class="small mt-2 text-break" style="white-space: pre-line"><span class="text-muted">Observaciones:</span> {{ a.observaciones }}</div>{% endif %}
+            </div>
+        </div>
+    </div>
+    <div class="col-12 col-lg-8">
+        <div class="card shadow-sm">
+            <div class="card-header bg-dark text-white fw-semibold">Bienes entregados ({{ a.detalle|length }})</div>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0">
+                    <thead><tr><th>Código</th><th>Bien</th><th>Serie</th><th>Condición</th></tr></thead>
+                    <tbody>
+                        {% for d in a.detalle %}
+                        <tr>
+                            <td class="text-nowrap"><a href="{{ url_for('patrimonio.ver_bien', id=d.bien_id) }}" class="fw-semibold">{{ d.bien.codigo }}</a></td>
+                            <td>{{ d.bien.nombre }}{% if d.bien.marca or d.bien.modelo %}<div class="small text-muted">{{ d.bien.marca or '' }} {{ d.bien.modelo or '' }}</div>{% endif %}</td>
+                            <td class="small">{{ d.bien.serie or '—' }}</td>
+                            <td>{{ d.condicion }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

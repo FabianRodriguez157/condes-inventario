@@ -28,6 +28,7 @@
     </div>
     {% if b.editable %}
     <div class="acciones d-flex flex-column flex-md-row gap-2">
+        {% if b.situacion == 'disponible' and not b.responsable_id %}<a href="{{ url_for('patrimonio.nueva_entrega', bien=b.id) }}" class="btn btn-outline-dark"><i class="bi bi-box-arrow-right me-1"></i>Entregar</a>{% endif %}
         <a href="{{ url_for('patrimonio.etiquetas', bien=b.id) }}" class="btn btn-outline-dark"><i class="bi bi-qr-code me-1"></i>Etiqueta</a>
         <a href="{{ url_for('patrimonio.editar_bien', id=b.id) }}" class="btn btn-dark"><i class="bi bi-pencil me-1"></i>Editar</a>
     </div>
@@ -53,6 +54,13 @@
                 {{ dato('Modelo', b.modelo) }}
                 {{ dato('Número de serie', b.serie) }}
                 {{ dato('Ubicación', b.ubicacion.etiqueta) }}
+                <div class="col-6 col-md-4">
+                    <div class="small text-muted">Responsable</div>
+                    {% if b.responsable %}
+                    <div class="fw-semibold text-break"><a href="{{ url_for('patrimonio.ver_trabajador', id=b.responsable_id) }}">{{ b.responsable.nombre }}</a></div>
+                    <a href="{{ url_for('patrimonio.ultima_acta_bien', id=b.id) }}" class="small">Ver acta</a>
+                    {% else %}<div class="fw-semibold">—</div>{% endif %}
+                </div>
                 {{ dato('Código anterior', b.codigo_anterior) }}
                 {{ dato('Etiqueta impresa', b.etiqueta_impresa.strftime('%d/%m/%Y') if b.etiqueta_impresa else 'Pendiente') }}
             </div>

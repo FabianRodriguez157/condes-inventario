@@ -20,6 +20,11 @@
     </a>
 </li>
 <li class="nav-item">
+    <a class="nav-link {% if request.endpoint in ['patrimonio.trabajadores', 'patrimonio.ver_trabajador', 'patrimonio.nueva_entrega', 'patrimonio.actas', 'patrimonio.ver_acta'] %}active{% endif %}" href="{{ url_for('patrimonio.trabajadores') }}">
+        <i class="bi bi-person-badge me-1"></i>Responsables
+    </a>
+</li>
+<li class="nav-item">
     <a class="nav-link {% if request.endpoint == 'patrimonio.bandeja_ocs' %}active{% endif %}" href="{{ url_for('patrimonio.bandeja_ocs') }}">
         <i class="bi bi-pc-display me-1"></i>OCS
     </a>

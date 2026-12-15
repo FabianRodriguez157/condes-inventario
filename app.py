@@ -24,6 +24,7 @@ from routes.cli import registrar_comandos
 from routes.main import main_bp
 from routes.inventory import inventory_bp
 from routes.patrimonio import patrimonio_bp
+import routes.pat_responsables  # noqa: E402,F401  (agrega sus rutas al blueprint de Patrimonio)
 from routes.reports import reports_bp
 from routes.solicitudes import contar_pendientes, solicitudes_bp, solicitudes_para_salida
 import models.solicitud  # noqa: F401  (registra la tabla)
@@ -51,6 +52,7 @@ def _ensure_schema_columns():
             'comprobante_id': 'INTEGER REFERENCES pat_documentos(id)',
             'foto_id': 'INTEGER REFERENCES pat_documentos(id)',
             'etiqueta_impresa': 'TIMESTAMP',
+            'responsable_id': 'INTEGER REFERENCES pat_trabajadores(id)',
         },
         'pat_eventos': {
             'documento_id': 'INTEGER REFERENCES pat_documentos(id)',

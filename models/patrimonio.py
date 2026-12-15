@@ -35,6 +35,7 @@ TIPOS_EVENTO = {
     'ocs': ('Vinculado con OCS', 'bi-pc-display'),
     'ocs_desvinculo': ('Desvinculado de OCS', 'bi-x-circle'),
     'hardware': ('Cambio de hardware detectado', 'bi-cpu'),
+    'entrega': ('Entregado a un responsable', 'bi-person-check'),
 }
 
 # (nombre, prefijo del código patrimonial: PAT-COM-0001)
@@ -127,6 +128,7 @@ class PatBien(db.Model):
     comprobante_numero = db.Column(db.String(30), nullable=True)
     comprobante_id = db.Column(db.Integer, db.ForeignKey('pat_documentos.id'), nullable=True)
     foto_id = db.Column(db.Integer, db.ForeignKey('pat_documentos.id'), nullable=True)
+    responsable_id = db.Column(db.Integer, db.ForeignKey('pat_trabajadores.id'), nullable=True, index=True)
     etiqueta_impresa = db.Column(db.DateTime, nullable=True)  # última vez que se imprimió su etiqueta
     observaciones = db.Column(db.Text, nullable=True)
     creado_por_id = db.Column(db.Integer, db.ForeignKey('usuarios.id'), nullable=True)
@@ -137,6 +139,7 @@ class PatBien(db.Model):
     creado_por = db.relationship('Usuario')
     comprobante = db.relationship('PatDocumento', foreign_keys=[comprobante_id])
     foto = db.relationship('PatDocumento', foreign_keys=[foto_id])
+    responsable = db.relationship('PatTrabajador', back_populates='bienes')
     eventos = db.relationship('PatEvento', back_populates='bien', order_by='PatEvento.id.desc()')
     detectado = db.relationship('PatDetectado', back_populates='bien', uselist=False)
 
@@ -240,6 +243,71 @@ class PatDetectado(db.Model):
         if self.fabricante and self.modelo and self.modelo.lower().startswith(self.fabricante.lower()):
             return self.modelo  # «ASUS PRIME H510M», no «ASUS ASUS PRIME H510M»
         return ' '.join(x for x in (self.fabricante, self.modelo) if x)
+
+
+class PatTrabajador(db.Model):
+    """Persona que puede tener bienes a su cargo. No necesita cuenta en el sistema."""
+    __tablename__ = 'pat_trabajadores'
+
+    id = db.Column(db.Integer, primary_key=True)
+    nombre = db.Column(db.String(120), nullable=False)
+    dni = db.Column(db.String(12), unique=True, nullable=True)  # DNI o carné de extranjería
+    cargo = db.Column(db.String(80), nullable=True)
+    area = db.Column(db.String(80), nullable=True)
+    activo = db.Column(db.Boolean, default=True, nullable=False)
+    fecha_creacion = db.Column(db.DateTime, default=datetime.now, nullable=False)
+
+    bienes = db.relationship('PatBien', back_populates='responsable', order_by='PatBien.codigo')
+    actas = db.relationship('PatActa', back_populates='trabajador', order_by='PatActa.numero.desc()')
+
+    @property
+    def descripcion(self):
+        return ' · '.join(x for x in (self.cargo, self.area) if x)
+
+
+class PatActa(db.Model):
+    """Acta de entrega de uno o varios bienes a un trabajador. Se imprime en PDF para firmar."""
+    __tablename__ = 'pat_actas'
+
+    id = db.Column(db.Integer, primary_key=True)
+    numero = db.Column(db.Integer, unique=True, nullable=False)
+    tipo = db.Column(db.String(20), nullable=False, default='entrega')
+    trabajador_id = db.Column(db.Integer, db.ForeignKey('pat_trabajadores.id'), nullable=False, index=True)
+    ubicacion_id = db.Column(db.Integer, db.ForeignKey('pat_ubicaciones.id'), nullable=True)
+    fecha = db.Column(db.Date, nullable=False)  # día de la entrega
+    observaciones = db.Column(db.Text, nullable=True)
+    # Copia de los datos al emitirla: el acta impresa no cambia si después se edita el trabajador
+    trabajador_nombre = db.Column(db.String(120), nullable=False)
+    trabajador_dni = db.Column(db.String(12), nullable=True)
+    trabajador_cargo = db.Column(db.String(80), nullable=True)
+    trabajador_area = db.Column(db.String(80), nullable=True)
+    firmada_id = db.Column(db.Integer, db.ForeignKey('pat_documentos.id'), nullable=True)  # etapa 10
+    creado_por_id = db.Column(db.Integer, db.ForeignKey('usuarios.id'), nullable=True)
+    creado_por_nombre = db.Column(db.String(120), nullable=True)
+    fecha_creacion = db.Column(db.DateTime, default=datetime.now, nullable=False)
+
+    trabajador = db.relationship('PatTrabajador', back_populates='actas')
+    ubicacion = db.relationship('PatUbicacion')
+    firmada = db.relationship('PatDocumento')
+    detalle = db.relationship('PatActaBien', back_populates='acta', order_by='PatActaBien.orden',
+                              cascade='all, delete-orphan')
+
+    @property
+    def numero_texto(self):
+        return f'{self.numero:06d}'
+
+
+class PatActaBien(db.Model):
+    """Bien incluido en un acta, con su condición en ese momento."""
+    __tablename__ = 'pat_acta_bienes'
+
+    acta_id = db.Column(db.Integer, db.ForeignKey('pat_actas.id'), primary_key=True)
+    bien_id = db.Column(db.Integer, db.ForeignKey('pat_bienes.id'), primary_key=True, index=True)
+    orden = db.Column(db.Integer, nullable=False, default=0)
+    condicion = db.Column(db.String(20), nullable=False)
+
+    acta = db.relationship('PatActa', back_populates='detalle')
+    bien = db.relationship('PatBien')
 
 
 class PatEtiqueta(db.Model):
