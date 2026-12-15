@@ -1,6 +1,7 @@
 /* Lectura de códigos de barras y QR con la cámara, usando el lector que trae el navegador (BarcodeDetector).
  * Funciona en Chrome y Edge para Android, y en Chrome para PC con cámara. Necesita HTTPS (o localhost).
  * Uso: Escaner.abrir(texto => { ... })  — se cierra solo al leer el primer código.
+ *      Escaner.abrir(async texto => 'mensaje', { seguir: true })  — sigue leyendo y muestra el mensaje de cada código.
  */
 (function () {
     function motivo() {
@@ -24,7 +25,8 @@
         if (a.foco) a.foco.focus();
     }
 
-    async function abrir(alLeer) {
+    async function abrir(alLeer, opciones) {
+        const seguir = !!(opciones && opciones.seguir);
         if (abierto || motivo()) return;
         const capa = document.createElement('div');
         capa.setAttribute('role', 'dialog');
@@ -38,7 +40,7 @@
             '</div>' +
             '<div style="padding:1rem;text-align:center;color:#fff">' +
             '  <div data-estado class="mb-3">Abriendo la cámara…</div>' +
-            '  <button type="button" class="btn btn-light btn-lg w-100" data-cerrar style="max-width:420px">Cancelar</button>' +
+            '  <button type="button" class="btn btn-light btn-lg w-100" data-cerrar style="max-width:420px">' + (seguir ? 'Terminar' : 'Cancelar') + '</button>' +
             '</div>';
         document.body.appendChild(capa);
         document.body.style.overflow = 'hidden';
@@ -63,12 +65,23 @@
             video.srcObject = stream;
             await video.play();
             estado.textContent = 'Apunta al código de barras o QR';
+            let anterior = '', hasta = 0;  // en modo seguido, no repite el código que sigue frente a la cámara
             const buscar = async () => {
                 if (abierto !== sesion) return;
                 try {
                     const leidos = await detector.detect(video);
                     const texto = leidos.length ? (leidos[0].rawValue || '').trim() : '';
-                    if (texto) {
+                    if (texto && seguir) {
+                        if (texto !== anterior || Date.now() > hasta) {
+                            if (navigator.vibrate) navigator.vibrate(80);
+                            estado.textContent = 'Guardando…';
+                            const mensaje = await alLeer(texto);
+                            if (abierto !== sesion) return;
+                            estado.textContent = mensaje || 'Apunta al siguiente código';
+                        }
+                        anterior = texto;
+                        hasta = Date.now() + 3000;
+                    } else if (texto) {
                         if (navigator.vibrate) navigator.vibrate(80);
                         cerrar();
                         alLeer(texto);

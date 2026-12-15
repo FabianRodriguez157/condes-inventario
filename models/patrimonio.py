@@ -73,6 +73,7 @@ TIPOS_EVENTO = {
     'mantenimiento_envio': ('Enviado a mantenimiento', 'bi-wrench'),
     'mantenimiento_fin': ('Volvió de mantenimiento', 'bi-check2-circle'),
     'vencimientos': ('Vencimientos actualizados', 'bi-calendar-event'),
+    'inventario': ('Inventario físico', 'bi-clipboard-check'),
     'baja_solicitada': ('Baja solicitada', 'bi-hourglass-split'),
     'baja_aprobada': ('Dado de baja', 'bi-trash'),
     'baja_rechazada': ('Baja rechazada', 'bi-x-circle'),
@@ -425,6 +426,67 @@ def vencimientos_por_avisar():
     """Vencidos o por vencer pronto, de bienes que no están dados de baja."""
     return PatVencimiento.query.join(PatVencimiento.bien).filter(
         PatBien.situacion != 'baja', PatVencimiento.fecha <= date.today() + timedelta(days=DIAS_AVISO_VENCIMIENTO))
+
+
+pat_campana_ubicaciones = db.Table(
+    'pat_campana_ubicaciones',
+    db.Column('campana_id', db.Integer, db.ForeignKey('pat_campanas.id'), primary_key=True),
+    db.Column('ubicacion_id', db.Integer, db.ForeignKey('pat_ubicaciones.id'), primary_key=True),
+)
+
+
+class PatCampana(db.Model):
+    """Inventario físico de una sede o de un área."""
+    __tablename__ = 'pat_campanas'
+
+    id = db.Column(db.Integer, primary_key=True)
+    nombre = db.Column(db.String(240), nullable=False)
+    abierta = db.Column(db.Boolean, default=True, nullable=False, index=True)
+    fecha_apertura = db.Column(db.DateTime, default=datetime.now, nullable=False)
+    abierta_por_id = db.Column(db.Integer, db.ForeignKey('usuarios.id'), nullable=True)
+    abierta_por_nombre = db.Column(db.String(120), nullable=True)
+    fecha_cierre = db.Column(db.DateTime, nullable=True)
+    cerrada_por_id = db.Column(db.Integer, db.ForeignKey('usuarios.id'), nullable=True)
+    cerrada_por_nombre = db.Column(db.String(120), nullable=True)
+
+    ubicaciones = db.relationship('PatUbicacion', secondary=pat_campana_ubicaciones, order_by='PatUbicacion.area')
+    detalle = db.relationship('PatCampanaBien', back_populates='campana', cascade='all, delete-orphan')
+
+
+class PatCampanaBien(db.Model):
+    """Un bien dentro de un inventario físico: esperado ahí según el sistema, o encontrado sin esperarlo."""
+    __tablename__ = 'pat_campana_detalle'
+    __table_args__ = (db.UniqueConstraint('campana_id', 'bien_id', name='uq_pat_campana_bien'),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    campana_id = db.Column(db.Integer, db.ForeignKey('pat_campanas.id'), nullable=False)
+    bien_id = db.Column(db.Integer, db.ForeignKey('pat_bienes.id'), nullable=False, index=True)
+    esperado = db.Column(db.Boolean, nullable=False)
+    ubicacion_sistema_id = db.Column(db.Integer, db.ForeignKey('pat_ubicaciones.id'), nullable=False)
+    condicion_sistema = db.Column(db.String(20), nullable=False)
+    ubicacion_hallada_id = db.Column(db.Integer, db.ForeignKey('pat_ubicaciones.id'), nullable=True)  # vacía: sin contar
+    condicion_hallada = db.Column(db.String(20), nullable=True)  # solo si es distinta de la del sistema
+    nota = db.Column(db.String(200), nullable=True)
+    visto_en = db.Column(db.DateTime, nullable=True)
+    visto_por_nombre = db.Column(db.String(120), nullable=True)
+    ajustado_en = db.Column(db.DateTime, nullable=True)
+    ajustado_por_nombre = db.Column(db.String(120), nullable=True)
+
+    campana = db.relationship('PatCampana', back_populates='detalle')
+    bien = db.relationship('PatBien')
+    ubicacion_sistema = db.relationship('PatUbicacion', foreign_keys=[ubicacion_sistema_id])
+    ubicacion_hallada = db.relationship('PatUbicacion', foreign_keys=[ubicacion_hallada_id])
+
+    @property
+    def resultado(self):
+        if self.ubicacion_hallada_id is None:
+            return 'no_encontrado'
+        return 'encontrado' if self.ubicacion_hallada_id == self.ubicacion_sistema_id else 'otro_lugar'
+
+    @property
+    def tiene_ajuste(self):
+        """Se encontró, pero en otro lugar o en otra condición que la del sistema."""
+        return self.resultado == 'otro_lugar' or bool(self.condicion_hallada)
 
 
 class PatBaja(db.Model):

@@ -25,6 +25,7 @@ from routes.main import main_bp
 from routes.inventory import inventory_bp
 from routes.patrimonio import patrimonio_bp
 import routes.pat_bajas  # noqa: E402,F401
+import routes.pat_inventario  # noqa: E402,F401
 import routes.pat_mantenimiento  # noqa: E402,F401
 import routes.pat_reportes  # noqa: E402,F401
 import routes.pat_responsables  # noqa: E402,F401  (agrega sus rutas al blueprint de Patrimonio)

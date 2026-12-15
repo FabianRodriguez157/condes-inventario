@@ -22,6 +22,7 @@ from models.patrimonio import (
     PatActa,
     PatBaja,
     PatBien,
+    PatCampana,
     PatCategoria,
     PatDetectado,
     PatDocumento,
@@ -102,6 +103,7 @@ def panel():
         actas_pendientes=PatActa.query.filter(PatActa.firmada_id.is_(None)).count(),
         en_mantenimiento=activos.filter(PatBien.situacion == 'mantenimiento').count(),
         por_vencer=vencimientos_por_avisar().count(),
+        campanas=PatCampana.query.filter_by(abierta=True).order_by(PatCampana.id).all(),
     )
 
 

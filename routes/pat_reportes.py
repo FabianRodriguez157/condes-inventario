@@ -33,6 +33,7 @@ TIPOS_REPORTE = {
     'bajas': ('Bajas', 'Bienes dados de baja', 'Motivo'),
 }
 SIN_RESPONSABLE = 'Sin responsable'
+XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 MAX_FILAS_PDF = 2000  # un PDF más largo tarda demasiado; para eso está el Excel
 FILAS_EN_PANTALLA = 50
 
@@ -178,24 +179,32 @@ def _armar(f):
                 0, SIN_RESPONSABLE, '')
         return x.categoria_id, x.categoria.nombre, ''
 
+    unidad = ('servicio', 'servicios') if tipo == 'mantenimiento' else ('bien', 'bienes')
+    return agrupar_reporte(tipo, *TIPOS_REPORTE[tipo][1:], filas, clave, filtros=textos, unidad=unidad,
+                           costo_de=lambda x: (x.bien if tipo == 'bajas' else x).costo,
+                           por_grupos=tipo in ('responsable', 'ubicacion', 'mantenimiento'))
+
+
+def agrupar_reporte(tipo, titulo, agrupado_por, filas, clave, costo_de, por_grupos, filtros,
+                    unidad=('bien', 'bienes'), orden=None):
+    """Arma los datos que usan la pantalla, el Excel y el PDF. clave(fila) -> (id, nombre, dato adicional)."""
     grupos = {}
     for x in filas:
         id_grupo, nombre, extra = clave(x)
         grupo = grupos.setdefault(id_grupo, {'id': id_grupo, 'nombre': nombre, 'extra': extra, 'filas': [],
                                              'costo': Decimal(0), 'sin_costo': 0})
         grupo['filas'].append(x)
-        costo = (x.bien if tipo == 'bajas' else x).costo
+        costo = costo_de(x)
         if costo is None:
             grupo['sin_costo'] += 1
         else:
             grupo['costo'] += costo
-    ordenados = sorted(grupos.values(), key=lambda gr: (gr['nombre'] == SIN_RESPONSABLE, gr['nombre'].lower()))
+    ordenados = sorted(grupos.values(), key=orden or (
+        lambda gr: (gr['nombre'] == SIN_RESPONSABLE, gr['nombre'].lower())))
     return {
-        'tipo': tipo, 'titulo': TIPOS_REPORTE[tipo][1], 'agrupado_por': TIPOS_REPORTE[tipo][2],
-        'por_grupos': tipo in ('responsable', 'ubicacion', 'mantenimiento'),
-        'columnas': COLUMNAS.get(tipo, COLUMNAS_BIEN),
-        'unidad': ('servicio', 'servicios') if tipo == 'mantenimiento' else ('bien', 'bienes'),
-        'filtros': textos, 'filas': filas, 'grupos': ordenados, 'total': len(filas),
+        'tipo': tipo, 'titulo': titulo, 'agrupado_por': agrupado_por, 'por_grupos': por_grupos,
+        'columnas': COLUMNAS.get(tipo, COLUMNAS_BIEN), 'unidad': unidad,
+        'filtros': filtros, 'filas': filas, 'grupos': ordenados, 'total': len(filas),
         'costo': sum((gr['costo'] for gr in ordenados), Decimal(0)),
         'sin_costo': sum(gr['sin_costo'] for gr in ordenados),
     }
@@ -235,14 +244,14 @@ def excel_reporte(r):
     libro = Workbook()
     hoja = libro.active
     hoja.title = 'Detalle'
-    columnas = [(t, dato) for t, dato, _ in r['columnas'] if r['tipo'] in COLUMNAS or t != 'Marca y modelo']
+    columnas = ([('Resultado', None)] if r['tipo'] == 'inventario' else []) + [(t, dato) for t, dato, _ in r['columnas'] if r['tipo'] in COLUMNAS or t != 'Marca y modelo']
     _titulos(hoja, 1, [t for t, _ in columnas])
     anchos = [len(t) for t, _ in columnas]
     fila = 2
     for grupo in (r['grupos'] if r['por_grupos'] else [{'filas': r['filas']}]):
         for x in grupo['filas']:
             for i, (_, dato) in enumerate(columnas):
-                valor = dato(x)
+                valor = dato(x) if dato else grupo['nombre']
                 _celda(hoja, fila, i + 1, valor)
                 anchos[i] = max(anchos[i], len(str(valor or '')))
             fila += 1
@@ -393,7 +402,7 @@ def descargar_reporte(formato):
     if formato == 'excel':
         return send_file(
             excel_reporte(r), as_attachment=True, download_name=archivo.replace('.pdf', '.xlsx'),
-            mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+            mimetype=XLSX)
     respuesta = make_response(pdf_reporte(r, titulo))
     respuesta.headers['Content-Type'] = 'application/pdf'
     respuesta.headers['Content-Disposition'] = cabecera_pdf_inline(archivo)

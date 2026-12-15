@@ -1,0 +1,190 @@
+{% extends "patrimonio/base.html" %}
+{% block title %}Contando {{ c.nombre }} | Sistema de Inventario{% endblock %}
+
+{% block content %}
+<a href="{{ url_for('patrimonio.inventarios') }}" class="small text-decoration-none"><i class="bi bi-arrow-left me-1"></i>Inventario físico</a>
+<div class="cabecera-pagina mt-2 mb-3">
+    <h2 class="fw-bold mb-0">{{ c.nombre }}</h2>
+    <p class="text-muted mb-0">Pueden contar varias personas a la vez, cada una con su celular.</p>
+</div>
+
+<div class="row g-3">
+    <div class="col-12 col-lg-6">
+        <div class="card shadow-sm mb-3"><div class="card-body">
+            <div class="d-flex justify-content-between align-items-baseline mb-1">
+                <span><strong class="fs-4" id="vistos">{{ vistos }}</strong> de <span id="esperados">{{ esperados }}</span> contados</span>
+                <span class="small text-muted"><span id="extras">{{ extras }}</span> de otro lugar</span>
+            </div>
+            <div class="progress" style="height: 8px"><div class="progress-bar bg-success" id="barra" style="width: {{ (100 * vistos / esperados)|round(1) if esperados else 0 }}%"></div></div>
+
+            <div class="mt-3{% if c.ubicaciones|length == 1 %} d-none{% endif %}">
+                <label class="form-label small fw-semibold mb-1" for="lugar">Estoy en</label>
+                <select id="lugar" class="form-select">
+                    {% if c.ubicaciones|length > 1 %}<option value="">Elige el área</option>{% endif %}
+                    {% for u in c.ubicaciones %}<option value="{{ u.id }}">{{ u.etiqueta }}</option>{% endfor %}
+                </select>
+            </div>
+            <button type="button" class="btn btn-dark btn-lg w-100 mt-3 d-none" id="abrirCamara"><i class="bi bi-camera me-2"></i>Escanear con la cámara</button>
+            <div class="text-muted small mt-3 d-none" id="sinCamara"></div>
+            <form id="formCodigo" class="mt-3" action="#">
+                <label class="form-label small fw-semibold mb-1" for="codigo">Con lector de códigos o escribiéndolo</label>
+                <div class="input-group">
+                    <input type="text" id="codigo" class="form-control" maxlength="300" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Ej: PAT-COM-0001">
+                    <button type="submit" class="btn btn-dark">Contar</button>
+                </div>
+            </form>
+        </div></div>
+
+        <div class="alert alert-danger d-none" id="error" role="alert"></div>
+        <div class="card shadow-sm mb-3 d-none" id="ultimo" aria-live="polite"><div class="card-body">
+            <span class="badge" data-mensaje></span>
+            <div class="fw-semibold mt-1 text-break"><span data-codigo></span> · <span data-nombre></span></div>
+            <div class="small text-muted text-break" data-detalle></div>
+            <form class="row g-2 mt-1 align-items-end" id="formNota" action="#">
+                <div class="col-5"><label class="form-label small text-muted mb-1" for="condicion">Condición</label>
+                    <select id="condicion" class="form-select form-select-sm">{% for x in condiciones %}<option>{{ x }}</option>{% endfor %}</select></div>
+                <div class="col-7"><label class="form-label small text-muted mb-1" for="nota">Nota (opcional)</label>
+                    <input type="text" id="nota" class="form-control form-control-sm" maxlength="200"></div>
+                <div class="col-12"><button type="submit" class="btn btn-outline-dark btn-sm w-100" id="guardarNota">Guardar condición y nota</button></div>
+            </form>
+        </div></div>
+    </div>
+
+    <div class="col-12 col-lg-6">
+        <div class="card shadow-sm mb-3">
+            <div class="card-header bg-dark text-white fw-semibold">Faltan contar (<span id="cuantosFaltan">{{ faltan|length }}</span>)</div>
+            <div class="list-group list-group-flush" id="faltan" style="max-height: 420px; overflow-y: auto">
+                {% for d in faltan %}
+                <div class="list-group-item d-flex justify-content-between align-items-center gap-2" data-bien="{{ d.bien_id }}">
+                    <div class="text-break"><div><strong>{{ d.bien.codigo }}</strong> · {{ d.bien.nombre }}{% if d.bien.situacion == 'mantenimiento' %} <span class="badge text-bg-warning">En mantenimiento</span>{% endif %}</div>
+                        <div class="small text-muted">{{ [d.ubicacion_sistema.area if c.ubicaciones|length > 1 else '', ('Serie ' ~ d.bien.serie) if d.bien.serie else '', d.bien.responsable.nombre if d.bien.responsable else '']|select|join(' · ') }}</div></div>
+                    <button type="button" class="btn btn-outline-dark btn-sm text-nowrap" data-contar="{{ d.bien.codigo }}">Lo vi</button>
+                </div>
+                {% endfor %}
+            </div>
+            <div class="card-body text-muted small{% if faltan %} d-none{% endif %}" id="sinFaltantes">{{ 'Ya se contaron todos los bienes esperados.' if esperados else 'El sistema no tiene bienes en este lugar. Puedes escanear los que encuentres.' }}</div>
+            <div class="card-footer small text-muted">«Lo vi» sirve para los bienes que no tienen etiqueta.</div>
+        </div>
+
+        {% if ultimos %}
+        <div class="card shadow-sm mb-3">
+            <div class="card-header bg-dark text-white fw-semibold">Últimos contados</div>
+            <div class="list-group list-group-flush">
+                {% for d in ultimos %}
+                <div class="list-group-item d-flex justify-content-between align-items-center gap-2">
+                    <div class="text-break"><div><strong>{{ d.bien.codigo }}</strong> · {{ d.bien.nombre }}</div>
+                        <div class="small text-muted">{{ d.visto_en.strftime('%H:%M') }} · {{ d.visto_por_nombre }}{% if d.resultado == 'otro_lugar' %} · Según el sistema: {{ d.ubicacion_sistema.etiqueta }}{% endif %}{% if d.condicion_hallada %} · {{ d.condicion_hallada }}{% endif %}{% if d.nota %} · {{ d.nota }}{% endif %}</div></div>
+                    <form method="POST" action="{{ url_for('patrimonio.quitar_contado', id=d.id) }}"><button type="submit" class="btn btn-outline-secondary btn-sm">Quitar</button></form>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
+
+        <div class="d-flex flex-column flex-md-row justify-content-end gap-2">
+            {% if not vistos and not extras %}<form method="POST" action="{{ url_for('patrimonio.descartar_inventario', id=c.id) }}" id="formDescartar"><button type="submit" class="btn btn-outline-secondary w-100">Descartar</button></form>{% endif %}
+            <form method="POST" action="{{ url_for('patrimonio.cerrar_inventario', id=c.id) }}" id="formCerrar"><button type="submit" class="btn btn-dark w-100"><i class="bi bi-check2-all me-1"></i>Terminar y ver diferencias</button></form>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/escaner.js', v=version_escaner) }}"></script>
+<script>
+(function () {
+    const $ = id => document.getElementById(id);
+    const lugar = $('lugar'), campo = $('codigo'), ultimo = $('ultimo'), clave = 'inventario-{{ c.id }}';
+    let actual = null;
+
+    // Se recuerda el área elegida por si se recarga la página
+    try { if (!lugar.value) lugar.value = sessionStorage.getItem(clave) || ''; } catch (e) { /* sin almacenamiento */ }
+    lugar.addEventListener('change', () => { mostrarError(''); try { sessionStorage.setItem(clave, lugar.value); } catch (e) { /* igual */ } });
+
+    function mostrarError(texto) {
+        $('error').textContent = texto;
+        $('error').classList.toggle('d-none', !texto);
+    }
+
+    async function enviar(url, datos) {
+        const f = new FormData();
+        f.append('_csrf', {{ csrf_token()|tojson }});
+        for (const k in datos) f.append(k, datos[k]);
+        let r;
+        try { r = await fetch(url, { method: 'POST', body: f }); } catch (e) { return { error: 'Sin conexión: no se guardó. Vuelve a intentarlo.' }; }
+        if (!(r.headers.get('content-type') || '').includes('json')) return { error: 'No se guardó. Recarga la página y vuelve a ingresar si te lo pide.' };
+        return r.json();
+    }
+
+    async function contar(codigo) {
+        codigo = (codigo || '').trim();
+        if (!codigo) return '';
+        if (!lugar.value) {
+            mostrarError('Primero elige en qué área estás.');
+            lugar.focus();
+            return 'Primero elige en qué área estás.';
+        }
+        const d = await enviar('{{ url_for("patrimonio.contar_bien", id=c.id) }}', { codigo, ubicacion: lugar.value });
+        mostrarError(d.error || '');
+        if (d.error) { ultimo.classList.add('d-none'); return d.error; }
+        actual = d.id;
+        ultimo.classList.remove('d-none');
+        const insignia = ultimo.querySelector('[data-mensaje]');
+        insignia.textContent = d.mensaje;
+        insignia.className = 'badge text-wrap text-start text-bg-' + d.color;
+        for (const k of ['codigo', 'nombre', 'detalle']) ultimo.querySelector('[data-' + k + ']').textContent = d[k];
+        $('condicion').value = d.condicion;
+        $('nota').value = d.nota;
+        $('guardarNota').textContent = 'Guardar condición y nota';
+        $('vistos').textContent = d.vistos;
+        $('esperados').textContent = d.esperados;
+        $('extras').textContent = d.extras;
+        $('barra').style.width = (d.esperados ? 100 * d.vistos / d.esperados : 0) + '%';
+        $('cuantosFaltan').textContent = d.esperados - d.vistos;
+        const fila = document.querySelector('[data-bien="' + d.bien + '"]');
+        if (fila) fila.remove();
+        if ($('formDescartar')) $('formDescartar').remove();
+        $('sinFaltantes').classList.toggle('d-none', d.esperados !== d.vistos);
+        return d.codigo + ' · ' + d.nombre + '. ' + d.mensaje;
+    }
+
+    $('formCodigo').addEventListener('submit', async ev => {
+        ev.preventDefault();
+        const texto = campo.value;
+        campo.value = '';
+        await contar(texto);
+        campo.focus();
+    });
+    $('faltan').addEventListener('click', async ev => {
+        const b = ev.target.closest('[data-contar]');
+        if (!b) return;
+        b.disabled = true;
+        await contar(b.dataset.contar);
+        b.disabled = false;
+    });
+    $('formNota').addEventListener('submit', async ev => {
+        ev.preventDefault();
+        const d = await enviar('{{ url_for("patrimonio.anotar_contado", id=0) }}'.replace(/0$/, actual), { condicion: $('condicion').value, nota: $('nota').value });
+        mostrarError(d.error || '');
+        $('guardarNota').textContent = d.error ? 'Guardar condición y nota' : 'Guardado';
+    });
+    for (const id of ['condicion', 'nota']) $(id).addEventListener('input', () => { $('guardarNota').textContent = 'Guardar condición y nota'; });
+    $('formCerrar').addEventListener('submit', ev => {
+        const n = +$('cuantosFaltan').textContent;
+        if (!confirm((n ? 'Quedan ' + n + ' sin contar: figurarán como no encontrados. ' : '') + '¿Terminar el inventario? Después no se puede seguir contando.')) ev.preventDefault();
+    });
+
+    if (Escaner.disponible()) {
+        $('abrirCamara').classList.remove('d-none');
+        $('abrirCamara').addEventListener('click', () => {
+            if (!lugar.value) return void contar('-');
+            Escaner.abrir(contar, { seguir: true });
+        });
+    } else {
+        $('sinCamara').textContent = Escaner.motivo() + ' Puedes usar un lector de códigos o escribirlo.';
+        $('sinCamara').classList.remove('d-none');
+    }
+    if (!matchMedia('(pointer: coarse)').matches) campo.focus();
+})();
+</script>
+{% endblock %}

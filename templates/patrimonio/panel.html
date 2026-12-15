@@ -7,11 +7,17 @@
         <p class="text-muted mb-0">Bienes de la empresa, controlados uno por uno.</p>
     </div>
     <div class="acciones d-flex gap-2">
+        <a href="{{ url_for('patrimonio.inventarios') }}" class="btn btn-outline-dark btn-sm"><i class="bi bi-clipboard-check me-1"></i>Inventario físico</a>
         <a href="{{ url_for('patrimonio.bienes') }}" class="btn btn-outline-dark btn-sm"><i class="bi bi-box-seam me-1"></i>Ver bienes</a>
         <a href="{{ url_for('patrimonio.nuevo_bien') }}" class="btn btn-dark btn-sm"><i class="bi bi-plus-lg me-1"></i>Registrar bien</a>
     </div>
 </div>
 
+{% for c in campanas %}
+<a href="{{ url_for('patrimonio.ver_inventario', id=c.id) }}" class="alert alert-info d-flex justify-content-between align-items-center text-decoration-none">
+    <span><i class="bi bi-clipboard-check me-1"></i>Inventario físico abierto: {{ c.nombre }}</span><i class="bi bi-chevron-right"></i>
+</a>
+{% endfor %}
 {% if bajas_pendientes %}
 <a href="{{ url_for('patrimonio.bajas') }}" class="alert alert-warning d-flex justify-content-between align-items-center text-decoration-none">
     <span><i class="bi bi-hourglass-split me-1"></i>{{ bajas_pendientes }} {{ 'solicitud de baja por resolver' if bajas_pendientes == 1 else 'solicitudes de baja por resolver' }}</span><i class="bi bi-chevron-right"></i>

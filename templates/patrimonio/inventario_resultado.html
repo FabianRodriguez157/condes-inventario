@@ -1,0 +1,90 @@
+{% extends "patrimonio/base.html" %}
+{% block title %}Resultado de {{ c.nombre }} | Sistema de Inventario{% endblock %}
+
+{% macro cambios(d) %}
+{% if d.ubicacion_hallada_id != d.ubicacion_sistema_id %}<div class="small"><span class="text-muted">Ubicación:</span> {{ d.ubicacion_sistema.etiqueta }} <i class="bi bi-arrow-right text-muted" aria-label="cambia a"></i> <strong>{{ d.ubicacion_hallada.etiqueta }}</strong></div>{% endif %}
+{% if d.condicion_hallada %}<div class="small"><span class="text-muted">Condición:</span> {{ d.condicion_sistema }} <i class="bi bi-arrow-right text-muted" aria-label="cambia a"></i> <strong>{{ d.condicion_hallada }}</strong></div>{% endif %}
+{% if d.nota %}<div class="small text-muted">Nota: {{ d.nota }}</div>{% endif %}
+{% endmacro %}
+
+{% block content %}
+<a href="{{ url_for('patrimonio.inventarios') }}" class="small text-decoration-none"><i class="bi bi-arrow-left me-1"></i>Inventario físico</a>
+<div class="cabecera-pagina d-flex justify-content-between align-items-center gap-2 mt-2 mb-3">
+    <div>
+        <h2 class="fw-bold mb-0">{{ c.nombre }}</h2>
+        <p class="text-muted mb-0">Cerrado el {{ c.fecha_cierre.strftime('%d/%m/%Y %H:%M') }} por {{ c.cerrada_por_nombre or '—' }}</p>
+    </div>
+    {% if total %}
+    <div class="acciones d-flex gap-2">
+        <a href="{{ url_for('patrimonio.reporte_inventario', id=c.id, formato='excel') }}" class="btn btn-dark"><i class="bi bi-file-earmark-spreadsheet me-1"></i>Excel</a>
+        <a href="{{ url_for('patrimonio.reporte_inventario', id=c.id, formato='pdf') }}" target="_blank" class="btn btn-outline-dark"><i class="bi bi-file-earmark-pdf me-1"></i>PDF</a>
+    </div>
+    {% endif %}
+</div>
+
+<div class="row g-3 mb-3">
+    {% for titulo, n, alerta in [('Esperados', esperados, false), ('Contados', vistos, false), ('No encontrados', no_encontrados|length, true), ('De otro lugar', extras, true)] %}
+    <div class="col-6 col-lg-3"><div class="card shadow-sm h-100{% if alerta and n %} border-warning{% endif %}"><div class="card-body py-2">
+        <span class="small text-muted">{{ titulo }}</span><p class="fs-4 fw-bold mb-0">{{ n }}</p>
+    </div></div></div>
+    {% endfor %}
+</div>
+
+{% if not no_encontrados and not por_ajustar and not ajustados %}
+<div class="alert alert-success">Todo coincide con el sistema.</div>
+{% endif %}
+
+{% if por_ajustar %}
+<form method="POST" action="{{ url_for('patrimonio.ajustar_inventario', id=c.id) }}" class="card shadow-sm mb-3" id="formAjustar">
+    <div class="card-header bg-dark text-white fw-semibold d-flex justify-content-between align-items-center"><span>Por ajustar ({{ por_ajustar|length }})</span><button type="button" class="btn btn-sm btn-outline-light py-0" id="marcarTodos">Marcar todos</button></div>
+    <div class="list-group list-group-flush">
+        {% for d in por_ajustar %}
+        <label class="list-group-item d-flex gap-3 align-items-start">
+            <input type="checkbox" class="form-check-input mt-1" name="detalle" value="{{ d.id }}">
+            <span class="text-break"><span><strong>{{ d.bien.codigo }}</strong> · {{ d.bien.nombre }}{% if d.bien.responsable %} <span class="small text-muted">(a cargo de {{ d.bien.responsable.nombre }})</span>{% endif %}</span>{{ cambios(d) }}</span>
+        </label>
+        {% endfor %}
+    </div>
+    <div class="card-footer d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2">
+        <span class="small text-muted">Al aplicar, el sistema toma lo que encontraste. Si prefieres devolver el bien a su lugar, no lo marques.</span>
+        <button type="submit" class="btn btn-dark text-nowrap">Aplicar los marcados</button>
+    </div>
+</form>
+{% endif %}
+
+{% if no_encontrados %}
+<div class="card shadow-sm mb-3">
+    <div class="card-header bg-dark text-white fw-semibold">No encontrados ({{ no_encontrados|length }})</div>
+    <div class="list-group list-group-flush">
+        {% for d in no_encontrados %}
+        <a href="{{ url_for('patrimonio.ver_bien', id=d.bien_id) }}" class="list-group-item list-group-item-action text-break">
+            <div><strong>{{ d.bien.codigo }}</strong> · {{ d.bien.nombre }}{% if d.bien.situacion in ['mantenimiento', 'baja', 'baja_solicitada'] %} <span class="badge text-bg-{{ d.bien.situacion_color }}">{{ d.bien.situacion_etiqueta }}</span>{% endif %}</div>
+            <div class="small text-muted">{{ d.ubicacion_sistema.etiqueta }}{% if d.bien.responsable %} · A cargo de {{ d.bien.responsable.nombre }}{% endif %}</div>
+        </a>
+        {% endfor %}
+    </div>
+    <div class="card-footer small text-muted">El sistema no los cambia. Búscalos o pregunta a su responsable; si se perdieron, solicita la baja desde su ficha.</div>
+</div>
+{% endif %}
+
+{% for titulo, filas in [('Ajustes aplicados', ajustados), ('Encontrados con nota', con_nota)] if filas %}
+<div class="card shadow-sm mb-3">
+    <div class="card-header bg-dark text-white fw-semibold">{{ titulo }} ({{ filas|length }})</div>
+    <div class="list-group list-group-flush">
+        {% for d in filas %}
+        <a href="{{ url_for('patrimonio.ver_bien', id=d.bien_id) }}" class="list-group-item list-group-item-action text-break"><div><strong>{{ d.bien.codigo }}</strong> · {{ d.bien.nombre }}</div>{{ cambios(d) }}{% if d.ajustado_en %}<div class="small text-muted">{{ d.ajustado_en.strftime('%d/%m/%Y %H:%M') }} · {{ d.ajustado_por_nombre }}</div>{% endif %}</a>
+        {% endfor %}
+    </div>
+</div>
+{% endfor %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+const todos = document.getElementById('marcarTodos');
+if (todos) todos.addEventListener('click', () => {
+    const casillas = [...document.querySelectorAll('#formAjustar [name=detalle]')], marcar = casillas.some(x => !x.checked);
+    casillas.forEach(x => { x.checked = marcar; });
+});
+</script>
+{% endblock %}

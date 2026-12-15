@@ -22,7 +22,7 @@ from PIL import Image  # noqa: E402
 from app import app  # noqa: E402
 from models.insumo import Catalogo, db  # noqa: E402
 from models.patrimonio import (  # noqa: E402
-    PatBaja, PatActa, PatActaBien, PatBien, PatCategoria, PatDetectado, PatDocumento, PatEtiqueta, PatEvento, PatMantenimiento, PatTrabajador, PatVencimiento, PatUbicacion, migrar_eventos_de_alta)
+    PatBaja, PatCampana, PatCampanaBien, PatActa, PatActaBien, PatBien, PatCategoria, PatDetectado, PatDocumento, PatEtiqueta, PatEvento, PatMantenimiento, PatTrabajador, PatVencimiento, PatUbicacion, migrar_eventos_de_alta)
 from models.usuario import ROLES_USUARIO, Usuario  # noqa: E402
 from routes import ocs  # noqa: E402
 from routes.compresion import comprimir_comprobantes, estado_almacenamiento  # noqa: E402
@@ -66,6 +66,9 @@ class PatrimonioTest(unittest.TestCase):
             PatEtiqueta.query.delete()
             PatDetectado.query.delete()
             PatActaBien.query.delete()
+            PatCampanaBien.query.delete()
+            db.session.execute(db.text('DELETE FROM pat_campana_ubicaciones'))
+            PatCampana.query.delete()
             PatBaja.query.delete()
             PatMantenimiento.query.delete()
             PatVencimiento.query.delete()
@@ -1523,13 +1526,131 @@ class MantenimientoTest(ReporteTest):
         self.assertIn('No hay servicios', self.pedir('', tipo='mantenimiento', hasta='2020-01-01').get_data(as_text=True))
 
 
+class InventarioTest(MantenimientoTest):
+    """Etapa 15: inventario físico, diferencias y ajustes."""
+
+    def setUp(self):
+        super().setUp()
+        with app.app_context():
+            otra = PatUbicacion(tipo='sede', nombre='Sede Base', area='Almacén')
+            lejos = PatUbicacion(tipo='obra', nombre='Obra Norte')
+            db.session.add_all([otra, lejos])
+            db.session.commit()
+            self.otra, self.lejos = otra.id, lejos.id
+
+    def abrir(self, alcance):
+        html = self.enviar('/inventarios', 'logistica', alcance=alcance)[1]
+        with app.app_context():
+            c = PatCampana.query.order_by(PatCampana.id.desc()).first()
+            return (c.id if c else None), html
+
+    def contar(self, cid, codigo, ubicacion=None):
+        r = self.cliente('logistica').post(f'/patrimonio/inventarios/{cid}/contar', data={
+            '_csrf': 't', 'codigo': codigo, 'ubicacion': ubicacion or self.sede})
+        return r.get_json()
+
+    def fila(self, bid):
+        with app.app_context():
+            d = PatCampanaBien.query.filter_by(bien_id=bid).order_by(PatCampanaBien.id.desc()).first()
+            return d and (d.id, d.resultado, d.esperado)
+
+    def test_recorrido_completo(self):
+        laptop = self.crear(serie='PF1')
+        perdida = self.crear(nombre='Tablet')
+        movida = self.crear(nombre='Silla', categoria_id=self.mob, ubicacion_id=self.otra)
+        ajena = self.crear(nombre='Taladro', ubicacion_id=self.lejos)
+        cid, html = self.abrir(f's:{self.sede}')
+        self.assertIn('se esperan 3 bien', html)
+        self.assertIn('Ya hay un inventario abierto', self.abrir(f'u:{self.otra}')[1])
+        d = self.contar(cid, 'https://x.pe/patrimonio/b/PAT-COM-0001')
+        self.assertEqual((d['mensaje'], d['vistos'], d['esperados']), ('Encontrado', 1, 3))
+        self.assertEqual(self.contar(cid, 'pf1')['mensaje'], 'Ya estaba contado')
+        self.assertIn('Según el sistema está en Sede Base — Almacén', self.contar(cid, 'PAT-MOB-0001')['mensaje'])
+        self.assertEqual(self.contar(cid, 'PAT-COM-0003')['extras'], 1)
+        self.assertIn('no está registrado', self.contar(cid, 'NADA')['error'])
+        self.assertIn('en qué área', self.contar(cid, 'PF1', self.lejos)['error'])
+        # Condición distinta
+        r = self.cliente('logistica').post(f'/patrimonio/inventarios/contados/{self.fila(laptop)[0]}',
+                                           data={'_csrf': 't', 'condicion': 'Malo', 'nota': 'Pantalla rota'})
+        self.assertEqual(r.get_json(), {'ok': True})
+        html = self.enviar(f'/inventarios/{cid}/cerrar', 'logistica')[1]
+        self.assertIn('No encontrados (1)', html)
+        self.assertIn('Por ajustar (3)', html)
+        self.assertEqual(self.historial(perdida)[-1][0], 'inventario')
+        self.assertIn('ya se cerró', self.contar(cid, 'PF1')['error'])
+        with app.app_context():  # nada cambia hasta aplicar
+            self.assertEqual(db.session.get(PatBien, movida).ubicacion_id, self.otra)
+        html = self.enviar(f'/inventarios/{cid}/ajustar', 'logistica',
+                           detalle=[self.fila(laptop)[0], self.fila(movida)[0], self.fila(perdida)[0]])[1]
+        self.assertIn('Se aplicaron 2 ajuste(s)', html)
+        self.assertIn('Por ajustar (1)', html)
+        with app.app_context():
+            self.assertEqual(db.session.get(PatBien, movida).ubicacion_id, self.sede)
+            self.assertEqual(db.session.get(PatBien, laptop).condicion, 'Malo')
+            self.assertEqual(db.session.get(PatBien, ajena).ubicacion_id, self.lejos)
+        self.assertEqual(self.historial(movida)[-1][2][0]['campo'], 'Ubicación')
+        # Reporte
+        r = self.cliente('logistica').get(f'/patrimonio/inventarios/{cid}/reporte/excel')
+        hoja = list(load_workbook(io.BytesIO(r.data))['Detalle'].values)
+        self.assertEqual([(f[0], f[2]) for f in hoja[1:]], [
+            ('No encontrado', 'Tablet'), ('Encontrado en otro lugar', 'Taladro'),
+            ('Encontrado en otro lugar', 'Silla'), ('Encontrado', 'Laptop')])
+        self.assertEqual(self.cliente('logistica').get(f'/patrimonio/inventarios/{cid}/reporte/pdf').mimetype, 'application/pdf')
+
+    def test_cambios_durante_el_conteo(self):
+        a, b, c = self.crear(), self.crear(nombre='Mouse'), self.crear(nombre='Cable')
+        cid, _ = self.abrir(f'u:{self.sede}')
+        self.enviar('/movimientos/traslado', 'logistica', bien=a, fecha=date.today().isoformat(), motivo='Uso', ubicacion=self.lejos)
+        self.solicitar(b)
+        self.resolver('aprobada')
+        self.assertIn('dado de baja', self.contar(cid, 'PAT-COM-0002')['error'])
+        self.contar(cid, 'PAT-COM-0003')
+        self.assertIn('Todo coincide', self.enviar(f'/inventarios/{cid}/cerrar')[1])  # no son faltantes
+
+    def test_ajuste_de_un_bien_que_cambio(self):
+        a = self.crear(ubicacion_id=self.lejos)
+        cid, _ = self.abrir(f'u:{self.sede}')
+        self.contar(cid, 'PAT-COM-0001')
+        self.enviar(f'/inventarios/{cid}/cerrar')
+        self.enviar('/movimientos/traslado', 'logistica', bien=a, fecha=date.today().isoformat(), motivo='Uso', ubicacion=self.otra)
+        self.assertIn('cambiaron después del conteo: PAT-COM-0001',
+                      self.enviar(f'/inventarios/{cid}/ajustar', detalle=self.fila(a)[0])[1])
+        with app.app_context():
+            self.assertEqual(db.session.get(PatBien, a).ubicacion_id, self.otra)
+
+    def test_quitar_y_descartar(self):
+        a, ajena = self.crear(), self.crear(ubicacion_id=self.lejos)
+        cid, _ = self.abrir(f'u:{self.sede}')
+        for n in (1, 2):
+            self.contar(cid, f'PAT-COM-000{n}')
+        self.assertIn('Solo se descarta', self.enviar(f'/inventarios/{cid}/descartar')[1])
+        self.enviar(f'/inventarios/contados/{self.fila(a)[0]}/quitar')
+        self.enviar(f'/inventarios/contados/{self.fila(ajena)[0]}/quitar')
+        self.assertEqual(self.fila(a)[1:], ('no_encontrado', True))
+        self.assertIsNone(self.fila(ajena))
+        self.assertIn('Se descartó', self.enviar(f'/inventarios/{cid}/descartar')[1])
+        with app.app_context():
+            self.assertEqual((PatCampana.query.count(), PatCampanaBien.query.count()), (0, 0))
+
+    def test_paginas_y_acceso(self):
+        self.crear()
+        self.assertIn('Elige la sede', self.enviar('/inventarios', alcance='x:1')[1])
+        cid, html = self.abrir(f'u:{self.sede}')
+        self.assertIn('Faltan contar', html)
+        c = self.cliente('logistica')
+        self.assertIn('Inventario físico abierto', c.get('/patrimonio').get_data(as_text=True))
+        self.assertIn('0 de 1 contados', c.get('/patrimonio/inventarios').get_data(as_text=True))
+        self.assertEqual(c.get(f'/patrimonio/inventarios/{cid}/reporte/pdf').status_code, 404)
+        self.assertEqual(self.cliente('residente').get('/patrimonio/inventarios').status_code, 403)
+
+
 
 # OcsTest y BoletaCompartidaTest reutilizan la preparación y las ayudas de PatrimonioTest, pero no repiten sus pruebas
 for _nombre in [n for n in vars(PatrimonioTest) if n.startswith('test_')]:
     setattr(OcsTest, _nombre, None)
     setattr(BoletaCompartidaTest, _nombre, None)
     setattr(EntregaTest, _nombre, None)
-for _clase in (MantenimientoTest, ReporteTest, MovimientoTest, BajaTest):  # primero las que heredan de otra
+for _clase in (InventarioTest, MantenimientoTest, ReporteTest, MovimientoTest, BajaTest):  # primero las que heredan de otra
     for _nombre in [n for n in dir(_clase.__mro__[1]) if n.startswith('test_') and n not in vars(_clase)]:
         setattr(_clase, _nombre, None)
 
