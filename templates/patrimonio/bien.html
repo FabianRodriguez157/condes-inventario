@@ -69,6 +69,15 @@
                     <a href="{{ url_for('patrimonio.ver_documento', id=b.comprobante_id) }}" target="_blank" class="btn btn-outline-dark btn-sm"><i class="bi {{ 'bi-file-earmark-pdf' if b.comprobante.es_pdf else 'bi-file-earmark-image' }} me-1"></i>Ver comprobante</a>
                 </div>
                 {% endif %}
+                {% if misma_boleta %}
+                <div class="col-12">
+                    <div class="small text-muted mb-1">Otros bienes del comprobante {{ b.comprobante_numero }} ({{ misma_boleta|length }})</div>
+                    <div class="d-flex flex-wrap gap-1">
+                        {% for o in misma_boleta[:30] %}<a href="{{ url_for('patrimonio.ver_bien', id=o.id) }}" class="badge text-bg-light border text-decoration-none text-wrap text-start">{{ o.codigo }} · {{ o.nombre }}</a>{% endfor %}
+                        {% if misma_boleta|length > 30 %}<a href="{{ url_for('patrimonio.bienes', q=b.comprobante_numero) }}" class="badge text-bg-light border">y {{ misma_boleta|length - 30 }} más</a>{% endif %}
+                    </div>
+                </div>
+                {% endif %}
                 <div class="col-12">
                     <div class="small text-muted">Observaciones</div>
                     <div class="text-break" style="white-space: pre-line">{{ b.observaciones or '—' }}</div>

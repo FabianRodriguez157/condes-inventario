@@ -109,7 +109,7 @@ def bienes():
             consulta = consulta.filter(or_(*(
                 col.icontains(palabra, autoescape=True) for col in (
                     PatBien.codigo, PatBien.nombre, PatBien.marca, PatBien.modelo,
-                    PatBien.serie, PatBien.codigo_anterior))))
+                    PatBien.serie, PatBien.codigo_anterior, PatBien.comprobante_numero))))
     if f['categoria']:
         consulta = consulta.filter(PatBien.categoria_id == f['categoria'])
     if f['ubicacion']:
@@ -296,6 +296,56 @@ def _adjuntar(bien, documentos, detalle=None):
         registrar_evento(bien, tipo, g.usuario, detalle=detalle, documento=documento)
 
 
+def misma_boleta(numero, proveedor, excluir_ids=()):
+    """Otros bienes con el mismo N° de comprobante. Si los dos tienen proveedor, debe ser el mismo
+    (dos proveedores pueden usar el mismo número de boleta)."""
+    if not numero:
+        return []
+    consulta = PatBien.query.filter(func.upper(PatBien.comprobante_numero) == numero.strip().upper())
+    if excluir_ids:
+        consulta = consulta.filter(PatBien.id.notin_(list(excluir_ids)))
+    proveedor = (proveedor or '').strip().lower()
+    return [b for b in consulta.order_by(PatBien.codigo).all()
+            if not (proveedor and b.proveedor and b.proveedor.strip().lower() != proveedor)]
+
+
+def _compartir_comprobante(bienes, datos, documentos):
+    """Una boleta suele traer varios bienes distintos: se sube una vez y la usan todos.
+
+    - Sin archivo nuevo: si otro bien con el mismo N° ya tiene la boleta, se usa esa.
+    - Con archivo nuevo: los bienes con el mismo N° que aún no tenían archivo también lo reciben.
+    Devuelve un mensaje para el usuario, o None.
+    """
+    numero = datos.get('comprobante_numero')
+    db.session.flush()  # para conocer los id de los bienes nuevos
+    otros = misma_boleta(numero, datos.get('proveedor'), {b.id for b in bienes})
+    if not otros:
+        return None
+    if 'comprobante' in documentos:
+        documento, completados = documentos['comprobante'], []
+        for b in otros:
+            if b.comprobante_id is None and b.editable:
+                b.comprobante = documento
+                registrar_evento(b, 'compra', g.usuario, documento=documento,
+                                 detalle=f'Mismo comprobante {numero}, subido en {bienes[0].codigo}.')
+                completados.append(b.codigo)
+        if completados:
+            return (f'El comprobante también quedó en {len(completados)} bien(es) con el mismo número: '
+                    f'{", ".join(completados[:5])}{"…" if len(completados) > 5 else ""}.')
+        return None
+    con_archivo = [b for b in otros if b.comprobante_id]
+    if len({b.comprobante_id for b in con_archivo}) != 1:
+        return None  # ninguno lo tiene, o hay archivos distintos: no se adivina
+    origen, usados = con_archivo[0], 0
+    for bien in bienes:
+        if bien.comprobante_id is None:
+            bien.comprobante = origen.comprobante
+            registrar_evento(bien, 'compra', g.usuario, documento=origen.comprobante,
+                             detalle=f'Mismo comprobante {numero}, ya subido en {origen.codigo}.')
+            usados += 1
+    return f'Se usó el comprobante {numero} que ya estaba en {origen.codigo}.' if usados else None
+
+
 def _confirmar(documentos):
     """Commit; si falla, no deja en el disco archivos que nadie usa."""
     nombres = [d.archivo for d in documentos.values()]
@@ -375,12 +425,15 @@ def nuevo_bien():
                 registrar_evento(bien, 'alta', g.usuario)
                 _adjuntar(bien, documentos)
                 bienes_nuevos.append(bien)
+            aviso_boleta = _compartir_comprobante(bienes_nuevos, datos, documentos)
             _confirmar(documentos)
             if len(bienes_nuevos) == 1:
                 flash(f'Se registró "{bien.nombre}" con el código {bien.codigo}.', 'success')
             else:
                 flash(f'Se registraron {len(bienes_nuevos)} bienes "{bien.nombre}": '
                       f'del {bienes_nuevos[0].codigo} al {bien.codigo}.', 'success')
+            if aviso_boleta:
+                flash(aviso_boleta, 'info')
             if request.form.get('accion') == 'otro' and detectado:
                 return redirect(url_for('patrimonio.bandeja_ocs'))
             if request.form.get('accion') == 'otro' and etiqueta:
@@ -400,7 +453,9 @@ def nuevo_bien():
 
 @patrimonio_bp.route('/bienes/<int:id>')
 def ver_bien(id):
-    return render_template('patrimonio/bien.html', b=db.get_or_404(PatBien, id),
+    bien = db.get_or_404(PatBien, id)
+    return render_template('patrimonio/bien.html', b=bien,
+                           misma_boleta=misma_boleta(bien.comprobante_numero, bien.proveedor, {bien.id}),
                            formato_hardware=ocs.formato_hardware, sin_reporte_desde=ocs.sin_reporte_desde())
 
 
@@ -856,9 +911,12 @@ def editar_bien(id):
     if cambios:
         registrar_evento(bien, 'edicion', g.usuario, detalle=motivo or None, cambios=cambios)
     _adjuntar(bien, documentos, detalle=motivo or None)
-    if cambios or documentos:
+    aviso_boleta = _compartir_comprobante([bien], datos, documentos)
+    if cambios or documentos or aviso_boleta:
         _confirmar(documentos)
         flash('Se guardaron los cambios y quedaron en el historial.', 'success')
+        if aviso_boleta:
+            flash(aviso_boleta, 'info')
     else:
         db.session.rollback()
         flash('No había cambios por guardar.', 'info')

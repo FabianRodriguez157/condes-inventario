@@ -135,7 +135,8 @@
             <div class="col-12 col-md-6">
                 <label class="form-label small fw-semibold mb-1" for="comprobante">Comprobante de compra</label>
                 <input type="file" name="comprobante" id="comprobante" class="form-control" accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,.heif">
-                <div class="form-text">{{ 'Si eliges otro, reemplaza al actual. ' if bien and bien.comprobante else '' }}PDF o foto. Entre los dos, hasta 15 MB.</div>
+                <div class="form-text">{{ 'Si eliges otro, reemplaza al actual. ' if bien and bien.comprobante else '' }}PDF o foto. Entre los dos, hasta 15 MB.
+                    Si la boleta incluye varios bienes, súbela una sola vez: los bienes con el mismo N° de comprobante la comparten.</div>
             </div>
             <div class="col-12 d-none text-danger small" id="avisoPeso" role="alert">Los archivos pesan más de 15 MB en total. Elige otros más livianos.</div>
         </div>

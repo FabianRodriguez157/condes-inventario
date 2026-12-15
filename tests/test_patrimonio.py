@@ -877,10 +877,79 @@ class OcsTest(PatrimonioTest):
             self.assertIn(codigo, esperado if isinstance(esperado, tuple) else (esperado,), rol)
 
 
+class BoletaCompartidaTest(PatrimonioTest):
+    """Una boleta con varios bienes distintos se sube una sola vez."""
 
-# OcsTest reutiliza la preparación y las ayudas de PatrimonioTest, pero no repite sus pruebas
+    def pdf(self):
+        return (io.BytesIO(b'%PDF-1.4 boleta'), 'boleta.pdf')
+
+    def datos(self, bid):
+        with app.app_context():
+            b = db.session.get(PatBien, bid)
+            return b.comprobante_id, [e.tipo for e in b.eventos]
+
+    def test_sin_boleta_no_cambia_nada(self):
+        bid = self.crear()
+        self.assertEqual(self.datos(bid)[0], None)
+        self.crear(comprobante_numero='B001-55')
+        self.assertEqual(en_disco(), [])
+
+    def test_se_reutiliza_la_ya_subida(self):
+        laptop = self.crear(comprobante_numero='F001-00123', proveedor='Compucenter SAC', comprobante=self.pdf())
+        html = self.bien(nombre='Monitor', comprobante_numero='f001-00123', proveedor='COMPUCENTER SAC')
+        monitor = self.crear(nombre='Mouse', comprobante_numero='F001-00123')  # sin proveedor también sirve
+        self.assertIn('Se usó el comprobante f001-00123 que ya estaba en PAT-COM-0001', html)
+        with app.app_context():
+            ids = {b.comprobante_id for b in PatBien.query.all()}
+        self.assertEqual(len(ids), 1)
+        self.assertEqual(len(en_disco()), 1)  # un solo archivo
+        self.assertIn('compra', self.datos(monitor)[1])
+        ficha = self.cliente('logistica').get(f'/patrimonio/bienes/{laptop}').get_data(as_text=True)
+        self.assertIn('Otros bienes del comprobante F001-00123 (2)', ficha)
+        self.assertIn('PAT-COM-0003 · Mouse', ficha)
+
+    def test_otro_proveedor_no_se_mezcla(self):
+        self.crear(comprobante_numero='B001-1', proveedor='Proveedor A', comprobante=self.pdf())
+        otro = self.crear(nombre='Silla', comprobante_numero='B001-1', proveedor='Proveedor B')
+        self.assertIsNone(self.datos(otro)[0])
+        self.assertNotIn('Otros bienes del comprobante',
+                         self.cliente('logistica').get(f'/patrimonio/bienes/{otro}').get_data(as_text=True))
+
+    def test_subirla_despues_completa_a_los_demas(self):
+        a = self.crear(comprobante_numero='F002-9')
+        b = self.crear(nombre='Monitor', comprobante_numero='F002-9')
+        html = self.editar(b, comprobante_numero='F002-9', comprobante=self.pdf())
+        self.assertIn('también quedó en 1 bien(es) con el mismo número: PAT-COM-0001', html)
+        self.assertEqual(self.datos(a)[0], self.datos(b)[0])
+        self.assertIsNotNone(self.datos(a)[0])
+
+    def test_varios_iguales_y_luego_otro(self):
+        self.bien(nombre='Silla', categoria_id=self.mob, cantidad=3, comprobante_numero='F003-1', comprobante=self.pdf())
+        mesa = self.crear(nombre='Mesa', categoria_id=self.mob, comprobante_numero='F003-1')
+        with app.app_context():
+            self.assertEqual(len({b.comprobante_id for b in PatBien.query.all()}), 1)
+        self.assertIsNotNone(self.datos(mesa)[0])
+
+    def test_editar_agrega_numero_y_toma_la_boleta(self):
+        self.crear(comprobante_numero='F004-7', comprobante=self.pdf())
+        otro = self.crear(nombre='Impresora')
+        html = self.editar(otro, nombre='Impresora', comprobante_numero='F004-7')
+        self.assertIn('Se usó el comprobante F004-7', html)
+        self.assertIsNotNone(self.datos(otro)[0])
+
+    def test_busqueda_por_comprobante(self):
+        self.crear(comprobante_numero='F009-77')
+        self.crear(nombre='Silla', comprobante_numero='F010-1')
+        html = self.cliente('logistica').get('/patrimonio/bienes?q=F009').get_data(as_text=True)
+        self.assertIn('PAT-COM-0001', html)
+        self.assertNotIn('PAT-COM-0002', html)
+
+
+
+# OcsTest y BoletaCompartidaTest reutilizan la preparación y las ayudas de PatrimonioTest, pero no repiten sus pruebas
 for _nombre in [n for n in vars(PatrimonioTest) if n.startswith('test_')]:
     setattr(OcsTest, _nombre, None)
+    setattr(BoletaCompartidaTest, _nombre, None)
 
 if __name__ == '__main__':
     unittest.main()
