@@ -37,10 +37,12 @@
     {% for titulo, n, enlace, icono, alerta in [
         ('A cargo de alguien', asignados, url_for('patrimonio.reportes', tipo='responsable'), 'bi-person-check', false),
         ('Sin responsable', sin_responsable, url_for('patrimonio.reportes', tipo='responsable', trabajador='ninguno'), 'bi-person-dash', false),
-        ('En mal estado', en_mal_estado, url_for('patrimonio.bienes', condicion='Malo'), 'bi-tools', true),
+        ('En mantenimiento', en_mantenimiento, url_for('patrimonio.mantenimientos'), 'bi-wrench', false),
+        ('Vencimientos', por_vencer, url_for('patrimonio.mantenimientos', ver='vencimientos'), 'bi-calendar-event', true),
+        ('En mal estado', en_mal_estado, url_for('patrimonio.bienes', condicion='Malo'), 'bi-exclamation-triangle', true),
         ('Actas sin firmar', actas_pendientes, url_for('patrimonio.actas', ver='pendientes'), 'bi-pen', true),
     ] %}
-    <div class="col-6 col-lg-3">
+    <div class="col-6 col-md-4 col-xl-2">
         <a href="{{ enlace }}" class="card shadow-sm h-100 text-decoration-none{% if alerta and n %} border-warning{% endif %}"><div class="card-body py-2">
             <span class="small text-muted"><i class="bi {{ icono }} me-1"></i>{{ titulo }}</span>
             <p class="fs-4 fw-bold mb-0">{{ n }}</p>

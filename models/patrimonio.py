@@ -2,7 +2,7 @@
 
 Todas las tablas llevan el prefijo pat_. El plan por etapas está en docs/plan_inventario_patrimonio.md.
 """
-from datetime import datetime
+from datetime import date, datetime, timedelta
 
 from sqlalchemy import event
 
@@ -26,6 +26,19 @@ SITUACIONES = {
     'baja_solicitada': ('Baja solicitada', 'danger'),
     'baja': ('Dado de baja', 'secondary'),
 }
+
+# tipo -> (nombre, aclaración)
+TIPOS_MANTENIMIENTO = {
+    'preventivo': ('Preventivo', 'programado'),
+    'correctivo': ('Correctivo', 'por una falla'),
+}
+TIPOS_VENCIMIENTO = {
+    'mantenimiento': 'Próximo mantenimiento',
+    'garantia': 'Garantía',
+    'soat': 'SOAT',
+    'revision_tecnica': 'Revisión técnica',
+}
+DIAS_AVISO_VENCIMIENTO = 30
 
 MOTIVOS_BAJA = {
     'dano': 'Daño irreparable',
@@ -55,6 +68,11 @@ TIPOS_EVENTO = {
     'devolucion': ('Devuelto', 'bi-box-arrow-in-left'),
     'traslado': ('Trasladado', 'bi-arrow-left-right'),
     'acta_firmada': ('Acta firmada agregada', 'bi-pen'),
+    'servicio': ('Servicio de mantenimiento', 'bi-tools'),
+    'servicio_editado': ('Datos del servicio corregidos', 'bi-tools'),
+    'mantenimiento_envio': ('Enviado a mantenimiento', 'bi-wrench'),
+    'mantenimiento_fin': ('Volvió de mantenimiento', 'bi-check2-circle'),
+    'vencimientos': ('Vencimientos actualizados', 'bi-calendar-event'),
     'baja_solicitada': ('Baja solicitada', 'bi-hourglass-split'),
     'baja_aprobada': ('Dado de baja', 'bi-trash'),
     'baja_rechazada': ('Baja rechazada', 'bi-x-circle'),
@@ -125,7 +143,7 @@ class PatDocumento(db.Model):
     __tablename__ = 'pat_documentos'
 
     id = db.Column(db.Integer, primary_key=True)
-    tipo = db.Column(db.String(20), nullable=False)  # foto | compra | acta | baja
+    tipo = db.Column(db.String(20), nullable=False)  # foto | compra | acta | baja | mantenimiento
     archivo = db.Column(db.String(255), nullable=False)
     comprimido = db.Column(db.Boolean, default=False, nullable=False)
     subido_por_id = db.Column(db.Integer, db.ForeignKey('usuarios.id'), nullable=True)
@@ -349,6 +367,64 @@ class PatActaBien(db.Model):
 
     acta = db.relationship('PatActa', back_populates='detalle')
     bien = db.relationship('PatBien')
+
+
+class PatMantenimiento(db.Model):
+    """Servicio hecho a un bien, o en curso mientras el bien está en mantenimiento."""
+    __tablename__ = 'pat_mantenimientos'
+
+    id = db.Column(db.Integer, primary_key=True)
+    bien_id = db.Column(db.Integer, db.ForeignKey('pat_bienes.id'), nullable=False, index=True)
+    tipo = db.Column(db.String(20), nullable=False)  # ver TIPOS_MANTENIMIENTO
+    estado = db.Column(db.String(20), nullable=False, index=True)  # en_curso | terminado
+    fecha_inicio = db.Column(db.Date, nullable=False)
+    fecha_fin = db.Column(db.Date, nullable=True)
+    descripcion = db.Column(db.Text, nullable=False)
+    trabajo = db.Column(db.Text, nullable=True)  # lo que se hizo, anotado al volver
+    proveedor = db.Column(db.String(120), nullable=True)
+    costo = db.Column(db.Numeric(12, 2), nullable=True)  # soles, sin IGV
+    documento_id = db.Column(db.Integer, db.ForeignKey('pat_documentos.id'), nullable=True)
+    creado_por_id = db.Column(db.Integer, db.ForeignKey('usuarios.id'), nullable=True)
+    creado_por_nombre = db.Column(db.String(120), nullable=True)
+    cerrado_por_id = db.Column(db.Integer, db.ForeignKey('usuarios.id'), nullable=True)
+    cerrado_por_nombre = db.Column(db.String(120), nullable=True)
+    fecha_creacion = db.Column(db.DateTime, default=datetime.now, nullable=False)
+
+    bien = db.relationship('PatBien', backref=db.backref(
+        'mantenimientos', order_by='(PatMantenimiento.fecha_inicio.desc(), PatMantenimiento.id.desc())'))
+    documento = db.relationship('PatDocumento')
+
+    @property
+    def tipo_etiqueta(self):
+        return TIPOS_MANTENIMIENTO.get(self.tipo, (self.tipo, ''))[0]
+
+    @property
+    def costo_texto(self):
+        return '' if self.costo is None else f', S/ {self.costo:,.2f}'
+
+
+class PatVencimiento(db.Model):
+    """Fecha vigente de cada tipo por bien. Las anteriores quedan en el historial."""
+    __tablename__ = 'pat_vencimientos'
+    __table_args__ = (db.UniqueConstraint('bien_id', 'tipo', name='uq_pat_vencimiento'),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    bien_id = db.Column(db.Integer, db.ForeignKey('pat_bienes.id'), nullable=False)
+    tipo = db.Column(db.String(20), nullable=False)  # ver TIPOS_VENCIMIENTO
+    fecha = db.Column(db.Date, nullable=False, index=True)
+
+    bien = db.relationship('PatBien', backref=db.backref(
+        'vencimientos', order_by='PatVencimiento.fecha', cascade='all, delete-orphan'))
+
+    @property
+    def tipo_etiqueta(self):
+        return TIPOS_VENCIMIENTO.get(self.tipo, self.tipo)
+
+
+def vencimientos_por_avisar():
+    """Vencidos o por vencer pronto, de bienes que no están dados de baja."""
+    return PatVencimiento.query.join(PatVencimiento.bien).filter(
+        PatBien.situacion != 'baja', PatVencimiento.fecha <= date.today() + timedelta(days=DIAS_AVISO_VENCIMIENTO))
 
 
 class PatBaja(db.Model):

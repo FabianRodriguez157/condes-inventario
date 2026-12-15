@@ -8,7 +8,8 @@ from datetime import datetime
 from flask import abort, flash, g, redirect, render_template, request, url_for
 
 from models.insumo import db
-from models.patrimonio import CARPETA_PATRIMONIO, MOTIVOS_BAJA, PatBaja, PatBien, PatDocumento, registrar_evento
+from models.patrimonio import (
+    CARPETA_PATRIMONIO, MOTIVOS_BAJA, PatBaja, PatBien, PatDocumento, PatMantenimiento, registrar_evento)
 from models.usuario import ROLES_SELECTOR
 from routes.auth import solo_roles
 from routes.comprobantes import guardar_comprobante
@@ -111,6 +112,9 @@ def _cerrar(baja, estado, comentario):
     cambios = None
     if estado == 'aprobada':
         baja.bien.situacion = 'baja'
+        for m in PatMantenimiento.query.filter_by(bien_id=baja.bien_id, estado='en_curso'):  # ya no va a volver
+            m.estado, m.fecha_fin, m.trabajo = 'terminado', datetime.now().date(), 'El bien se dio de baja sin volver.'
+            m.cerrado_por_id, m.cerrado_por_nombre = g.usuario.id, g.usuario.nombre_completo
         if baja.bien.responsable:  # deja de estar a cargo de alguien; queda en el historial quién lo tenía
             cambios = [{'campo': 'Responsable', 'antes': baja.bien.responsable.nombre, 'despues': ''}]
             baja.bien.responsable = None

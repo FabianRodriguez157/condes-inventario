@@ -270,7 +270,7 @@ Cada etapa es corta, se puede ver funcionando y se sube por separado.
 | 12 | Panel y reportes | Cifras completas, PDF y Excel | ✅ |
 | | **E. Ampliaciones** | | |
 | 13 | Explorador de red | Prueba con OCS en una sede; luego cámaras y lo que falte | ⬜ |
-| 14 | Mantenimiento | Servicios, costos y avisos de vencimiento | ⬜ |
+| 14 | Mantenimiento | Servicios, costos y avisos de vencimiento | ✅ |
 | 15 | Inventario físico | Campañas con escaneo y reporte de diferencias | ⬜ |
 | 16 | Depreciación | Cálculo y reporte, validado por el contador | ⬜ |
 

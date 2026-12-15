@@ -1,0 +1,7 @@
+{# Cuánto falta para un vencimiento, o hace cuánto venció #}
+{% macro plazo(v, hoy) -%}
+{% set n = (v.fecha - hoy).days %}
+<span class="badge text-nowrap text-bg-{{ 'danger' if n < 0 else 'warning' if n <= 30 else 'light border' }}">
+    {%- if n < 0 %}Venció hace {{ -n }} {{ 'día' if n == -1 else 'días' }}{% elif n == 0 %}Vence hoy{% else %}{{ 'Falta' if n == 1 else 'Faltan' }} {{ n }} {{ 'día' if n == 1 else 'días' }}{% endif -%}
+</span>
+{%- endmacro %}

@@ -1,0 +1,109 @@
+{% extends "patrimonio/base.html" %}
+{% set titulo = {'nuevo': 'Mantenimiento', 'retorno': 'Retorno de mantenimiento', 'editar': 'Datos del servicio'}[modo] %}
+{% block title %}{{ titulo }} de {{ b.codigo }} | Sistema de Inventario{% endblock %}
+
+{% block content %}
+{# Al volver por un error se conserva lo escrito; si no, lo ya guardado #}
+{% set v = valores if valores is not none else {} %}
+{% set futuro = programado.isoformat() if programado and programado > hoy else '' %}
+<div class="mx-auto" style="max-width: 760px;">
+<a href="{{ url_for('patrimonio.ver_bien', id=b.id) }}" class="small text-decoration-none"><i class="bi bi-arrow-left me-1"></i>{{ b.codigo }}</a>
+<div class="cabecera-pagina mt-2 mb-3">
+    <h2 class="fw-bold mb-0"><i class="bi bi-tools text-acento me-2"></i>{{ titulo }}</h2>
+    <p class="text-muted mb-0 text-break">{{ b.codigo }} · {{ b.nombre }}{% if b.marca_modelo %} · {{ b.marca_modelo }}{% endif %}</p>
+</div>
+
+{% if m %}
+<div class="card shadow-sm mb-3"><div class="card-body">
+    <div class="fw-semibold">{{ m.tipo_etiqueta }}, desde el {{ m.fecha_inicio.strftime('%d/%m/%Y') }}</div>
+    <div class="small text-muted text-break" style="white-space: pre-line">{{ m.descripcion }}</div>
+</div></div>
+{% endif %}
+
+<form method="POST" enctype="multipart/form-data" id="formMant">
+    <div class="card shadow-sm"><div class="card-body row g-3">
+        {% if modo == 'nuevo' %}
+        <div class="col-12">
+            <div class="form-check">
+                <input class="form-check-input" type="radio" name="estado" id="eHecho" value="terminado"{% if v.get('estado') != 'en_curso' %} checked{% endif %}>
+                <label class="form-check-label" for="eHecho"><strong>El servicio ya se hizo</strong> <span class="text-muted d-block small">El bien sigue en uso.</span></label>
+            </div>
+            <div class="form-check mt-2">
+                <input class="form-check-input" type="radio" name="estado" id="eCurso" value="en_curso"{% if v.get('estado') == 'en_curso' %} checked{% endif %}>
+                <label class="form-check-label" for="eCurso"><strong>El bien queda en mantenimiento</strong> <span class="text-muted d-block small">Hasta que registres su retorno no se puede entregar, devolver ni trasladar.</span></label>
+            </div>
+        </div>
+        <div class="col-12 col-md-6">
+            <label class="form-label small fw-semibold mb-1" for="tipo">Tipo <span class="text-danger">*</span></label>
+            <select name="tipo" id="tipo" class="form-select" required>
+                <option value="">Elige uno</option>
+                {% for clave, t in tipos.items() %}<option value="{{ clave }}"{% if v.get('tipo') == clave %} selected{% endif %}>{{ t[0] }} ({{ t[1] }})</option>{% endfor %}
+            </select>
+        </div>
+        {% endif %}
+        {% if modo != 'editar' %}
+        <div class="col-12 col-md-6">
+            <label class="form-label small fw-semibold mb-1" for="fecha">{{ 'Fecha de retorno' if modo == 'retorno' else 'Fecha' }} <span class="text-danger">*</span></label>
+            <input type="date" name="fecha" id="fecha" class="form-control" required max="{{ hoy.isoformat() }}"{% if m %} min="{{ m.fecha_inicio.isoformat() }}"{% endif %} value="{{ v.get('fecha', hoy.isoformat()) }}">
+        </div>
+        {% endif %}
+        {% if modo == 'nuevo' %}
+        <div class="col-12">
+            <label class="form-label small fw-semibold mb-1" for="descripcion">Descripción <span class="text-danger">*</span></label>
+            <textarea name="descripcion" id="descripcion" class="form-control" rows="3" minlength="3" maxlength="1000" required placeholder="Ej: cambio de aceite y filtros; o no enciende, se revisa la placa">{{ v.get('descripcion', '') }}</textarea>
+        </div>
+        {% elif modo == 'retorno' %}
+        <div class="col-12 col-md-6">
+            <label class="form-label small fw-semibold mb-1" for="condicion">Condición en que regresa <span class="text-danger">*</span></label>
+            <select name="condicion" id="condicion" class="form-select" required>
+                {% for c in condiciones %}<option{% if v.get('condicion', b.condicion) == c %} selected{% endif %}>{{ c }}</option>{% endfor %}
+            </select>
+        </div>
+        <div class="col-12">
+            <label class="form-label small fw-semibold mb-1" for="trabajo">Trabajo realizado <span class="text-danger">*</span></label>
+            <textarea name="trabajo" id="trabajo" class="form-control" rows="3" minlength="3" maxlength="1000" required placeholder="Ej: se cambió la batería y el cargador">{{ v.get('trabajo', '') }}</textarea>
+        </div>
+        {% endif %}
+        <div class="col-12 col-md-6">
+            <label class="form-label small fw-semibold mb-1" for="proveedor">Proveedor o técnico</label>
+            <input type="text" name="proveedor" id="proveedor" class="form-control" maxlength="120" value="{{ v.get('proveedor', (m.proveedor or '') if m else '') }}">
+        </div>
+        <div class="col-12 col-md-6 solo-hecho">
+            <label class="form-label small fw-semibold mb-1" for="costo">Costo sin IGV (S/)</label>
+            <input type="number" name="costo" id="costo" class="form-control" min="0" max="9999999999.99" step="0.01" inputmode="decimal" value="{{ v.get('costo', m.costo if m and m.costo is not none else '') }}">
+        </div>
+        {% if modo != 'editar' %}
+        <div class="col-12 col-md-6 solo-hecho">
+            <label class="form-label small fw-semibold mb-1" for="proximo">Próximo mantenimiento</label>
+            <input type="date" name="proximo" id="proximo" class="form-control" value="{{ v.get('proximo', futuro) }}">
+            <div class="form-text">{% if programado and not futuro %}El programado para el {{ programado.strftime('%d/%m/%Y') }} quedará cumplido.{% else %}El sistema te avisará 30 días antes. Vacío: sin aviso.{% endif %}</div>
+        </div>
+        {% endif %}
+        <div class="col-12 {{ 'col-md-6' if modo != 'editar' }} solo-hecho">
+            <label class="form-label small fw-semibold mb-1" for="archivo">Informe o factura</label>
+            <input type="file" name="archivo" id="archivo" class="form-control" accept=".pdf,image/jpeg,image/png,image/webp">
+            <div class="form-text">{% if modo == 'editar' and m.documento_id %}Ya tiene un archivo; si subes otro, el anterior queda en el historial.{% else %}Opcional. PDF o imagen, hasta 15 MB.{% endif %}</div>
+        </div>
+    </div></div>
+    <div class="d-flex justify-content-end gap-2 mt-3">
+        <a href="{{ url_for('patrimonio.ver_bien', id=b.id) }}" class="btn btn-outline-secondary">Cancelar</a>
+        <button type="submit" class="btn btn-dark" id="guardar">{{ {'nuevo': 'Guardar', 'retorno': 'Registrar retorno', 'editar': 'Guardar cambios'}[modo] }}</button>
+    </div>
+</form>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const enCurso = document.getElementById('eCurso');
+if (enCurso) {
+    // Costo, archivo y próximo servicio se piden al volver, no al enviarlo
+    const ajustar = () => document.querySelectorAll('.solo-hecho').forEach(x => x.classList.toggle('d-none', enCurso.checked));
+    document.querySelectorAll('[name=estado]').forEach(r => r.addEventListener('change', ajustar));
+    ajustar();
+}
+document.getElementById('formMant').addEventListener('submit', () => {
+    setTimeout(() => { document.getElementById('guardar').disabled = true; }, 0);
+});
+</script>
+{% endblock %}

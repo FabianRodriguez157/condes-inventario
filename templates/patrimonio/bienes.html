@@ -10,6 +10,7 @@
         <p class="text-muted mb-0">{{ pagina.total }} {{ 'bien' if pagina.total == 1 else 'bienes' }}{{ ' con estos filtros' if hay_filtros else ' registrados' if pagina.total != 1 else ' registrado' }}</p>
     </div>
     <div class="acciones d-flex flex-column flex-md-row gap-2">
+        <a href="{{ url_for('patrimonio.mantenimientos') }}" class="btn btn-outline-dark"><i class="bi bi-tools me-1"></i>Mantenimiento</a>
         <a href="{{ url_for('patrimonio.bajas') }}" class="btn btn-outline-dark"><i class="bi bi-trash me-1"></i>Bajas{% if bajas_pendientes %} <span class="badge text-bg-warning">{{ bajas_pendientes }}</span>{% endif %}</a>
         <a href="{{ url_for('patrimonio.importar') }}" class="btn btn-outline-dark"><i class="bi bi-file-earmark-spreadsheet me-1"></i>Importar Excel</a>
         <a href="{{ url_for('patrimonio.nuevo_bien') }}" class="btn btn-dark"><i class="bi bi-plus-lg me-1"></i>Registrar bien</a>

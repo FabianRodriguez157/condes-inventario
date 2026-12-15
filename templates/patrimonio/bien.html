@@ -1,6 +1,9 @@
 {% extends "patrimonio/base.html" %}
 {% block title %}{{ b.codigo }} — {{ b.nombre }} | Sistema de Inventario{% endblock %}
 
+{% from "patrimonio/_vencimiento.html" import plazo %}
+{% set abierto = b.mantenimientos|selectattr("estado", "equalto", "en_curso")|first %}
+
 {% macro dato(etiqueta, valor) %}
 <div class="col-6 col-md-4">
     <div class="small text-muted">{{ etiqueta }}</div>
@@ -31,6 +34,8 @@
         {% if b.situacion == 'disponible' and not b.responsable_id %}<a href="{{ url_for('patrimonio.nueva_entrega', bien=b.id) }}" class="btn btn-outline-dark"><i class="bi bi-box-arrow-right me-1"></i>Entregar</a>{% endif %}
         {% if b.situacion == 'asignado' and b.responsable_id %}<a href="{{ url_for('patrimonio.movimiento', tipo='devolucion', bien=b.id) }}" class="btn btn-outline-dark"><i class="bi bi-box-arrow-in-left me-1"></i>Devolver</a>{% endif %}
         {% if b.situacion in ['disponible', 'asignado'] %}<a href="{{ url_for('patrimonio.movimiento', tipo='traslado', bien=b.id) }}" class="btn btn-outline-dark"><i class="bi bi-arrow-left-right me-1"></i>Trasladar</a>{% endif %}
+        {% if b.situacion == 'mantenimiento' %}{% if abierto %}<a href="{{ url_for('patrimonio.retorno_mantenimiento', id=abierto.id) }}" class="btn btn-outline-dark"><i class="bi bi-check2-circle me-1"></i>Registrar retorno</a>{% endif %}
+        {% else %}<a href="{{ url_for('patrimonio.nuevo_mantenimiento', id=b.id) }}" class="btn btn-outline-dark"><i class="bi bi-tools me-1"></i>Mantenimiento</a>{% endif %}
         <a href="{{ url_for('patrimonio.etiquetas', bien=b.id) }}" class="btn btn-outline-dark"><i class="bi bi-qr-code me-1"></i>Etiqueta</a>
         <a href="{{ url_for('patrimonio.editar_bien', id=b.id) }}" class="btn btn-dark"><i class="bi bi-pencil me-1"></i>Editar</a>
     </div>
@@ -46,6 +51,12 @@
     <a href="{{ url_for('patrimonio.ver_baja', id=baja.id) }}" class="alert-link">Ver la solicitud</a>
 </div>
 {% endif %}
+{% if b.situacion == 'mantenimiento' and abierto %}
+<div class="alert alert-warning">En mantenimiento desde el {{ abierto.fecha_inicio.strftime('%d/%m/%Y') }}{% if abierto.proveedor %}, con {{ abierto.proveedor }}{% endif %}. <span class="text-break">{{ abierto.descripcion }}</span></div>
+{% endif %}
+{% for v in b.vencimientos if b.situacion != 'baja' and (v.fecha - hoy).days <= 30 %}
+<div class="alert alert-{{ 'danger' if v.fecha < hoy else 'warning' }} py-2 d-flex justify-content-between align-items-center gap-2"><span>{{ v.tipo_etiqueta }}: {{ v.fecha.strftime('%d/%m/%Y') }}</span>{{ plazo(v, hoy) }}</div>
+{% endfor %}
 <div class="row g-3">
     <div class="col-12 col-lg-7">
         {% if b.foto %}
@@ -101,6 +112,21 @@
                 </div>
             </div>
         </div>
+        {% set servicios = b.mantenimientos|selectattr("estado", "equalto", "terminado")|list %}
+        {% if servicios %}
+        <div class="card shadow-sm mt-3" id="mantenimiento">
+            <div class="card-header bg-dark text-white fw-semibold d-flex justify-content-between"><span>Servicios de mantenimiento ({{ servicios|length }})</span><span>S/ {{ '{:,.2f}'.format(servicios|map(attribute='costo')|select|sum) }}</span></div>
+            <div class="list-group list-group-flush">
+                {% for m in servicios %}
+                <div class="list-group-item">
+                    <div class="d-flex justify-content-between gap-2"><span class="fw-semibold">{{ m.tipo_etiqueta }} · {{ m.fecha_fin.strftime('%d/%m/%Y') }}</span><span class="text-nowrap">{{ 'S/ {:,.2f}'.format(m.costo) if m.costo is not none else 'Sin costo' }}</span></div>
+                    <div class="small text-break" style="white-space: pre-line">{{ m.trabajo or m.descripcion }}</div>
+                    <div class="small text-muted">{% if m.proveedor %}{{ m.proveedor }} · {% endif %}{% if m.documento_id %}<a href="{{ url_for('patrimonio.ver_documento', id=m.documento_id) }}" target="_blank">Ver archivo</a> · {% endif %}<a href="{{ url_for('patrimonio.editar_mantenimiento', id=m.id) }}">Completar datos</a></div>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
     </div>
 
     <div class="col-12 col-lg-5">
@@ -123,6 +149,32 @@
                     {% for m in t.monitores or [] %}<dt class="col-5 fw-normal text-muted">Monitor</dt><dd class="col-7 text-break">{{ m }}</dd>{% endfor %}
                     <dt class="col-5 fw-normal text-muted">Último reporte</dt><dd class="col-7">{{ d.ultimo_reporte.strftime('%d/%m/%Y %H:%M') if d.ultimo_reporte else '—' }}</dd>
                 </dl>
+            </div>
+        </div>
+        {% endif %}
+        {% if b.editable or b.vencimientos %}
+        <div class="card shadow-sm mb-3" id="vencimientos">
+            <div class="card-header bg-dark text-white fw-semibold d-flex justify-content-between align-items-center"><span><i class="bi bi-calendar-event me-2"></i>Vencimientos</span>
+                {% if b.editable %}<button class="btn btn-sm btn-outline-light py-0" type="button" data-bs-toggle="collapse" data-bs-target="#editarVencimientos" aria-expanded="false" aria-controls="editarVencimientos">{{ 'Cambiar' if b.vencimientos else 'Agregar' }}</button>{% endif %}
+            </div>
+            <div class="card-body">
+                {% for v in b.vencimientos %}
+                <div class="d-flex justify-content-between align-items-center gap-2{% if not loop.last %} mb-2{% endif %}"><span>{{ v.tipo_etiqueta }} <span class="text-muted small d-block">{{ v.fecha.strftime('%d/%m/%Y') }}</span></span>{% if b.situacion != 'baja' %}{{ plazo(v, hoy) }}{% endif %}</div>
+                {% else %}<span class="text-muted small">Sin fechas registradas.</span>{% endfor %}
+                {% if b.editable %}
+                <form method="POST" action="{{ url_for('patrimonio.guardar_vencimientos', id=b.id) }}" class="collapse" id="editarVencimientos">
+                    <div class="row g-2 pt-3 mt-3 border-top">
+                        {% for clave, nombre in tipos_vencimiento.items() %}
+                        <div class="col-6">
+                            <label class="form-label small text-muted mb-1" for="v-{{ clave }}">{{ nombre }}</label>
+                            <input type="date" name="{{ clave }}" id="v-{{ clave }}" class="form-control form-control-sm" min="2000-01-01" max="2100-01-01" value="{{ fechas[clave].isoformat() if clave in fechas }}">
+                        </div>
+                        {% endfor %}
+                        <div class="col-12 small text-muted">SOAT y revisión técnica son para vehículos. Deja vacío lo que no aplique.</div>
+                        <div class="col-12"><button type="submit" class="btn btn-dark btn-sm w-100">Guardar vencimientos</button></div>
+                    </div>
+                </form>
+                {% endif %}
             </div>
         </div>
         {% endif %}

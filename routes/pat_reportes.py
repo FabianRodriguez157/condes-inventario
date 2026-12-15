@@ -1,4 +1,4 @@
-"""Patrimonio: reportes general, por responsable, por ubicación y de bajas, en pantalla, Excel y PDF.
+"""Patrimonio: reportes general, por responsable, por ubicación y de bajas y de mantenimiento, en pantalla, Excel y PDF.
 
 Los tres formatos salen de la misma consulta, para que las cifras siempre coincidan.
 """
@@ -18,7 +18,8 @@ from reportlab.platypus import KeepTogether, LongTable, Paragraph, SimpleDocTemp
 from sqlalchemy.orm import contains_eager, joinedload
 
 from models.insumo import db
-from models.patrimonio import SITUACIONES, PatBaja, PatBien, PatCategoria, PatTrabajador, PatUbicacion
+from models.patrimonio import (
+    SITUACIONES, PatBaja, PatBien, PatCategoria, PatMantenimiento, PatTrabajador, PatUbicacion)
 from routes.patrimonio import patrimonio_bp
 from routes.pdf_utils import (
     GRIS_BORDE, GRIS_TEXTO, VERDE_BORDE, VERDE_OSCURO, VERDE_SUAVE, cabecera_pdf_inline,
@@ -28,6 +29,7 @@ TIPOS_REPORTE = {
     'general': ('General', 'Reporte general de bienes', 'Categoría'),
     'responsable': ('Por responsable', 'Bienes por responsable', 'Responsable'),
     'ubicacion': ('Por ubicación', 'Bienes por ubicación', 'Ubicación'),
+    'mantenimiento': ('Mantenimiento', 'Costos de mantenimiento', 'Bien'),
     'bajas': ('Bajas', 'Bienes dados de baja', 'Motivo'),
 }
 SIN_RESPONSABLE = 'Sin responsable'
@@ -75,6 +77,22 @@ COLUMNAS_BAJA = [
     ('Costo sin IGV (S/)', lambda s: s.bien.costo, 22),
 ]
 
+COLUMNAS_SERVICIO = [
+    ('Código', lambda m: m.bien.codigo, 0),
+    ('Bien', lambda m: m.bien.nombre, 30),
+    ('Serie', lambda m: m.bien.serie, 0),
+    ('Categoría', lambda m: m.bien.categoria.nombre, 0),
+    ('Ubicación', lambda m: m.bien.ubicacion.etiqueta, 0),
+    ('Tipo', lambda m: m.tipo_etiqueta, 20),
+    ('Inicio', lambda m: m.fecha_inicio, 20),
+    ('Fin', lambda m: m.fecha_fin, 20),
+    ('Proveedor', lambda m: m.proveedor, 42),
+    ('Descripción', lambda m: m.descripcion, 70),
+    ('Trabajo realizado', lambda m: m.trabajo, 70),
+    ('Costo sin IGV (S/)', lambda m: m.costo, 22),
+]
+COLUMNAS = {'bajas': COLUMNAS_BAJA, 'mantenimiento': COLUMNAS_SERVICIO}
+
 
 def _leer_filtros():
     tipo = request.args.get('tipo')
@@ -87,7 +105,7 @@ def _leer_filtros():
     elif f['tipo'] == 'responsable':
         trabajador = request.args.get('trabajador', '')
         f['trabajador'] = trabajador if trabajador == 'ninguno' else request.args.get('trabajador', 0, type=int)
-    elif f['tipo'] == 'bajas':
+    elif f['tipo'] in ('bajas', 'mantenimiento'):
         f['desde'] = request.args.get('desde', type=date.fromisoformat)
         f['hasta'] = request.args.get('hasta', type=date.fromisoformat)
     return f
@@ -96,16 +114,25 @@ def _leer_filtros():
 def _armar(f):
     """Consulta según los filtros: bienes (o bajas) agrupados, con totales y el texto de los filtros."""
     tipo, textos = f['tipo'], []
+    if f.get('desde'):
+        textos.append(f"Desde: {f['desde']:%d/%m/%Y}")
+    if f.get('hasta'):
+        textos.append(f"Hasta: {f['hasta']:%d/%m/%Y}")
     if tipo == 'bajas':
         consulta = (PatBaja.query.join(PatBaja.bien).options(contains_eager(PatBaja.bien))
                     .filter(PatBaja.estado == 'aprobada'))
         if f['desde']:
             consulta = consulta.filter(PatBaja.fecha_resolucion >= datetime.combine(f['desde'], time.min))
-            textos.append(f"Desde: {f['desde']:%d/%m/%Y}")
         if f['hasta']:
             consulta = consulta.filter(
                 PatBaja.fecha_resolucion < datetime.combine(f['hasta'], time.min) + timedelta(days=1))
-            textos.append(f"Hasta: {f['hasta']:%d/%m/%Y}")
+    elif tipo == 'mantenimiento':  # también el de los bienes dados de baja: ese gasto ya se hizo
+        consulta = (PatMantenimiento.query.join(PatMantenimiento.bien).options(contains_eager(PatMantenimiento.bien))
+                    .filter(PatMantenimiento.estado == 'terminado'))
+        if f['desde']:
+            consulta = consulta.filter(PatMantenimiento.fecha_fin >= f['desde'])
+        if f['hasta']:
+            consulta = consulta.filter(PatMantenimiento.fecha_fin <= f['hasta'])
     else:
         consulta = PatBien.query.options(joinedload(PatBien.responsable))
         situacion = f.get('situacion')
@@ -132,6 +159,8 @@ def _armar(f):
             textos.append(f"{etiqueta}: {texto(registro) if registro else '—'}")
     if tipo == 'bajas':
         filas = consulta.order_by(PatBaja.fecha_resolucion, PatBaja.id).all()
+    elif tipo == 'mantenimiento':
+        filas = consulta.order_by(PatBien.codigo, PatMantenimiento.fecha_fin, PatMantenimiento.id).all()
     else:
         filas = consulta.order_by(PatBien.codigo).all()
 
@@ -139,6 +168,8 @@ def _armar(f):
         """(id que distingue el grupo, nombre, dato adicional). Dos personas pueden llamarse igual."""
         if tipo == 'bajas':
             return x.motivo, x.motivo_etiqueta, ''
+        if tipo == 'mantenimiento':
+            return x.bien_id, f'{x.bien.codigo} · {x.bien.nombre}', x.bien.marca_modelo
         if tipo == 'ubicacion':
             return x.ubicacion_id, x.ubicacion.etiqueta, ''
         if tipo == 'responsable':
@@ -161,20 +192,18 @@ def _armar(f):
     ordenados = sorted(grupos.values(), key=lambda gr: (gr['nombre'] == SIN_RESPONSABLE, gr['nombre'].lower()))
     return {
         'tipo': tipo, 'titulo': TIPOS_REPORTE[tipo][1], 'agrupado_por': TIPOS_REPORTE[tipo][2],
-        'por_grupos': tipo in ('responsable', 'ubicacion'),
-        'columnas': COLUMNAS_BAJA if tipo == 'bajas' else COLUMNAS_BIEN,
+        'por_grupos': tipo in ('responsable', 'ubicacion', 'mantenimiento'),
+        'columnas': COLUMNAS.get(tipo, COLUMNAS_BIEN),
+        'unidad': ('servicio', 'servicios') if tipo == 'mantenimiento' else ('bien', 'bienes'),
         'filtros': textos, 'filas': filas, 'grupos': ordenados, 'total': len(filas),
         'costo': sum((gr['costo'] for gr in ordenados), Decimal(0)),
         'sin_costo': sum(gr['sin_costo'] for gr in ordenados),
     }
 
 
-def _bienes(n):
-    return f"{n} {'bien' if n == 1 else 'bienes'}"
-
-
-def _sin_costo(n):
-    return f'{_bienes(n)} sin costo registrado' if n else ''
+def _contar(r, n):
+    """«1 bien», «3 servicios»..."""
+    return f"{n} {r['unidad'][0 if n == 1 else 1]}"
 
 
 # ---------- Excel ----------
@@ -206,7 +235,7 @@ def excel_reporte(r):
     libro = Workbook()
     hoja = libro.active
     hoja.title = 'Detalle'
-    columnas = [(t, dato) for t, dato, _ in r['columnas'] if r['tipo'] == 'bajas' or t != 'Marca y modelo']
+    columnas = [(t, dato) for t, dato, _ in r['columnas'] if r['tipo'] in COLUMNAS or t != 'Marca y modelo']
     _titulos(hoja, 1, [t for t, _ in columnas])
     anchos = [len(t) for t, _ in columnas]
     fila = 2
@@ -227,7 +256,7 @@ def excel_reporte(r):
     _celda(resumen, 2, 1, f"{current_app.config.get('EMPRESA_NOMBRE', '')} · Emitido el {datetime.now():%d/%m/%Y %H:%M} "
                           f'por {g.usuario.nombre_completo}')
     _celda(resumen, 3, 1, 'Filtros: ' + (' · '.join(r['filtros']) or 'ninguno'))
-    _titulos(resumen, 5, [r['agrupado_por'], 'Bienes', 'Costo sin IGV (S/)', 'Bienes sin costo'])
+    _titulos(resumen, 5, [r['agrupado_por'], r['unidad'][1].capitalize(), 'Costo sin IGV (S/)', 'Sin costo registrado'])
     fila = 6
     for grupo in r['grupos']:
         for i, valor in enumerate((grupo['nombre'], len(grupo['filas']), grupo['costo'], grupo['sin_costo']), start=1):
@@ -279,11 +308,11 @@ def pdf_reporte(r, titulo_archivo):
                             bottomMargin=12 * mm, title=titulo_archivo, author=empresa)
     historia = construir_encabezado_pdf(
         util, r['titulo'], 'Inventario de Patrimonio',
-        [f'<b>Por:</b> {esc(g.usuario.nombre_completo)}', f"<b>Total:</b> {_bienes(r['total'])}",
+        [f'<b>Por:</b> {esc(g.usuario.nombre_completo)}', f"<b>Total:</b> {_contar(r, r['total'])}",
          f"<b>Costo sin IGV:</b> S/ {r['costo']:,.2f}"], estilos)
     notas = [f"<b>Filtros:</b> {esc(' · '.join(r['filtros']))}"] if r['filtros'] else []
     if r['sin_costo']:
-        notas.append(f"El costo no incluye {_sin_costo(r['sin_costo'])}.")
+        notas.append(f"El costo no incluye {_contar(r, r['sin_costo'])} sin costo registrado.")
     if notas:
         historia += [Paragraph('<br/>'.join(notas), estilos['meta_info']), Spacer(1, 6)]
 
@@ -302,7 +331,7 @@ def pdf_reporte(r, titulo_archivo):
             corte = len(columnas) - 4
             titulo = [''] * len(columnas)
             titulo[0] = Paragraph(esc(grupo['nombre']) + extra, negrita)
-            titulo[corte] = Paragraph(f"{_bienes(len(grupo['filas']))} · S/ {grupo['costo']:,.2f}", negrita_der)
+            titulo[corte] = Paragraph(f"{_contar(r, len(grupo['filas']))} · S/ {grupo['costo']:,.2f}", negrita_der)
             filas.append(titulo)
             estilo += [('SPAN', (0, n), (corte - 1, n)), ('SPAN', (corte, n), (-1, n)),
                        ('BACKGROUND', (0, n), (-1, n), VERDE_SUAVE),
@@ -353,9 +382,9 @@ def descargar_reporte(formato):
     r = _armar(f)
     error = None
     if not r['total']:
-        error = 'No hay bienes con esos filtros.'
+        error = f"No hay {r['unidad'][1]} con esos filtros."
     elif formato == 'pdf' and r['total'] > MAX_FILAS_PDF:
-        error = (f"El PDF admite hasta {MAX_FILAS_PDF:,} bienes y este reporte tiene {r['total']:,}. "
+        error = (f"El PDF admite hasta {MAX_FILAS_PDF:,} filas y este reporte tiene {r['total']:,}. "
                  'Descárgalo en Excel o usa los filtros.')
     if error:
         flash(error, 'warning')

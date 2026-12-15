@@ -22,7 +22,7 @@ from PIL import Image  # noqa: E402
 from app import app  # noqa: E402
 from models.insumo import Catalogo, db  # noqa: E402
 from models.patrimonio import (  # noqa: E402
-    PatBaja, PatActa, PatActaBien, PatBien, PatCategoria, PatDetectado, PatDocumento, PatEtiqueta, PatEvento, PatTrabajador, PatUbicacion, migrar_eventos_de_alta)
+    PatBaja, PatActa, PatActaBien, PatBien, PatCategoria, PatDetectado, PatDocumento, PatEtiqueta, PatEvento, PatMantenimiento, PatTrabajador, PatVencimiento, PatUbicacion, migrar_eventos_de_alta)
 from models.usuario import ROLES_USUARIO, Usuario  # noqa: E402
 from routes import ocs  # noqa: E402
 from routes.compresion import comprimir_comprobantes, estado_almacenamiento  # noqa: E402
@@ -67,6 +67,8 @@ class PatrimonioTest(unittest.TestCase):
             PatDetectado.query.delete()
             PatActaBien.query.delete()
             PatBaja.query.delete()
+            PatMantenimiento.query.delete()
+            PatVencimiento.query.delete()
             PatActa.query.delete()
             PatBien.query.delete()
             PatTrabajador.query.delete()
@@ -1366,7 +1368,7 @@ class ReporteTest(BajaTest):
         fila = dict(zip(*detalle))
         self.assertEqual((fila['Bien'], fila['Motivo'], fila['Aprobó']), ('Tablet', 'Robo', 'administrador'))
         self.assertEqual(resumen[-1], ('Total', 1, 900, 0))
-        self.assertIn('Ningún bien coincide', self.pedir('', tipo='bajas', hasta=ayer.isoformat()).get_data(as_text=True))
+        self.assertIn('No hay bienes con estos filtros', self.pedir('', tipo='bajas', hasta=ayer.isoformat()).get_data(as_text=True))
         self.assertEqual(self.pedir('', tipo='bajas', desde='31-12').status_code, 200)
 
     def test_pdf(self):
@@ -1396,13 +1398,138 @@ class ReporteTest(BajaTest):
             self.assertEqual(self.cliente('residente').get(f'/patrimonio/reportes{ruta}').status_code, 403)
 
 
+class MantenimientoTest(ReporteTest):
+    """Etapa 14: servicios, retorno, costos y vencimientos."""
+
+    def servicio(self, bid, **extra):
+        datos = {'estado': 'terminado', 'tipo': 'preventivo', 'fecha': date.today().isoformat(),
+                 'descripcion': 'Cambio de aceite', **extra}
+        return self.enviar(f'/bienes/{bid}/mantenimiento', 'logistica', **datos)[1]
+
+    def retorno(self, **extra):
+        with app.app_context():
+            mid = PatMantenimiento.query.order_by(PatMantenimiento.id.desc()).first().id
+        datos = {'fecha': date.today().isoformat(), 'trabajo': 'Se cambió la placa', 'condicion': 'Regular', **extra}
+        return self.enviar(f'/mantenimientos/{mid}/retorno', 'logistica', **datos)[1]
+
+    def vence(self, bid):
+        with app.app_context():
+            return {v.tipo: v.fecha for v in PatVencimiento.query.filter_by(bien_id=bid)}
+
+    def test_servicio_hecho(self):
+        bid = self.crear()
+        proximo = date.today() + timedelta(days=90)
+        html = self.servicio(bid, costo='250.5', proveedor='Taller Sur', proximo=proximo.isoformat(),
+                             archivo=(io.BytesIO(b'%PDF-1.4 x'), 'f.pdf'))
+        self.assertIn('Se registró el servicio', html)
+        self.assertIn('S/ 250.50', html)
+        self.assertEqual(self.bien_en(bid)[0], 'disponible')
+        self.assertEqual(self.vence(bid), {'mantenimiento': proximo})
+        tipo, detalle, cambios, _ = self.historial(bid)[-1]
+        self.assertEqual(tipo, 'servicio')
+        self.assertIn('Preventivo con Taller Sur', detalle)
+        self.assertEqual(cambios[0]['campo'], 'Próximo mantenimiento')
+        self.servicio(bid)  # sin próxima fecha: ya no hay aviso
+        self.assertEqual(self.vence(bid), {})
+
+    def test_envio_y_retorno(self):
+        bid, tid = self.crear(serie='REP1'), self.trabajador()
+        self.entregar(tid, [bid])
+        ayer = (date.today() - timedelta(days=1)).isoformat()
+        self.assertIn('quedó en mantenimiento', self.servicio(bid, estado='en_curso', tipo='correctivo', fecha=ayer))
+        self.assertEqual(self.bien_en(bid), ('mantenimiento', tid))  # sigue a su cargo
+        self.assertIn('ya está en mantenimiento', self.servicio(bid))
+        c = self.cliente('logistica')
+        self.assertIn('No hay bienes que se puedan', c.get(
+            f'/patrimonio/movimientos/traslado?bien={bid}', follow_redirects=True).get_data(as_text=True))
+        self.assertIn('Registrar retorno', c.get(f'/patrimonio/bienes/{bid}').get_data(as_text=True))
+        self.assertIn('1 día', c.get('/patrimonio/mantenimientos').get_data(as_text=True))
+        self.assertIn('no puede ser anterior', self.retorno(fecha='2020-01-01'))
+        self.assertIn('Trabajo realizado: escribe', self.retorno(trabajo=''))
+        self.assertIn('quedó «Asignado»', self.retorno(costo='300'))
+        self.assertEqual(self.bien_en(bid), ('asignado', tid))
+        tipo, _, cambios, _ = self.historial(bid)[-1]
+        self.assertEqual((tipo, [x['campo'] for x in cambios]), ('mantenimiento_fin', ['Situación', 'Condición']))
+        self.assertIn('ya se cerró', self.retorno())
+
+    def test_baja_desde_mantenimiento(self):
+        bid = self.crear()
+        self.servicio(bid, estado='en_curso')
+        self.solicitar(bid)
+        self.assertIn('baja por resolver', self.retorno())
+        self.resolver('rechazada', comentario='Tiene arreglo')
+        self.assertEqual(self.bien_en(bid)[0], 'mantenimiento')
+        self.solicitar(bid)
+        self.resolver('aprobada')
+        with app.app_context():
+            self.assertEqual(PatMantenimiento.query.one().estado, 'terminado')
+        self.assertIn('dado de baja', self.servicio(bid))
+
+    def test_invalidos(self):
+        bid = self.crear()
+        manana = (date.today() + timedelta(days=1)).isoformat()
+        for extra, texto in (({'tipo': 'x'}, 'Elige si es preventivo'), ({'fecha': manana}, 'no puede ser futura'),
+                             ({'fecha': ''}, 'Indica la fecha'), ({'descripcion': ' '}, 'Descripción: escribe'),
+                             ({'costo': '-1'}, 'El costo no es válido'), ({'costo': 'nan'}, 'El costo no es válido'),
+                             ({'proximo': date.today().isoformat()}, 'Próximo mantenimiento: la fecha'),
+                             ({'archivo': (io.BytesIO(b'x'), 'a.pdf')}, 'no es un PDF')):
+            with self.subTest(extra=extra):
+                self.assertIn(texto, self.servicio(bid, **extra))
+        with app.app_context():
+            self.assertEqual(PatMantenimiento.query.count(), 0)
+        self.assertEqual(en_disco(), [])
+
+    def test_completar_datos(self):
+        bid = self.crear()
+        self.servicio(bid)
+        with app.app_context():
+            mid = PatMantenimiento.query.one().id
+        html = self.enviar(f'/mantenimientos/{mid}/editar', costo='120', proveedor='Taller',
+                           archivo=(io.BytesIO(b'%PDF-1.4 x'), 'f.pdf'))[1]
+        self.assertIn('Se guardaron los datos', html)
+        tipo, _, cambios, _ = self.historial(bid)[-1]
+        self.assertEqual((tipo, cambios[1]['despues']), ('servicio_editado', 'S/ 120.00'))
+        self.assertIn('No había cambios', self.enviar(f'/mantenimientos/{mid}/editar', costo='120.00', proveedor='Taller')[1])
+
+    def test_vencimientos(self):
+        bid = self.crear()
+        hoy = date.today()
+        self.enviar(f'/bienes/{bid}/vencimientos', 'logistica', soat=(hoy - timedelta(days=2)).isoformat(),
+                    garantia=(hoy + timedelta(days=30)).isoformat(), revision_tecnica=(hoy + timedelta(days=31)).isoformat())
+        c = self.cliente('logistica')
+        html = c.get('/patrimonio/mantenimientos?ver=vencimientos').get_data(as_text=True)
+        self.assertIn('Venció hace 2 días', html)
+        self.assertIn('Faltan 31 días', html)
+        self.assertIn('text-bg-warning">2</span>', html)  # la de 31 días todavía no se avisa
+        self.assertIn('Venció hace 2 días', c.get(f'/patrimonio/bienes/{bid}').get_data(as_text=True))
+        self.assertIn('la fecha no es válida', self.enviar(f'/bienes/{bid}/vencimientos', soat='mañana')[1])
+        self.assertEqual(len(self.vence(bid)), 3)
+        self.enviar(f'/bienes/{bid}/vencimientos', soat=(hoy + timedelta(days=363)).isoformat())
+        self.assertEqual(list(self.vence(bid)), ['soat'])
+        self.solicitar(bid)
+        self.assertEqual(self.enviar(f'/bienes/{bid}/vencimientos', soat='')[0], 403)
+
+    def test_reporte_costos(self):
+        bid = self.crear(nombre='Camioneta', costo='90000')
+        self.servicio(bid, costo='250')
+        self.servicio(bid, costo='100.50')
+        self.servicio(self.crear(), estado='en_curso')
+        detalle, resumen, _ = self.libro(tipo='mantenimiento')
+        self.assertEqual(len(detalle), 3)
+        self.assertEqual(resumen[-1], ('Total', 2, 350.5, 0))
+        self.assertEqual(resumen[4][1], 'Servicios')
+        self.assertIn('2', self.pedir('', tipo='mantenimiento').get_data(as_text=True))
+        self.assertEqual(self.pedir('/pdf', tipo='mantenimiento').mimetype, 'application/pdf')
+        self.assertIn('No hay servicios', self.pedir('', tipo='mantenimiento', hasta='2020-01-01').get_data(as_text=True))
+
+
 
 # OcsTest y BoletaCompartidaTest reutilizan la preparación y las ayudas de PatrimonioTest, pero no repiten sus pruebas
 for _nombre in [n for n in vars(PatrimonioTest) if n.startswith('test_')]:
     setattr(OcsTest, _nombre, None)
     setattr(BoletaCompartidaTest, _nombre, None)
     setattr(EntregaTest, _nombre, None)
-for _clase in (ReporteTest, MovimientoTest, BajaTest):  # ReporteTest primero: hereda de BajaTest
+for _clase in (MantenimientoTest, ReporteTest, MovimientoTest, BajaTest):  # primero las que heredan de otra
     for _nombre in [n for n in dir(_clase.__mro__[1]) if n.startswith('test_') and n not in vars(_clase)]:
         setattr(_clase, _nombre, None)
 

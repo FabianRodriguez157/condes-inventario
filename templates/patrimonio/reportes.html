@@ -59,7 +59,7 @@
                 <option value="todas"{% if f.situacion == 'todas' %} selected{% endif %}>Todas</option>
             </select>
         </div>
-        {% elif f.tipo == 'bajas' %}
+        {% elif f.tipo in ['bajas', 'mantenimiento'] %}
         <div class="col-6 col-md-3 col-lg-2">
             <label class="form-label small text-muted mb-1" for="rDesde">Desde</label>
             <input type="date" name="desde" id="rDesde" class="form-control form-control-sm" value="{{ f.desde.isoformat() if f.desde }}">
@@ -78,7 +78,7 @@
 
 {% if not r.total %}
 <div class="card shadow-sm"><div class="card-body text-center text-muted py-5">
-    {% if hay_filtros %}Ningún bien coincide con estos filtros.{% elif f.tipo == 'bajas' %}Todavía no hay bienes dados de baja.{% else %}Aún no hay bienes registrados.{% endif %}
+    {% if hay_filtros %}No hay {{ r.unidad[1] }} con estos filtros.{% elif f.tipo == 'bajas' %}Todavía no hay bienes dados de baja.{% else %}Aún no hay {{ r.unidad[1] }} registrados.{% endif %}
 </div></div>
 {% else %}
 <div class="row g-3">
@@ -86,7 +86,7 @@
         <div class="card shadow-sm">
             <div class="card-header bg-dark text-white fw-semibold">Resumen</div>
             <table class="table align-middle mb-0">
-                <thead><tr class="small"><th>{{ r.agrupado_por }}</th><th class="text-end">Bienes</th><th class="text-end">Costo sin IGV</th></tr></thead>
+                <thead><tr class="small"><th>{{ r.agrupado_por }}</th><th class="text-end">{{ r.unidad[1]|capitalize }}</th><th class="text-end">Costo sin IGV</th></tr></thead>
                 <tbody>
                     {% for gr in r.grupos %}
                     <tr><td class="text-break">{{ gr.nombre }}{% if gr.extra %}<div class="small text-muted">{{ gr.extra }}</div>{% endif %}</td><td class="text-end">{{ gr.filas|length }}</td><td class="text-end text-nowrap">{{ soles(gr.costo) }}</td></tr>
@@ -94,7 +94,7 @@
                 </tbody>
                 <tfoot><tr class="fw-bold"><td>Total</td><td class="text-end">{{ r.total }}</td><td class="text-end text-nowrap">{{ soles(r.costo) }}</td></tr></tfoot>
             </table>
-            {% if r.sin_costo %}<div class="card-footer small text-muted">El costo no incluye {{ r.sin_costo }} {{ 'bien' if r.sin_costo == 1 else 'bienes' }} sin costo registrado.</div>{% endif %}
+            {% if r.sin_costo %}<div class="card-footer small text-muted">El costo no incluye {{ r.sin_costo }} {{ r.unidad[0 if r.sin_costo == 1 else 1] }} sin costo registrado.</div>{% endif %}
         </div>
     </div>
     <div class="col-12 col-lg-7">
@@ -102,16 +102,18 @@
             <div class="card-header bg-dark text-white fw-semibold">Detalle</div>
             <div class="list-group list-group-flush">
                 {% for x in r.filas[:maximo] %}
-                {% set b = x.bien if f.tipo == 'bajas' else x %}
+                {% set b = x.bien if f.tipo in ['bajas', 'mantenimiento'] else x %}
+                {% set costo = x.costo if f.tipo == 'mantenimiento' else b.costo %}
                 <a href="{{ url_for('patrimonio.ver_bien', id=b.id) }}" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center gap-2">
                     <div class="text-break">
                         <div><strong>{{ b.codigo }}</strong> · {{ b.nombre }}</div>
                         <div class="small text-muted">
                             {%- if f.tipo == 'bajas' %}{{ x.motivo_etiqueta }} · {{ x.fecha_resolucion.strftime('%d/%m/%Y') }}
+                            {%- elif f.tipo == 'mantenimiento' %}{{ x.tipo_etiqueta }} · {{ x.fecha_fin.strftime('%d/%m/%Y') }}{% if x.proveedor %} · {{ x.proveedor }}{% endif %}
                             {%- else %}{{ b.ubicacion.etiqueta }}{% if b.responsable %} · {{ b.responsable.nombre }}{% endif %}{% endif -%}
                         </div>
                     </div>
-                    <span class="small text-nowrap">{{ soles(b.costo) if b.costo is not none else '—' }}</span>
+                    <span class="small text-nowrap">{{ soles(costo) if costo is not none else '—' }}</span>
                 </a>
                 {% endfor %}
             </div>

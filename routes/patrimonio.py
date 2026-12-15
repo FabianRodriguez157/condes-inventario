@@ -18,6 +18,7 @@ from models.patrimonio import (
     CONDICIONES,
     SITUACIONES,
     TIPOS_UBICACION,
+    TIPOS_VENCIMIENTO,
     PatActa,
     PatBaja,
     PatBien,
@@ -30,6 +31,7 @@ from models.patrimonio import (
     registrar_evento,
     reservar_etiquetas,
     siguiente_codigo_bien,
+    vencimientos_por_avisar,
 )
 from models.usuario import ROLES_SELECTOR
 from routes.auth import solo_roles
@@ -98,6 +100,8 @@ def panel():
         sin_responsable=activos.filter(PatBien.responsable_id.is_(None)).count(),
         en_mal_estado=activos.filter(PatBien.condicion == 'Malo').count(),
         actas_pendientes=PatActa.query.filter(PatActa.firmada_id.is_(None)).count(),
+        en_mantenimiento=activos.filter(PatBien.situacion == 'mantenimiento').count(),
+        por_vencer=vencimientos_por_avisar().count(),
     )
 
 
@@ -475,7 +479,9 @@ def ver_bien(id):
     bien = db.get_or_404(PatBien, id)
     return render_template('patrimonio/bien.html', b=bien,
                            misma_boleta=misma_boleta(bien.comprobante_numero, bien.proveedor, {bien.id}),
-                           formato_hardware=ocs.formato_hardware, sin_reporte_desde=ocs.sin_reporte_desde())
+                           formato_hardware=ocs.formato_hardware, sin_reporte_desde=ocs.sin_reporte_desde(),
+                           hoy=date.today(), tipos_vencimiento=TIPOS_VENCIMIENTO,
+                           fechas={v.tipo: v.fecha for v in bien.vencimientos})
 
 
 # ---------- Etiquetas ----------
