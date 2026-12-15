@@ -16,7 +16,9 @@ from models.insumo import Catalogo, db
 from models.patrimonio import (
     CARPETA_PATRIMONIO,
     CONDICIONES,
+    SITUACIONES,
     TIPOS_UBICACION,
+    PatBaja,
     PatBien,
     PatCategoria,
     PatDetectado,
@@ -88,7 +90,8 @@ def panel():
         'patrimonio/panel.html', total=total, valor=valor or 0, sin_costo=sin_costo,
         por_categoria=por_categoria, por_ubicacion=por_ubicacion,
         categorias=categorias, ubicaciones=ubicaciones,
-        recientes=PatBien.query.order_by(PatBien.id.desc()).limit(5).all(),
+        recientes=activos.order_by(PatBien.id.desc()).limit(5).all(),
+        bajas_pendientes=PatBaja.query.filter_by(estado='pendiente').count(),
     )
 
 
@@ -101,6 +104,7 @@ def bienes():
         'categoria': request.args.get('categoria', 0, type=int),
         'ubicacion': request.args.get('ubicacion', 0, type=int),
         'condicion': request.args.get('condicion', ''),
+        'situacion': request.args.get('situacion', ''),  # vacío: todos menos los dados de baja
     }
     consulta = PatBien.query
     if f['q']:
@@ -118,6 +122,14 @@ def bienes():
         consulta = consulta.filter(PatBien.condicion == f['condicion'])
     else:
         f['condicion'] = ''
+    bajas_ocultas = 0
+    if f['situacion'] in SITUACIONES:
+        consulta = consulta.filter(PatBien.situacion == f['situacion'])
+    elif f['situacion'] != 'todas':
+        f['situacion'] = ''
+        if any(f.values()):
+            bajas_ocultas = consulta.filter(PatBien.situacion == 'baja').count()
+        consulta = consulta.filter(PatBien.situacion != 'baja')
     pagina = consulta.order_by(PatBien.id.desc()).paginate(
         page=max(request.args.get('pagina', 1, type=int), 1), per_page=BIENES_POR_PAGINA, error_out=False)
     if not pagina.items and pagina.page > 1:
@@ -126,7 +138,8 @@ def bienes():
         'patrimonio/bienes.html', pagina=pagina, filtros=f, hay_filtros=any(f.values()),
         categorias=PatCategoria.query.order_by(PatCategoria.nombre).all(),
         ubicaciones=PatUbicacion.query.order_by(PatUbicacion.nombre, PatUbicacion.area).all(),
-        condiciones=CONDICIONES,
+        condiciones=CONDICIONES, situaciones=SITUACIONES, bajas_ocultas=bajas_ocultas,
+        bajas_pendientes=PatBaja.query.filter_by(estado='pendiente').count(),
     )
 
 
@@ -493,7 +506,7 @@ def etiquetas():
         bien=db.session.get(PatBien, request.args.get('bien', 0, type=int)),
         filtros={'categoria': request.args.get('categoria', 0, type=int),
                  'ubicacion': request.args.get('ubicacion', 0, type=int)},
-        pendientes=PatBien.query.filter(PatBien.etiqueta_impresa.is_(None)).count(),
+        pendientes=PatBien.query.filter(PatBien.etiqueta_impresa.is_(None), PatBien.situacion != 'baja').count(),
         categorias=PatCategoria.query.order_by(PatCategoria.nombre).all(),
         ubicaciones=PatUbicacion.query.order_by(PatUbicacion.nombre, PatUbicacion.area).all(),
         sin_usar=[(db.session.get(PatCategoria, c), n, desde, hasta) for c, n, desde, hasta in sin_usar],
@@ -508,6 +521,7 @@ def imprimir_etiquetas():
     if request.form.get('bien_id'):
         consulta = consulta.filter(PatBien.id == request.form.get('bien_id', 0, type=int))
     else:
+        consulta = consulta.filter(PatBien.situacion != 'baja')
         if request.form.get('categoria', type=int):
             consulta = consulta.filter(PatBien.categoria_id == request.form.get('categoria', type=int))
         if request.form.get('ubicacion', type=int):
@@ -741,7 +755,8 @@ def bandeja_ocs():
         'patrimonio/ocs.html', vista=vista, vistas=VISTAS_OCS,
         equipos=filtros[vista].order_by(PatDetectado.nombre).all(),
         cuentas={v: q.count() for v, q in filtros.items()},
-        sin_reporte=filtros['vinculados'].filter(PatDetectado.ultimo_reporte < limite)
+        sin_reporte=filtros['vinculados'].filter(
+            PatDetectado.ultimo_reporte < limite, PatDetectado.bien.has(PatBien.situacion != 'baja'))
             .order_by(PatDetectado.ultimo_reporte).all(),
         cambios=PatEvento.query.filter(PatEvento.tipo == 'hardware', PatEvento.fecha >= hace_un_mes)
             .order_by(PatEvento.id.desc()).limit(20).all(),

@@ -1,7 +1,7 @@
 {% extends "patrimonio/base.html" %}
 {% block title %}Bienes | Sistema de Inventario{% endblock %}
 
-{% macro url_pagina(n) %}{{ url_for('patrimonio.bienes', q=filtros.q or none, categoria=filtros.categoria or none, ubicacion=filtros.ubicacion or none, condicion=filtros.condicion or none, pagina=n) }}{% endmacro %}
+{% macro url_pagina(n) %}{{ url_for('patrimonio.bienes', q=filtros.q or none, categoria=filtros.categoria or none, ubicacion=filtros.ubicacion or none, condicion=filtros.condicion or none, situacion=filtros.situacion or none, pagina=n) }}{% endmacro %}
 
 {% block content %}
 <div class="cabecera-pagina d-flex justify-content-between align-items-center gap-2 mb-4">
@@ -10,6 +10,7 @@
         <p class="text-muted mb-0">{{ pagina.total }} {{ 'bien' if pagina.total == 1 else 'bienes' }}{{ ' con estos filtros' if hay_filtros else ' registrados' if pagina.total != 1 else ' registrado' }}</p>
     </div>
     <div class="acciones d-flex flex-column flex-md-row gap-2">
+        <a href="{{ url_for('patrimonio.bajas') }}" class="btn btn-outline-dark"><i class="bi bi-trash me-1"></i>Bajas{% if bajas_pendientes %} <span class="badge text-bg-warning">{{ bajas_pendientes }}</span>{% endif %}</a>
         <a href="{{ url_for('patrimonio.importar') }}" class="btn btn-outline-dark"><i class="bi bi-file-earmark-spreadsheet me-1"></i>Importar Excel</a>
         <a href="{{ url_for('patrimonio.nuevo_bien') }}" class="btn btn-dark"><i class="bi bi-plus-lg me-1"></i>Registrar bien</a>
     </div>
@@ -23,11 +24,11 @@
 <div class="card shadow-sm mb-4 collapse d-md-block{% if hay_filtros %} show{% endif %}" id="filtrosBienes">
     <div class="card-body">
         <form method="GET" action="{{ url_for('patrimonio.bienes') }}" class="row g-2 align-items-end">
-            <div class="col-12 col-md-6 col-lg-4">
-                <label class="form-label small text-muted mb-1" for="fQ">Buscar por código, nombre, marca, modelo o serie</label>
+            <div class="col-12 col-lg-3">
+                <label class="form-label small text-muted mb-1" for="fQ">Buscar código, nombre, serie…</label>
                 <input type="search" name="q" id="fQ" class="form-control form-control-sm" maxlength="100" placeholder="Ej: laptop lenovo" value="{{ filtros.q }}">
             </div>
-            <div class="col-12 col-md-6 col-lg-3">
+            <div class="col-12 col-md-4 col-lg-2">
                 <label class="form-label small text-muted mb-1" for="fUbic">Ubicación</label>
                 <select name="ubicacion" id="fUbic" class="form-select form-select-sm">
                     <option value="">Todas</option>
@@ -48,7 +49,15 @@
                     {% for c in condiciones %}<option{% if filtros.condicion == c %} selected{% endif %}>{{ c }}</option>{% endfor %}
                 </select>
             </div>
-            <div class="col-12 col-md-4 col-lg-2 d-flex gap-1">
+            <div class="col-6 col-md-4 col-lg-2">
+                <label class="form-label small text-muted mb-1" for="fSit">Situación</label>
+                <select name="situacion" id="fSit" class="form-select form-select-sm">
+                    <option value="">Sin las bajas</option>
+                    {% for clave, s in situaciones.items() %}<option value="{{ clave }}"{% if filtros.situacion == clave %} selected{% endif %}>{{ s[0] }}</option>{% endfor %}
+                    <option value="todas"{% if filtros.situacion == 'todas' %} selected{% endif %}>Todas</option>
+                </select>
+            </div>
+            <div class="col-6 col-md-4 col-lg-2 d-flex gap-1 align-items-end">
                 <button type="submit" class="btn btn-dark btn-sm w-100">Filtrar</button>
                 <a href="{{ url_for('patrimonio.bienes') }}" class="btn btn-outline-secondary btn-sm">Limpiar</a>
             </div>
@@ -56,6 +65,9 @@
     </div>
 </div>
 
+{% if bajas_ocultas %}
+<div class="alert alert-light border py-2 small">{{ 'Hay 1 bien dado de baja que también coincide' if bajas_ocultas == 1 else 'Hay ' ~ bajas_ocultas ~ ' bienes dados de baja que también coinciden' }}. <a href="{{ url_for('patrimonio.bienes', q=filtros.q or none, categoria=filtros.categoria or none, ubicacion=filtros.ubicacion or none, condicion=filtros.condicion or none, situacion='todas') }}">Mostrar todo</a></div>
+{% endif %}
 <div class="card shadow-sm">
     <div class="table-responsive">
         <table class="table tabla-tarjetas tabla-plegable table-hover align-middle mb-0">

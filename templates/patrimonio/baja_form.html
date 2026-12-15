@@ -1,0 +1,55 @@
+{% extends "patrimonio/base.html" %}
+{% block title %}Solicitar baja de {{ b.codigo }} | Sistema de Inventario{% endblock %}
+
+{% block content %}
+<div class="mx-auto" style="max-width: 720px;">
+<a href="{{ url_for('patrimonio.ver_bien', id=b.id) }}" class="small text-decoration-none"><i class="bi bi-arrow-left me-1"></i>{{ b.codigo }}</a>
+<div class="cabecera-pagina mt-2 mb-3">
+    <h2 class="fw-bold mb-0"><i class="bi bi-trash text-acento me-2"></i>Solicitar baja</h2>
+    <p class="text-muted mb-0">Otra persona, con rol de administrador, debe aprobarla. Mientras tanto el bien no se puede editar, entregar ni trasladar.</p>
+</div>
+
+<div class="card shadow-sm mb-3">
+    <div class="card-body">
+        <div class="fw-semibold text-break">{{ b.codigo }} · {{ b.nombre }}</div>
+        <div class="small text-muted text-break">{{ [b.marca_modelo, ('Serie ' ~ b.serie) if b.serie else '', b.ubicacion.etiqueta]|select|join(' · ') }}</div>
+        {% if b.responsable %}<div class="small mt-1">A cargo de <strong>{{ b.responsable.nombre }}</strong>. Si se aprueba la baja, deja de estar a su cargo.</div>{% endif %}
+    </div>
+</div>
+
+<form method="POST" enctype="multipart/form-data" id="formBaja">
+    <div class="card shadow-sm">
+        <div class="card-body row g-3">
+            <div class="col-12">
+                <label class="form-label small fw-semibold mb-1" for="motivo">Motivo <span class="text-danger">*</span></label>
+                <select name="motivo" id="motivo" class="form-select" required>
+                    <option value="">Elige uno</option>
+                    {% for clave, nombre in motivos.items() %}<option value="{{ clave }}"{% if valores.get('motivo') == clave %} selected{% endif %}>{{ nombre }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-12">
+                <label class="form-label small fw-semibold mb-1" for="sustento">Qué pasó <span class="text-danger">*</span></label>
+                <textarea name="sustento" id="sustento" class="form-control" rows="4" minlength="10" maxlength="1000" required placeholder="Ej: no enciende; el técnico indica que la placa no tiene reparación">{{ valores.get('sustento', '') }}</textarea>
+            </div>
+            <div class="col-12">
+                <label class="form-label small fw-semibold mb-1" for="archivo">Sustento <span class="text-danger">*</span></label>
+                <input type="file" name="archivo" id="archivo" class="form-control" accept=".pdf,image/jpeg,image/png,image/webp" required>
+                <div class="form-text">Informe, denuncia, comprobante de venta o foto del daño. PDF o imagen, hasta 15 MB.</div>
+            </div>
+        </div>
+    </div>
+    <div class="d-flex justify-content-end gap-2 mt-3">
+        <a href="{{ url_for('patrimonio.ver_bien', id=b.id) }}" class="btn btn-outline-secondary">Cancelar</a>
+        <button type="submit" class="btn btn-danger" id="enviar">Enviar solicitud</button>
+    </div>
+</form>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.getElementById('formBaja').addEventListener('submit', () => {
+    setTimeout(() => { document.getElementById('enviar').disabled = true; }, 0);
+});
+</script>
+{% endblock %}

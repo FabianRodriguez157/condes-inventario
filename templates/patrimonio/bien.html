@@ -39,6 +39,13 @@
     {% endif %}
 </div>
 
+{% if b.bajas and b.situacion in ['baja', 'baja_solicitada'] %}
+{% set baja = b.bajas[0] %}
+<div class="alert alert-{{ 'secondary' if b.situacion == 'baja' else 'warning' }} d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <span>{% if b.situacion == 'baja' %}Dado de baja el {{ baja.fecha_resolucion.strftime('%d/%m/%Y') }} por {{ baja.motivo_etiqueta|lower }}.{% else %}Tiene una solicitud de baja por resolver ({{ baja.motivo_etiqueta|lower }}).{% endif %}</span>
+    <a href="{{ url_for('patrimonio.ver_baja', id=baja.id) }}" class="alert-link">Ver la solicitud</a>
+</div>
+{% endif %}
 <div class="row g-3">
     <div class="col-12 col-lg-7">
         {% if b.foto %}
@@ -102,7 +109,7 @@
         <div class="card shadow-sm mb-3">
             <div class="card-header bg-dark text-white fw-semibold"><i class="bi bi-pc-display me-2"></i>Datos técnicos (OCS)</div>
             <div class="card-body small">
-                {% if d.ultimo_reporte and d.ultimo_reporte < sin_reporte_desde %}
+                {% if d.ultimo_reporte and d.ultimo_reporte < sin_reporte_desde and b.situacion != 'baja' %}
                 <div class="alert alert-warning py-2">No reporta a OCS desde el {{ d.ultimo_reporte.strftime('%d/%m/%Y') }}. Verifica que siga en uso.</div>
                 {% endif %}
                 <dl class="row mb-0">
@@ -119,7 +126,7 @@
             </div>
         </div>
         {% endif %}
-        <div class="card shadow-sm">
+        <div class="card shadow-sm" id="historial">
             <div class="card-header bg-dark text-white fw-semibold"><i class="bi bi-clock-history me-2"></i>Historial</div>
             <div class="card-body">
                 <ul class="historial">
@@ -138,6 +145,7 @@
                 </ul>
             </div>
         </div>
+        {% if b.editable %}<div class="text-end mt-2"><a href="{{ url_for('patrimonio.solicitar_baja', id=b.id) }}" class="small text-danger"><i class="bi bi-trash me-1"></i>Solicitar la baja de este bien</a></div>{% endif %}
     </div>
 </div>
 {% endblock %}

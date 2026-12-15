@@ -23,7 +23,23 @@ SITUACIONES = {
     'disponible': ('Disponible', 'success'),
     'asignado': ('Asignado', 'primary'),
     'mantenimiento': ('En mantenimiento', 'warning'),
+    'baja_solicitada': ('Baja solicitada', 'danger'),
     'baja': ('Dado de baja', 'secondary'),
+}
+
+MOTIVOS_BAJA = {
+    'dano': 'Daño irreparable',
+    'obsoleto': 'Obsolescencia',
+    'robo': 'Robo',
+    'perdida': 'Pérdida',
+    'venta': 'Venta',
+    'donacion': 'Donación',
+}
+ESTADOS_BAJA = {
+    'pendiente': ('Por resolver', 'warning'),
+    'aprobada': ('Aprobada', 'success'),
+    'rechazada': ('Rechazada', 'danger'),
+    'anulada': ('Retirada', 'secondary'),
 }
 
 # tipo de evento -> (etiqueta, ícono)
@@ -39,6 +55,10 @@ TIPOS_EVENTO = {
     'devolucion': ('Devuelto', 'bi-box-arrow-in-left'),
     'traslado': ('Trasladado', 'bi-arrow-left-right'),
     'acta_firmada': ('Acta firmada agregada', 'bi-pen'),
+    'baja_solicitada': ('Baja solicitada', 'bi-hourglass-split'),
+    'baja_aprobada': ('Dado de baja', 'bi-trash'),
+    'baja_rechazada': ('Baja rechazada', 'bi-x-circle'),
+    'baja_anulada': ('Solicitud de baja retirada', 'bi-arrow-counterclockwise'),
 }
 
 TIPOS_ACTA = {
@@ -105,7 +125,7 @@ class PatDocumento(db.Model):
     __tablename__ = 'pat_documentos'
 
     id = db.Column(db.Integer, primary_key=True)
-    tipo = db.Column(db.String(20), nullable=False)  # foto | compra | acta
+    tipo = db.Column(db.String(20), nullable=False)  # foto | compra | acta | baja
     archivo = db.Column(db.String(255), nullable=False)
     comprimido = db.Column(db.Boolean, default=False, nullable=False)
     subido_por_id = db.Column(db.Integer, db.ForeignKey('usuarios.id'), nullable=True)
@@ -154,7 +174,7 @@ class PatBien(db.Model):
 
     @property
     def editable(self):
-        return self.situacion != 'baja'
+        return self.situacion not in ('baja', 'baja_solicitada')
 
     @property
     def marca_modelo(self):
@@ -329,6 +349,41 @@ class PatActaBien(db.Model):
 
     acta = db.relationship('PatActa', back_populates='detalle')
     bien = db.relationship('PatBien')
+
+
+class PatBaja(db.Model):
+    """Solicitud de baja de un bien: una persona la pide y otra la resuelve."""
+    __tablename__ = 'pat_bajas'
+
+    id = db.Column(db.Integer, primary_key=True)
+    bien_id = db.Column(db.Integer, db.ForeignKey('pat_bienes.id'), nullable=False, index=True)
+    motivo = db.Column(db.String(20), nullable=False)  # ver MOTIVOS_BAJA
+    sustento = db.Column(db.Text, nullable=False)
+    documento_id = db.Column(db.Integer, db.ForeignKey('pat_documentos.id'), nullable=False)
+    situacion_anterior = db.Column(db.String(20), nullable=False)  # a la que vuelve si no se aprueba
+    estado = db.Column(db.String(20), nullable=False, default='pendiente', index=True)  # ver ESTADOS_BAJA
+    solicitado_por_id = db.Column(db.Integer, db.ForeignKey('usuarios.id'), nullable=True)
+    solicitado_por_nombre = db.Column(db.String(120), nullable=True)
+    fecha = db.Column(db.DateTime, default=datetime.now, nullable=False)
+    resuelto_por_id = db.Column(db.Integer, db.ForeignKey('usuarios.id'), nullable=True)
+    resuelto_por_nombre = db.Column(db.String(120), nullable=True)
+    fecha_resolucion = db.Column(db.DateTime, nullable=True)
+    comentario = db.Column(db.String(200), nullable=True)
+
+    bien = db.relationship('PatBien', backref=db.backref('bajas', order_by='PatBaja.id.desc()'))
+    documento = db.relationship('PatDocumento')
+
+    @property
+    def motivo_etiqueta(self):
+        return MOTIVOS_BAJA.get(self.motivo, self.motivo)
+
+    @property
+    def estado_etiqueta(self):
+        return ESTADOS_BAJA.get(self.estado, (self.estado, ''))[0]
+
+    @property
+    def estado_color(self):
+        return ESTADOS_BAJA.get(self.estado, ('', 'secondary'))[1]
 
 
 class PatEtiqueta(db.Model):

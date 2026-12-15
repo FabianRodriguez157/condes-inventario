@@ -21,7 +21,7 @@ from PIL import Image  # noqa: E402
 from app import app  # noqa: E402
 from models.insumo import Catalogo, db  # noqa: E402
 from models.patrimonio import (  # noqa: E402
-    PatActa, PatActaBien, PatBien, PatCategoria, PatDetectado, PatDocumento, PatEtiqueta, PatEvento, PatTrabajador, PatUbicacion, migrar_eventos_de_alta)
+    PatBaja, PatActa, PatActaBien, PatBien, PatCategoria, PatDetectado, PatDocumento, PatEtiqueta, PatEvento, PatTrabajador, PatUbicacion, migrar_eventos_de_alta)
 from models.usuario import ROLES_USUARIO, Usuario  # noqa: E402
 from routes import ocs  # noqa: E402
 from routes.compresion import comprimir_comprobantes, estado_almacenamiento  # noqa: E402
@@ -65,6 +65,7 @@ class PatrimonioTest(unittest.TestCase):
             PatEtiqueta.query.delete()
             PatDetectado.query.delete()
             PatActaBien.query.delete()
+            PatBaja.query.delete()
             PatActa.query.delete()
             PatBien.query.delete()
             PatTrabajador.query.delete()
@@ -1211,14 +1212,113 @@ class MovimientoTest(EntregaTest):
             f'/patrimonio/actas/{acta}/firmada', data={'_csrf': 't'}).status_code in (302, 403), True)
 
 
+class BajaTest(EntregaTest):
+    """Etapa 11: baja con sustento, aprobada por otra persona."""
+
+    def solicitar(self, bid, rol='logistica', **extra):
+        datos = {'motivo': 'robo', 'sustento': 'Robado en obra, se hizo la denuncia.',
+                 'archivo': (io.BytesIO(b'%PDF-1.4 denuncia'), 'denuncia.pdf'), **extra}
+        return self.enviar(f'/bienes/{bid}/baja', rol, **datos)[1]
+
+    def resolver(self, decision, rol='administrador', comentario=''):
+        with app.app_context():
+            bid = PatBaja.query.order_by(PatBaja.id.desc()).first().id
+        return self.enviar(f'/bajas/{bid}/resolver', rol, decision=decision, comentario=comentario)
+
+    def bien_en(self, bid):
+        with app.app_context():
+            b = db.session.get(PatBien, bid)
+            return b.situacion, b.responsable_id
+
+    def test_aprobada(self):
+        bid, otro = self.crear(serie='ROBADA1', costo='1000'), self.crear(nombre='Monitor', costo='500')
+        tid = self.trabajador()
+        self.entregar(tid, [bid])
+        self.assertIn('Se envió la solicitud', self.solicitar(bid))
+        self.assertEqual(self.bien_en(bid), ('baja_solicitada', tid))
+        c = self.cliente('logistica')
+        self.assertIn('1 solicitud de baja por resolver', c.get('/patrimonio').get_data(as_text=True))
+        # Con la solicitud pendiente no se edita, entrega, traslada ni se pide otra
+        self.assertEqual(c.get(f'/patrimonio/bienes/{bid}/editar').status_code, 403)
+        self.assertIn('baja por resolver', c.get('/patrimonio/entregas/bien?codigo=ROBADA1').get_json()['error'])
+        self.assertIn('No hay bienes que se puedan', c.get(
+            f'/patrimonio/movimientos/devolucion?bien={bid}', follow_redirects=True).get_data(as_text=True))
+        self.assertIn('solicitud pendiente', self.solicitar(bid))
+        self.assertEqual(len(en_disco()), 1)
+        self.assertIn('quedó dado de baja', self.resolver('aprobada', comentario='Conforme')[1])
+        self.assertEqual(self.bien_en(bid), ('baja', None))
+        tipo, detalle, cambios, quien = self.historial(bid)[-1]
+        self.assertEqual((tipo, detalle, quien), ('baja_aprobada', 'Robo. Conforme', 'administrador'))
+        self.assertEqual(cambios[0]['antes'], 'Juan Pérez Quispe')
+        self.assertIn('ya se resolvió', self.resolver('rechazada', comentario='tarde')[1])
+        # Sale de los activos, pero se puede encontrar
+        panel = c.get('/patrimonio').get_data(as_text=True)
+        self.assertIn('S/ 500.00', panel)
+        self.assertNotIn('PAT-COM-0001', panel)
+        self.assertNotIn('PAT-COM-0001', c.get('/patrimonio/bienes').get_data(as_text=True))
+        html = c.get('/patrimonio/bienes?q=ROBADA1').get_data(as_text=True)
+        self.assertIn('Hay 1 bien dado de baja', html)
+        self.assertIn('PAT-COM-0001', c.get('/patrimonio/bienes?situacion=baja').get_data(as_text=True))
+        self.assertIn('PAT-COM-0001', c.get('/patrimonio/bienes?situacion=todas').get_data(as_text=True))
+        ficha = c.get(f'/patrimonio/bienes/{bid}').get_data(as_text=True)
+        self.assertIn('por robo', ficha)
+        self.assertNotIn('Solicitar la baja', ficha)
+        self.assertIn('inactivo', self.enviar(f'/trabajadores/{tid}/estado')[1])  # ya no tiene bienes
+        self.assertIn('Solicitar la baja', c.get(f'/patrimonio/bienes/{otro}').get_data(as_text=True))
+
+    def test_rechazada_y_retirada(self):
+        bid, tid = self.crear(), self.trabajador()
+        self.entregar(tid, [bid])
+        self.solicitar(bid)
+        self.assertIn('Escribe por qué', self.resolver('rechazada')[1])
+        self.assertIn('volvió a «Asignado»', self.resolver('rechazada', comentario='Tiene arreglo')[1])
+        self.assertEqual(self.bien_en(bid), ('asignado', tid))
+        self.solicitar(bid)  # se puede volver a pedir
+        with app.app_context():
+            baja = PatBaja.query.filter_by(estado='pendiente').one().id
+        self.assertEqual(self.enviar(f'/bajas/{baja}/anular', 'administrador')[0], 403)
+        self.assertIn('Se retiró la solicitud', self.enviar(f'/bajas/{baja}/anular', 'logistica')[1])
+        self.assertEqual(self.bien_en(bid), ('asignado', tid))
+        html = self.cliente('logistica').get('/patrimonio/bajas?ver=resueltas').get_data(as_text=True)
+        self.assertIn('Rechazada', html)
+        self.assertIn('Retirada', html)
+
+    def test_quien_aprueba(self):
+        bid = self.crear()
+        self.solicitar(bid, rol='administrador')
+        self.assertIn('No puedes resolver tu propia solicitud', self.resolver('aprobada')[1])
+        self.assertEqual(self.resolver('aprobada', rol='logistica')[0], 403)
+        self.assertEqual(self.resolver('otra', rol='superadmin')[0], 400)
+        self.assertEqual(self.bien_en(bid)[0], 'baja_solicitada')
+        self.resolver('aprobada', rol='superadmin')
+        self.assertEqual(self.bien_en(bid)[0], 'baja')
+
+    def test_solicitud_invalida(self):
+        bid = self.crear()
+        self.assertIn('Elige el motivo', self.solicitar(bid, motivo='otro'))
+        self.assertIn('Explica qué pasó', self.solicitar(bid, sustento='corto'))
+        self.assertIn('Explica qué pasó', self.solicitar(bid, sustento='x' * 1001))
+        self.assertIn('Adjunta el sustento', self.solicitar(bid, archivo=(io.BytesIO(b''), '')))
+        self.assertIn('no es un PDF', self.solicitar(bid, archivo=(io.BytesIO(b'x'), 'a.pdf')))
+        self.assertEqual(self.bien_en(bid)[0], 'disponible')
+        self.assertEqual(en_disco(), [])
+
+    def test_etiquetas_sin_bajas(self):
+        bid = self.crear()
+        self.solicitar(bid)
+        self.resolver('aprobada')
+        self.assertIn('No hay bienes con esos filtros', self.enviar('/etiquetas/bienes', 'logistica', pendientes='1')[1])
+
+
 
 # OcsTest y BoletaCompartidaTest reutilizan la preparación y las ayudas de PatrimonioTest, pero no repiten sus pruebas
 for _nombre in [n for n in vars(PatrimonioTest) if n.startswith('test_')]:
     setattr(OcsTest, _nombre, None)
     setattr(BoletaCompartidaTest, _nombre, None)
     setattr(EntregaTest, _nombre, None)
-for _nombre in [n for n in dir(EntregaTest) if n.startswith('test_') and n not in vars(MovimientoTest)]:
-    setattr(MovimientoTest, _nombre, None)
+for _clase in (MovimientoTest, BajaTest):
+    for _nombre in [n for n in dir(EntregaTest) if n.startswith('test_') and n not in vars(_clase)]:
+        setattr(_clase, _nombre, None)
 
 if __name__ == '__main__':
     unittest.main()

@@ -1,0 +1,65 @@
+{% extends "patrimonio/base.html" %}
+{% block title %}Baja de {{ baja.bien.codigo }} | Sistema de Inventario{% endblock %}
+
+{% block content %}
+{% set b = baja.bien %}
+<div class="mx-auto" style="max-width: 820px;">
+<a href="{{ url_for('patrimonio.bajas') }}" class="small text-decoration-none"><i class="bi bi-arrow-left me-1"></i>Todas las bajas</a>
+<div class="cabecera-pagina mt-2 mb-3">
+    <h2 class="fw-bold mb-1">Baja de {{ b.codigo }}</h2>
+    <span class="badge text-bg-{{ baja.estado_color }}">{{ baja.estado_etiqueta }}</span>
+</div>
+
+<div class="card shadow-sm mb-3">
+    <div class="card-body">
+        <a href="{{ url_for('patrimonio.ver_bien', id=b.id) }}" class="fw-semibold text-break">{{ b.codigo }} · {{ b.nombre }}</a>
+        <div class="small text-muted text-break mb-3">{{ [b.marca_modelo, ('Serie ' ~ b.serie) if b.serie else '', b.ubicacion.etiqueta, ('S/ {:,.2f}'.format(b.costo)) if b.costo is not none else '']|select|join(' · ') }}{% if b.responsable %} · A cargo de {{ b.responsable.nombre }}{% endif %}</div>
+        <dl class="row mb-0">
+            <dt class="col-sm-3 fw-normal text-muted">Motivo</dt><dd class="col-sm-9">{{ baja.motivo_etiqueta }}</dd>
+            <dt class="col-sm-3 fw-normal text-muted">Qué pasó</dt><dd class="col-sm-9 text-break" style="white-space: pre-line">{{ baja.sustento }}</dd>
+            <dt class="col-sm-3 fw-normal text-muted">Sustento</dt><dd class="col-sm-9"><a href="{{ url_for('patrimonio.ver_documento', id=baja.documento_id) }}" target="_blank">Ver archivo</a></dd>
+            <dt class="col-sm-3 fw-normal text-muted">Solicitó</dt><dd class="col-sm-9">{{ baja.solicitado_por_nombre or '—' }}, {{ baja.fecha.strftime('%d/%m/%Y %H:%M') }}</dd>
+            {% if baja.estado != 'pendiente' %}
+            <dt class="col-sm-3 fw-normal text-muted">{{ baja.estado_etiqueta }} por</dt><dd class="col-sm-9">{{ baja.resuelto_por_nombre or '—' }}, {{ baja.fecha_resolucion.strftime('%d/%m/%Y %H:%M') }}</dd>
+            {% if baja.comentario %}<dt class="col-sm-3 fw-normal text-muted">Comentario</dt><dd class="col-sm-9 text-break">{{ baja.comentario }}</dd>{% endif %}
+            {% endif %}
+        </dl>
+    </div>
+</div>
+
+{% if baja.estado == 'pendiente' %}
+{% if baja.solicitado_por_id == g.usuario.id %}
+<div class="card shadow-sm border-warning"><div class="card-body d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2">
+    <span>Tú hiciste esta solicitud: la debe resolver otra persona con rol de administrador.</span>
+    <form method="POST" action="{{ url_for('patrimonio.anular_baja', id=baja.id) }}"><button type="submit" class="btn btn-outline-secondary text-nowrap">Retirar solicitud</button></form>
+</div></div>
+{% elif puede_resolver %}
+<form method="POST" action="{{ url_for('patrimonio.resolver_baja', id=baja.id) }}" class="card shadow-sm border-warning" id="formResolver">
+    <div class="card-body">
+        <label class="form-label fw-semibold" for="comentario">Comentario <span class="fw-normal text-muted">(obligatorio si la rechazas)</span></label>
+        <input type="text" name="comentario" id="comentario" class="form-control" maxlength="200">
+        <div class="text-danger small mt-1 d-none" id="faltaComentario" role="alert">Escribe por qué se rechaza.</div>
+        <div class="d-flex flex-column flex-md-row justify-content-end gap-2 mt-3">
+            <button type="submit" name="decision" value="rechazada" class="btn btn-outline-dark">Rechazar</button>
+            <button type="submit" name="decision" value="aprobada" class="btn btn-danger">Aprobar la baja</button>
+        </div>
+    </div>
+</form>
+{% else %}
+<div class="alert alert-warning">Pendiente de que la apruebe o rechace un administrador.</div>
+{% endif %}
+{% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const resolver = document.getElementById('formResolver');
+if (resolver) resolver.addEventListener('submit', ev => {
+    const rechaza = ev.submitter && ev.submitter.value === 'rechazada';
+    const falta = rechaza && !document.getElementById('comentario').value.trim();
+    document.getElementById('faltaComentario').classList.toggle('d-none', !falta);
+    if (falta || (!rechaza && !confirm('¿Dar de baja {{ baja.bien.codigo }}? No se puede deshacer.'))) ev.preventDefault();
+});
+</script>
+{% endblock %}

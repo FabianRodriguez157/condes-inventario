@@ -121,6 +121,8 @@ def _resumen_bien(bien):
     error = None
     if bien.situacion == 'baja':
         error = 'está dado de baja'
+    elif bien.situacion == 'baja_solicitada':
+        error = 'tiene una baja por resolver'
     elif bien.situacion == 'mantenimiento':
         error = 'está en mantenimiento'
     elif bien.responsable_id:
