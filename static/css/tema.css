@@ -77,6 +77,8 @@ footer { background-color: var(--c-negro); color: #9fb3a9; }
 .card-header.bg-dark .text-acento { color: var(--c-acento-claro) !important; }
 .text-condes { color: var(--c-oscuro) !important; }
 .bg-condes-secondary { background-color: var(--c-medio) !important; color: #fff; }
+.bg-condes-acento { background-color: var(--c-acento) !important; color: #fff; }
+.text-white-75 { color: rgba(255, 255, 255, .85) !important; }
 
 /* ---------- Botones: sólidos y con borde marcado para que resalten sobre blanco ---------- */
 .btn { font-weight: 600; border-width: 1.5px; }

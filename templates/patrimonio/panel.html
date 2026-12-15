@@ -31,10 +31,10 @@
         </div></div>
     </div>
     <div class="col-12 col-md-6">
-        <div class="card text-white bg-dark shadow-sm h-100"><div class="card-body">
-            <span class="text-white-50 small text-uppercase fw-semibold">Costo de compra, sin IGV</span>
+        <div class="card text-white bg-condes-acento shadow-sm h-100"><div class="card-body">
+            <span class="text-white-75 small text-uppercase fw-semibold">Costo de compra, sin IGV</span>
             <p class="fs-2 fw-bold mb-0 text-break">S/ {{ '{:,.2f}'.format(valor) }}</p>
-            {% if sin_costo %}<span class="small text-white-50">{{ sin_costo }} {{ 'bien' if sin_costo == 1 else 'bienes' }} sin costo registrado</span>{% endif %}
+            {% if sin_costo %}<span class="small text-white-75">{{ sin_costo }} {{ 'bien' if sin_costo == 1 else 'bienes' }} sin costo registrado</span>{% endif %}
         </div></div>
     </div>
 </div>
