@@ -16,6 +16,7 @@ _carpeta = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
 os.environ['DATABASE_URL'] = 'sqlite:///' + os.path.join(_carpeta.name, 'pruebas.db').replace('\\', '/')
 os.environ['COMPROBANTES_DIR'] = os.path.join(_carpeta.name, 'comprobantes')
 
+from openpyxl import load_workbook  # noqa: E402
 from PIL import Image  # noqa: E402
 
 from app import app  # noqa: E402
@@ -1310,14 +1311,99 @@ class BajaTest(EntregaTest):
         self.assertIn('No hay bienes con esos filtros', self.enviar('/etiquetas/bienes', 'logistica', pendientes='1')[1])
 
 
+class ReporteTest(BajaTest):
+    """Etapa 12: reportes en pantalla, Excel y PDF con las mismas cifras."""
+
+    def pedir(self, ruta, **args):
+        return self.cliente('logistica').get(f'/patrimonio/reportes{ruta}', query_string=args, follow_redirects=True)
+
+    def libro(self, **args):
+        r = self.pedir('/excel', **args)
+        self.assertIn('spreadsheetml', r.mimetype)
+        libro = load_workbook(io.BytesIO(r.data))
+        return list(libro['Detalle'].values), list(libro['Resumen'].values), libro
+
+    def preparar(self):
+        self.tid = self.trabajador()
+        self.laptop = self.crear(serie='PF1', costo='3500.50', fecha_compra='2026-01-31')
+        self.silla = self.crear(nombre='Silla', categoria_id=self.mob, costo='200')
+        self.robada = self.crear(nombre='Tablet', costo='900')
+        self.mesa = self.crear(nombre='Mesa', categoria_id=self.mob)
+        self.entregar(self.tid, [self.laptop])
+        self.solicitar(self.robada)
+        self.resolver('aprobada')
+
+    def test_general(self):
+        self.preparar()
+        detalle, resumen, libro = self.libro()
+        self.assertEqual(len(detalle), 4)  # títulos y los 3 activos
+        fila = dict(zip(detalle[0], next(f for f in detalle if f[1] == 'Laptop')))
+        self.assertEqual(fila['Costo sin IGV (S/)'], 3500.5)
+        self.assertEqual(fila['Fecha de compra'].date(), date(2026, 1, 31))
+        self.assertEqual((fila['Responsable'], fila['DNI'], fila['Serie']), ('Juan Pérez Quispe', '45678912', 'PF1'))
+        self.assertNotIn('Marca y modelo', detalle[0])
+        self.assertEqual(resumen[-1], ('Total', 3, 3700.5, 1))
+        html = self.pedir('').get_data(as_text=True)
+        self.assertIn('S/ 3,700.50', html)
+        self.assertIn('El costo no incluye 1 bien', html)
+        self.assertEqual(self.libro(situacion='todas')[1][-1][1], 4)
+        self.assertEqual(self.libro(situacion='baja')[1][-1][1], 1)
+        self.assertEqual(self.libro(categoria=self.mob)[1][-1][1], 2)
+
+    def test_por_responsable_y_ubicacion(self):
+        self.preparar()
+        detalle, resumen, _ = self.libro(tipo='responsable')
+        self.assertEqual([f[0] for f in resumen[5:]], ['Juan Pérez Quispe', 'Sin responsable', 'Total'])
+        self.assertEqual(detalle[1][1], 'Laptop')
+        self.assertEqual(self.libro(tipo='responsable', trabajador=self.tid)[1][-1][1], 1)
+        self.assertEqual(self.libro(tipo='responsable', trabajador='ninguno')[1][-1][1], 2)
+        self.assertEqual(self.libro(tipo='ubicacion')[1][5][:2], ('Sede Base — TI', 3))
+
+    def test_bajas_por_fecha(self):
+        self.preparar()
+        hoy, ayer = date.today(), date.today() - timedelta(days=1)
+        detalle, resumen, _ = self.libro(tipo='bajas', desde=hoy.isoformat(), hasta=hoy.isoformat())
+        fila = dict(zip(*detalle))
+        self.assertEqual((fila['Bien'], fila['Motivo'], fila['Aprobó']), ('Tablet', 'Robo', 'administrador'))
+        self.assertEqual(resumen[-1], ('Total', 1, 900, 0))
+        self.assertIn('Ningún bien coincide', self.pedir('', tipo='bajas', hasta=ayer.isoformat()).get_data(as_text=True))
+        self.assertEqual(self.pedir('', tipo='bajas', desde='31-12').status_code, 200)
+
+    def test_pdf(self):
+        self.assertIn('No hay bienes', self.pedir('/pdf').get_data(as_text=True))
+        self.preparar()
+        for tipo in ('general', 'responsable', 'ubicacion', 'bajas'):
+            with self.subTest(tipo=tipo):
+                r = self.pedir('/pdf', tipo=tipo)
+                self.assertEqual(r.mimetype, 'application/pdf')
+                self.assertTrue(r.data.startswith(b'%PDF'))
+        with mock.patch('routes.pat_reportes.MAX_FILAS_PDF', 2):
+            self.assertIn('Descárgalo en Excel', self.pedir('/pdf').get_data(as_text=True))
+
+    def test_texto_peligroso(self):
+        self.crear(nombre='=1+1', observaciones='<b>x</b> & \x0b fin')
+        _, _, libro = self.libro()
+        celda = libro['Detalle']['B2']
+        self.assertEqual((celda.data_type, celda.value), ('s', '=1+1'))
+        self.assertEqual(self.pedir('/pdf').mimetype, 'application/pdf')
+
+    def test_panel_y_acceso(self):
+        self.preparar()
+        html = self.cliente('logistica').get('/patrimonio').get_data(as_text=True)
+        for texto in ('A cargo de alguien', 'Sin responsable', 'Actas sin firmar', 'S/ 3,500.50'):
+            self.assertIn(texto, html)
+        for ruta in ('', '/excel', '/pdf'):
+            self.assertEqual(self.cliente('residente').get(f'/patrimonio/reportes{ruta}').status_code, 403)
+
+
 
 # OcsTest y BoletaCompartidaTest reutilizan la preparación y las ayudas de PatrimonioTest, pero no repiten sus pruebas
 for _nombre in [n for n in vars(PatrimonioTest) if n.startswith('test_')]:
     setattr(OcsTest, _nombre, None)
     setattr(BoletaCompartidaTest, _nombre, None)
     setattr(EntregaTest, _nombre, None)
-for _clase in (MovimientoTest, BajaTest):
-    for _nombre in [n for n in dir(EntregaTest) if n.startswith('test_') and n not in vars(_clase)]:
+for _clase in (ReporteTest, MovimientoTest, BajaTest):  # ReporteTest primero: hereda de BajaTest
+    for _nombre in [n for n in dir(_clase.__mro__[1]) if n.startswith('test_') and n not in vars(_clase)]:
         setattr(_clase, _nombre, None)
 
 if __name__ == '__main__':

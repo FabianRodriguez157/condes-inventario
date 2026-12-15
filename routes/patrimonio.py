@@ -18,6 +18,7 @@ from models.patrimonio import (
     CONDICIONES,
     SITUACIONES,
     TIPOS_UBICACION,
+    PatActa,
     PatBaja,
     PatBien,
     PatCategoria,
@@ -75,7 +76,8 @@ def panel():
     activos = PatBien.query.filter(PatBien.situacion != 'baja')
 
     def contar(columna):
-        return dict(activos.with_entities(columna, func.count(PatBien.id)).group_by(columna).all())
+        return {clave: {'total': n, 'costo': costo or 0} for clave, n, costo in activos.with_entities(
+            columna, func.count(PatBien.id), func.sum(PatBien.costo)).group_by(columna).all()}
 
     total, valor, sin_costo = activos.with_entities(
         func.count(PatBien.id), func.sum(PatBien.costo),
@@ -92,6 +94,10 @@ def panel():
         categorias=categorias, ubicaciones=ubicaciones,
         recientes=activos.order_by(PatBien.id.desc()).limit(5).all(),
         bajas_pendientes=PatBaja.query.filter_by(estado='pendiente').count(),
+        asignados=activos.filter(PatBien.responsable_id.isnot(None)).count(),
+        sin_responsable=activos.filter(PatBien.responsable_id.is_(None)).count(),
+        en_mal_estado=activos.filter(PatBien.condicion == 'Malo').count(),
+        actas_pendientes=PatActa.query.filter(PatActa.firmada_id.is_(None)).count(),
     )
 
 

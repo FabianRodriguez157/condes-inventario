@@ -156,6 +156,15 @@ footer { background-color: var(--c-negro); color: #9fb3a9; }
 .nav-tabs .nav-link.active { color: var(--c-oscuro); font-weight: 600; }
 
 /* ---------- Responsive ---------- */
+/* Patrimonio tiene más opciones: en laptops el menú se compacta para que entre */
+@media (min-width: 1200px) and (max-width: 1399.98px) {
+    .menu-largo .brand-subtitle { max-width: 8rem; white-space: normal; }
+}
+@media (min-width: 992px) and (max-width: 1199.98px) {
+    .menu-largo .navbar-brand > div { display: none !important; }
+    .menu-largo .navbar-nav { gap: 0 !important; }
+    .menu-largo .nav-link { padding-left: .5rem !important; padding-right: .5rem !important; font-size: .92rem; }
+}
 @media (max-width: 991.98px) {               /* tablets */
     .navbar-condes .navbar-brand img { height: 48px; }
     .navbar-condes .navbar-collapse { padding: .5rem 0 .25rem; }

@@ -2,6 +2,7 @@
 {% block title %}Patrimonio | Sistema de Inventario{% endblock %}
 {% block url_inicio %}{{ url_for('patrimonio.panel') }}{% endblock %}
 {% block marca %}Inventario de Patrimonio{% endblock %}
+{% block clase_menu %} menu-largo{% endblock %}
 
 {% block menu %}
 <li class="nav-item">
@@ -32,6 +33,11 @@
 <li class="nav-item">
     <a class="nav-link {% if request.endpoint == 'patrimonio.etiquetas' %}active{% endif %}" href="{{ url_for('patrimonio.etiquetas') }}">
         <i class="bi bi-qr-code me-1"></i>Etiquetas
+    </a>
+</li>
+<li class="nav-item">
+    <a class="nav-link {% if request.endpoint == 'patrimonio.reportes' %}active{% endif %}" href="{{ url_for('patrimonio.reportes') }}">
+        <i class="bi bi-file-earmark-bar-graph me-1"></i>Reportes
     </a>
 </li>
 {% if g.usuario.puede_elegir_inventario %}

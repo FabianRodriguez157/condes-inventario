@@ -267,7 +267,7 @@ Cada etapa es corta, se puede ver funcionando y se sube por separado.
 | 10 | Firma y devolución | Adjuntar el acta firmada, devolver y trasladar bienes | ✅ |
 | | **D. Control** | | |
 | 11 | Bajas | Solicitar y aprobar bajas con sustento | ✅ |
-| 12 | Panel y reportes | Cifras completas, PDF y Excel | ⬜ |
+| 12 | Panel y reportes | Cifras completas, PDF y Excel | ✅ |
 | | **E. Ampliaciones** | | |
 | 13 | Explorador de red | Prueba con OCS en una sede; luego cámaras y lo que falte | ⬜ |
 | 14 | Mantenimiento | Servicios, costos y avisos de vencimiento | ⬜ |

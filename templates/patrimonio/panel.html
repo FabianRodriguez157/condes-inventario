@@ -33,6 +33,22 @@
     </div>
 </div>
 
+<div class="row g-3 mb-4">
+    {% for titulo, n, enlace, icono, alerta in [
+        ('A cargo de alguien', asignados, url_for('patrimonio.reportes', tipo='responsable'), 'bi-person-check', false),
+        ('Sin responsable', sin_responsable, url_for('patrimonio.reportes', tipo='responsable', trabajador='ninguno'), 'bi-person-dash', false),
+        ('En mal estado', en_mal_estado, url_for('patrimonio.bienes', condicion='Malo'), 'bi-tools', true),
+        ('Actas sin firmar', actas_pendientes, url_for('patrimonio.actas', ver='pendientes'), 'bi-pen', true),
+    ] %}
+    <div class="col-6 col-lg-3">
+        <a href="{{ enlace }}" class="card shadow-sm h-100 text-decoration-none{% if alerta and n %} border-warning{% endif %}"><div class="card-body py-2">
+            <span class="small text-muted"><i class="bi {{ icono }} me-1"></i>{{ titulo }}</span>
+            <p class="fs-4 fw-bold mb-0">{{ n }}</p>
+        </div></a>
+    </div>
+    {% endfor %}
+</div>
+
 <div class="row g-3">
     <div class="col-12 col-lg-4">
         <div class="card shadow-sm h-100">
@@ -55,7 +71,7 @@
             <div class="list-group list-group-flush">
                 {% for c in categorias %}
                 <a href="{{ url_for('patrimonio.bienes', categoria=c.id) }}" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center gap-2">
-                    <span>{{ c.nombre }}</span><span class="fw-semibold">{{ por_categoria.get(c.id, 0) }}</span>
+                    <span>{{ c.nombre }}</span>{% set d = por_categoria.get(c.id, {'total': 0}) %}<span class="text-end text-nowrap"><span class="fw-semibold">{{ d.total }}</span>{% if d.costo %}<span class="d-block small text-muted">S/ {{ '{:,.2f}'.format(d.costo) }}</span>{% endif %}</span>
                 </a>
                 {% else %}
                 <div class="list-group-item text-muted">No hay categorías activas.</div>
@@ -69,7 +85,7 @@
             <div class="list-group list-group-flush">
                 {% for u in ubicaciones %}
                 <a href="{{ url_for('patrimonio.bienes', ubicacion=u.id) }}" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center gap-2">
-                    <span><i class="bi {{ 'bi-cone-striped' if u.tipo == 'obra' else 'bi-building' }} text-muted me-2"></i>{{ u.etiqueta }}</span><span class="fw-semibold">{{ por_ubicacion.get(u.id, 0) }}</span>
+                    <span><i class="bi {{ 'bi-cone-striped' if u.tipo == 'obra' else 'bi-building' }} text-muted me-2"></i>{{ u.etiqueta }}</span>{% set d = por_ubicacion.get(u.id, {'total': 0}) %}<span class="text-end text-nowrap"><span class="fw-semibold">{{ d.total }}</span>{% if d.costo %}<span class="d-block small text-muted">S/ {{ '{:,.2f}'.format(d.costo) }}</span>{% endif %}</span>
                 </a>
                 {% else %}
                 <div class="list-group-item text-muted">
