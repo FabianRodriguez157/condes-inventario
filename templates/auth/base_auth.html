@@ -29,6 +29,7 @@
         footer { color: #9fb3a9; }
         .btn-condes { font-weight: 600; }
         @media (max-width: 575.98px) { .barra-auth img { height: 44px !important; } }
+        input::-ms-reveal { display: none; } /* Edge trae su propio ojito: se vería doble */
         {% block estilos %}{% endblock %}
     </style>
 </head>
@@ -66,5 +67,33 @@
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
     {% include 'auth/_csrf_script.html' %}
+    <script>
+    // Ojito para ver la contraseña en todos los campos de estas pantallas
+    document.querySelectorAll('input[type="password"]').forEach(campo => {
+        let grupo = campo.closest('.input-group');
+        if (!grupo) {
+            grupo = document.createElement('div');
+            grupo.className = 'input-group';
+            campo.replaceWith(grupo);
+            grupo.append(campo);
+            if (campo.autofocus) campo.focus();  // al moverlo pierde el foco inicial
+        }
+        const boton = document.createElement('button');
+        boton.type = 'button';
+        boton.className = 'btn btn-outline-secondary';
+        boton.innerHTML = '<i class="bi"></i>';
+        const mostrar = ver => {
+            campo.type = ver ? 'text' : 'password';
+            boton.firstChild.className = 'bi ' + (ver ? 'bi-eye-slash' : 'bi-eye');
+            boton.title = ver ? 'Ocultar contraseña' : 'Ver contraseña';
+            boton.setAttribute('aria-label', boton.title);
+        };
+        boton.addEventListener('click', () => mostrar(campo.type === 'password'));
+        // Se envía siempre oculta para que el navegador no la guarde como texto normal
+        campo.form.addEventListener('submit', () => mostrar(false));
+        mostrar(false);
+        grupo.append(boton);
+    });
+    </script>
 </body>
 </html>
