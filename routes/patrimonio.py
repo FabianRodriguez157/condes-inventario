@@ -5,7 +5,10 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from urllib.parse import unquote
 
-from flask import Blueprint, abort, flash, g, redirect, render_template, request, send_file, url_for
+from datetime import datetime
+
+from flask import (
+    Blueprint, abort, current_app, flash, g, make_response, redirect, render_template, request, send_file, url_for)
 from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 
@@ -17,19 +20,24 @@ from models.patrimonio import (
     PatBien,
     PatCategoria,
     PatDocumento,
+    PatEtiqueta,
     PatEvento,
     PatUbicacion,
     registrar_evento,
+    reservar_etiquetas,
     siguiente_codigo_bien,
 )
 from models.usuario import ROLES_SELECTOR
 from routes.auth import solo_roles
 from routes.comprobantes import MIMETYPES, guardar_comprobante, ruta_comprobante
+from routes.etiquetas_pdf import FORMATO_INICIAL, FORMATOS, pdf_etiquetas
 
 patrimonio_bp = Blueprint('patrimonio', __name__, url_prefix='/patrimonio')
 
 BIENES_POR_PAGINA = 50
 MAX_POR_REGISTRO = 100  # bienes iguales que se registran de una vez
+MAX_ETIQUETAS = 500  # por PDF
+MAX_EN_BLANCO = 200  # etiquetas en blanco reservadas de una vez
 # Campo del formulario -> (atributo del bien, tipo de documento, formatos). HEIC no se ve en la mayoría de navegadores
 ARCHIVOS = {
     'foto': ('foto', 'foto', ('jpg', 'jpeg', 'png', 'webp')),
@@ -143,6 +151,8 @@ def buscar():
     bien = PatBien.query.filter_by(codigo=codigo).first()
     if bien:
         return redirect(url_for('patrimonio.ver_bien', id=bien.id))
+    if PatEtiqueta.query.filter_by(codigo=codigo, bien_id=None).first():
+        return redirect(url_for('patrimonio.nuevo_bien', etiqueta=codigo))
     encontrados = PatBien.query.filter(or_(
         func.upper(PatBien.codigo_anterior) == codigo, PatBien.serie == codigo,
     )).order_by(PatBien.id).limit(21).all()
@@ -158,8 +168,11 @@ def abrir_codigo(codigo):
     return redirect(url_for('patrimonio.buscar', codigo=codigo))
 
 
-def _leer_bien(bien=None):
-    """Valida el formulario de un bien nuevo, o la edición de uno existente. Devuelve (datos, errores)."""
+def _leer_bien(bien=None, categoria=None):
+    """Valida el formulario de un bien nuevo, o la edición de uno existente. Devuelve (datos, errores).
+
+    categoria: la de una etiqueta en blanco, que ya viene fijada por su código.
+    """
     datos, errores = {}, []
     for campo, etiqueta, maximo in (
         ('nombre', 'El nombre', 120), ('marca', 'La marca', 80), ('modelo', 'El modelo', 80),
@@ -180,7 +193,9 @@ def _leer_bien(bien=None):
         errores.append('Las observaciones admiten hasta 1000 caracteres.')
     datos['observaciones'] = observaciones or None
 
-    if bien is None:  # la categoría forma parte del código: no cambia después
+    if categoria is not None:
+        datos['categoria'] = categoria
+    elif bien is None:  # la categoría forma parte del código: no cambia después
         datos['categoria'] = db.session.get(PatCategoria, request.form.get('categoria_id', 0, type=int))
         if datos['categoria'] is None or not datos['categoria'].activa:
             errores.append('Elige una categoría de la lista.')
@@ -287,11 +302,11 @@ def _confirmar(documentos):
         raise
 
 
-def _mostrar_formulario(valores, repetidos, bien=None, version=None, series=()):
+def _mostrar_formulario(valores, repetidos, bien=None, version=None, series=(), etiqueta=None):
     if request.method == 'POST' and any(a.filename for a in request.files.values()):
         flash('Vuelve a elegir la foto y el comprobante: el navegador no los conserva.', 'info')
     return render_template(
-        'patrimonio/bien_form.html', valores=valores, repetidos=repetidos, bien=bien, version=version,
+        'patrimonio/bien_form.html', valores=valores, repetidos=repetidos, bien=bien, version=version, etiqueta=etiqueta,
         confirmacion='|'.join(x for x in series if x), max_cantidad=MAX_POR_REGISTRO,
         condiciones=CONDICIONES, hoy=date.today().isoformat(),
         categorias=PatCategoria.query.filter_by(activa=True).order_by(PatCategoria.nombre).all(),
@@ -304,9 +319,23 @@ def _mostrar_formulario(valores, repetidos, bien=None, version=None, series=()):
 @patrimonio_bp.route('/bienes/nuevo', methods=['GET', 'POST'])
 def nuevo_bien():
     repetidos, series = [], []
+    etiqueta = None
+    codigo_etiqueta = _codigo_leido(request.values.get('etiqueta'))
+    if codigo_etiqueta:
+        consulta = PatEtiqueta.query.filter_by(codigo=codigo_etiqueta)
+        if request.method == 'POST':  # bloqueada: dos personas no registran dos bienes con la misma etiqueta
+            consulta = consulta.with_for_update(of=PatEtiqueta)
+        etiqueta = consulta.first()
+        if etiqueta is None or etiqueta.bien_id:
+            db.session.rollback()
+            flash(f'La etiqueta {codigo_etiqueta} ya se usó o no existe.', 'warning')
+            return redirect(url_for('patrimonio.buscar', codigo=codigo_etiqueta))
     if request.method == 'POST':
-        datos, errores = _leer_bien()
-        series, errores_series = _leer_cantidad(datos)
+        datos, errores = _leer_bien(categoria=etiqueta.categoria if etiqueta else None)
+        if etiqueta:
+            series, errores_series = [datos['serie']], []
+        else:
+            series, errores_series = _leer_cantidad(datos)
         errores += errores_series
         documentos = {}
         if not errores:
@@ -318,9 +347,12 @@ def nuevo_bien():
         if not errores and not repetidos:
             bienes_nuevos = []
             for serie in series:
-                bien = PatBien(codigo=siguiente_codigo_bien(datos['categoria']), creado_por_id=g.usuario.id,
-                               **{**datos, 'serie': serie})
+                codigo = etiqueta.codigo if etiqueta else siguiente_codigo_bien(datos['categoria'])
+                bien = PatBien(codigo=codigo, creado_por_id=g.usuario.id, **{**datos, 'serie': serie})
                 db.session.add(bien)
+                if etiqueta:
+                    etiqueta.bien = bien
+                    bien.etiqueta_impresa = etiqueta.fecha
                 registrar_evento(bien, 'alta', g.usuario)
                 _adjuntar(bien, documentos)
                 bienes_nuevos.append(bien)
@@ -330,18 +362,113 @@ def nuevo_bien():
             else:
                 flash(f'Se registraron {len(bienes_nuevos)} bienes "{bien.nombre}": '
                       f'del {bienes_nuevos[0].codigo} al {bien.codigo}.', 'success')
+            if request.form.get('accion') == 'otro' and etiqueta:
+                return redirect(url_for('patrimonio.escanear'))
             if request.form.get('accion') == 'otro':
                 return redirect(url_for('patrimonio.nuevo_bien', categoria_id=bien.categoria_id,
                                         ubicacion_id=bien.ubicacion_id))
             if len(bienes_nuevos) > 1:
                 return redirect(url_for('patrimonio.bienes'))
             return redirect(url_for('patrimonio.ver_bien', id=bien.id))
-    return _mostrar_formulario(request.form if request.method == 'POST' else request.args, repetidos, series=series)
+    return _mostrar_formulario(request.form if request.method == 'POST' else request.args, repetidos,
+                               series=series, etiqueta=etiqueta)
 
 
 @patrimonio_bp.route('/bienes/<int:id>')
 def ver_bien(id):
     return render_template('patrimonio/bien.html', b=db.get_or_404(PatBien, id))
+
+
+# ---------- Etiquetas ----------
+
+def _url_base():
+    return current_app.config.get('PATRIMONIO_URL_BASE') or request.url_root.rstrip('/')
+
+
+def _url_etiqueta(codigo):
+    return f'{_url_base()}/patrimonio/b/{codigo}'
+
+
+def _enviar_pdf(etiquetas):
+    formato = request.form.get('formato')
+    if formato not in FORMATOS:
+        formato = FORMATO_INICIAL
+    pdf = pdf_etiquetas(etiquetas, formato, current_app.config.get('EMPRESA_NOMBRE', ''),
+                        inicio=request.form.get('inicio', 1, type=int))
+    respuesta = make_response(pdf)
+    respuesta.headers['Content-Type'] = 'application/pdf'
+    respuesta.headers['Content-Disposition'] = (
+        f'inline; filename="Etiquetas {etiquetas[0][0]}{" a " + etiquetas[-1][0] if len(etiquetas) > 1 else ""}.pdf"')
+    return respuesta
+
+
+@patrimonio_bp.route('/etiquetas')
+def etiquetas():
+    sin_usar = db.session.query(
+        PatEtiqueta.categoria_id, func.count(PatEtiqueta.id), func.min(PatEtiqueta.codigo), func.max(PatEtiqueta.codigo),
+    ).filter(PatEtiqueta.bien_id.is_(None)).group_by(PatEtiqueta.categoria_id).all()
+    url_base = _url_base()
+    return render_template(
+        'patrimonio/etiquetas.html', formatos=FORMATOS, max_blanco=MAX_EN_BLANCO,
+        bien=db.session.get(PatBien, request.args.get('bien', 0, type=int)),
+        filtros={'categoria': request.args.get('categoria', 0, type=int),
+                 'ubicacion': request.args.get('ubicacion', 0, type=int)},
+        pendientes=PatBien.query.filter(PatBien.etiqueta_impresa.is_(None)).count(),
+        categorias=PatCategoria.query.order_by(PatCategoria.nombre).all(),
+        ubicaciones=PatUbicacion.query.order_by(PatUbicacion.nombre, PatUbicacion.area).all(),
+        sin_usar=[(db.session.get(PatCategoria, c), n, desde, hasta) for c, n, desde, hasta in sin_usar],
+        url_base=url_base,
+        url_segura=url_base.startswith('https://') and bool(current_app.config.get('PATRIMONIO_URL_BASE')),
+    )
+
+
+@patrimonio_bp.route('/etiquetas/bienes', methods=['POST'])
+def imprimir_etiquetas():
+    consulta = PatBien.query
+    if request.form.get('bien_id'):
+        consulta = consulta.filter(PatBien.id == request.form.get('bien_id', 0, type=int))
+    else:
+        if request.form.get('categoria', type=int):
+            consulta = consulta.filter(PatBien.categoria_id == request.form.get('categoria', type=int))
+        if request.form.get('ubicacion', type=int):
+            consulta = consulta.filter(PatBien.ubicacion_id == request.form.get('ubicacion', type=int))
+        if request.form.get('pendientes'):
+            consulta = consulta.filter(PatBien.etiqueta_impresa.is_(None))
+    total = consulta.count()
+    if not total:
+        flash('No hay bienes con esos filtros para imprimir.', 'warning')
+        return redirect(url_for('patrimonio.etiquetas'))
+    if total > MAX_ETIQUETAS:
+        flash(f'Son {total} etiquetas. Imprime hasta {MAX_ETIQUETAS} por vez: filtra por categoría o ubicación.', 'warning')
+        return redirect(url_for('patrimonio.etiquetas'))
+    bienes = consulta.order_by(PatBien.codigo).all()
+    ahora = datetime.now()
+    for b in bienes:
+        b.etiqueta_impresa = ahora
+    db.session.commit()
+    return _enviar_pdf([(b.codigo, b.nombre, _url_etiqueta(b.codigo)) for b in bienes])
+
+
+@patrimonio_bp.route('/etiquetas/blanco', methods=['POST'])
+def etiquetas_en_blanco():
+    categoria = db.session.get(PatCategoria, request.form.get('categoria', 0, type=int))
+    if categoria is None:
+        flash('Elige la categoría de las etiquetas.', 'danger')
+        return redirect(url_for('patrimonio.etiquetas'))
+    if request.form.get('reimprimir'):
+        reservadas = PatEtiqueta.query.filter_by(categoria_id=categoria.id, bien_id=None) \
+            .order_by(PatEtiqueta.codigo).limit(MAX_ETIQUETAS).all()
+        if not reservadas:
+            flash(f'No quedan etiquetas en blanco sin usar de {categoria.nombre}.', 'info')
+            return redirect(url_for('patrimonio.etiquetas'))
+    else:
+        cantidad = request.form.get('cantidad', 0, type=int)
+        if not categoria.activa or not 1 <= cantidad <= MAX_EN_BLANCO:
+            flash(f'Elige una categoría activa y una cantidad de 1 a {MAX_EN_BLANCO}.', 'danger')
+            return redirect(url_for('patrimonio.etiquetas'))
+        reservadas = reservar_etiquetas(categoria, cantidad, g.usuario)
+        db.session.commit()
+    return _enviar_pdf([(e.codigo, None, _url_etiqueta(e.codigo)) for e in reservadas])
 
 
 @patrimonio_bp.route('/documentos/<int:id>')

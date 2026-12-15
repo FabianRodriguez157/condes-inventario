@@ -124,6 +124,7 @@ class PatBien(db.Model):
     comprobante_numero = db.Column(db.String(30), nullable=True)
     comprobante_id = db.Column(db.Integer, db.ForeignKey('pat_documentos.id'), nullable=True)
     foto_id = db.Column(db.Integer, db.ForeignKey('pat_documentos.id'), nullable=True)
+    etiqueta_impresa = db.Column(db.DateTime, nullable=True)  # última vez que se imprimió su etiqueta
     observaciones = db.Column(db.Text, nullable=True)
     creado_por_id = db.Column(db.Integer, db.ForeignKey('usuarios.id'), nullable=True)
     fecha_creacion = db.Column(db.DateTime, default=datetime.now, nullable=False)
@@ -204,16 +205,49 @@ def migrar_eventos_de_alta():
         db.session.commit()
 
 
-def siguiente_codigo_bien(categoria):
-    """Reserva el siguiente código de la categoría dentro de la transacción actual.
+class PatEtiqueta(db.Model):
+    """Código reservado en una etiqueta en blanco: el bien se registra después, al escanearla."""
+    __tablename__ = 'pat_etiquetas'
+
+    id = db.Column(db.Integer, primary_key=True)
+    codigo = db.Column(db.String(20), unique=True, nullable=False)
+    categoria_id = db.Column(db.Integer, db.ForeignKey('pat_categorias.id'), nullable=False)
+    bien_id = db.Column(db.Integer, db.ForeignKey('pat_bienes.id'), nullable=True, unique=True)
+    creado_por_id = db.Column(db.Integer, db.ForeignKey('usuarios.id'), nullable=True)
+    fecha = db.Column(db.DateTime, default=datetime.now, nullable=False)
+
+    categoria = db.relationship('PatCategoria')
+    bien = db.relationship('PatBien')
+
+
+def _codigo(categoria, numero):
+    return f'PAT-{categoria.prefijo}-{numero:04d}'
+
+
+def _avanzar_correlativo(categoria, cantidad):
+    """Sube el correlativo dentro de la transacción actual y devuelve el último número.
 
     El UPDATE bloquea la fila hasta el commit, así que dos registros simultáneos
     nunca reciben el mismo número.
     """
     PatCategoria.query.filter_by(id=categoria.id).update(
-        {PatCategoria.ultimo_numero: PatCategoria.ultimo_numero + 1}, synchronize_session=False)
+        {PatCategoria.ultimo_numero: PatCategoria.ultimo_numero + cantidad}, synchronize_session=False)
     db.session.refresh(categoria)
-    return f'PAT-{categoria.prefijo}-{categoria.ultimo_numero:04d}'
+    return categoria.ultimo_numero
+
+
+def reservar_etiquetas(categoria, cantidad, usuario):
+    """Reserva códigos seguidos para etiquetas en blanco; se guardan con el commit de quien llama."""
+    ultimo = _avanzar_correlativo(categoria, cantidad)
+    etiquetas = [PatEtiqueta(codigo=_codigo(categoria, n), categoria_id=categoria.id, creado_por_id=usuario.id)
+                 for n in range(ultimo - cantidad + 1, ultimo + 1)]
+    db.session.add_all(etiquetas)
+    return etiquetas
+
+
+def siguiente_codigo_bien(categoria):
+    """Reserva el siguiente código de la categoría dentro de la transacción actual."""
+    return _codigo(categoria, _avanzar_correlativo(categoria, 1))
 
 
 def seed_patrimonio_inicial():

@@ -32,6 +32,7 @@ services:
       SUPERADMIN_INITIAL_PASSWORD: ${SUPERADMIN_INITIAL_PASSWORD:-}
       SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
       COMPROBANTES_DIR: /app/comprobantes
+      PATRIMONIO_URL_BASE: ${PATRIMONIO_URL_BASE:-}
     volumes:
       - comprobantes_data:/app/comprobantes
 

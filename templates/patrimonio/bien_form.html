@@ -15,6 +15,9 @@
     {% else %}
     <h2 class="fw-bold mb-0"><i class="bi bi-plus-square text-acento me-2"></i>Registrar bien</h2>
     <p class="text-muted mb-0">Un registro por cada bien físico. El código se asigna solo al guardar.</p>
+    {% if etiqueta %}
+    <div class="alert alert-info mt-3 mb-0"><i class="bi bi-qr-code me-1"></i>Etiqueta en blanco <strong>{{ etiqueta.codigo }}</strong>: el bien se registrará con este código.</div>
+    {% endif %}
     {% endif %}
 </div>
 
@@ -26,6 +29,7 @@
 {% else %}
 <form method="POST" action="{{ url_for('patrimonio.editar_bien', id=bien.id) if bien else url_for('patrimonio.nuevo_bien') }}" id="formBien" enctype="multipart/form-data">
     {% if bien %}<input type="hidden" name="version" value="{{ version }}">{% endif %}
+    {% if etiqueta %}<input type="hidden" name="etiqueta" value="{{ etiqueta.codigo }}">{% endif %}
     {% if repetidos %}
     <div class="alert alert-warning shadow-sm" id="avisoSerie">
         <strong>{{ 'La serie ' ~ repetidos[0].serie ~ ' ya está registrada:' if repetidos|length == 1 else 'Estas series ya están registradas:' }}</strong>
@@ -43,7 +47,12 @@
         <div class="card-header bg-dark text-white fw-semibold">Datos del bien</div>
         <div class="card-body row g-3">
             <div class="col-12{% if not bien %} col-md-8{% endif %}">{{ texto('nombre', 'Nombre', 120, 'Ej: Laptop, Silla giratoria, Camioneta', True) }}</div>
-            {% if not bien %}
+            {% if etiqueta %}
+            <div class="col-12 col-md-4">
+                <label class="form-label small fw-semibold mb-1" for="categoriaFija">Categoría</label>
+                <input type="text" id="categoriaFija" class="form-control" value="{{ etiqueta.categoria.nombre }}" disabled>
+            </div>
+            {% elif not bien %}
             <div class="col-12 col-md-4">
                 <label class="form-label small fw-semibold mb-1" for="categoria_id">Categoría <span class="text-danger">*</span></label>
                 <select name="categoria_id" id="categoria_id" class="form-select" required>
@@ -58,7 +67,7 @@
                 {{ texto('serie', 'Número de serie', 80, 'Déjalo vacío si no tiene') }}
                 <button type="button" class="btn btn-sm btn-outline-dark mt-1 d-none" data-escanear="serie"><i class="bi bi-upc-scan me-1"></i>Escanear serie</button>
             </div>
-            {% if not bien %}
+            {% if not bien and not etiqueta %}
             <div class="col-12 col-md-4">
                 <label class="form-label small fw-semibold mb-1" for="cantidad">Cantidad de bienes iguales</label>
                 <input type="number" name="cantidad" id="cantidad" class="form-control" min="1" max="{{ max_cantidad }}" step="1" inputmode="numeric" value="{{ valores.get('cantidad', '1') }}" required>
@@ -136,7 +145,7 @@
 
     <div class="d-flex flex-column flex-md-row justify-content-end gap-2">
         <a href="{{ url_for('patrimonio.ver_bien', id=bien.id) if bien else url_for('patrimonio.bienes') }}" class="btn btn-outline-secondary order-3 order-md-1">Cancelar</a>
-        {% if not bien %}<button type="submit" name="accion" value="otro" class="btn btn-outline-dark order-2">Guardar y registrar otro</button>{% endif %}
+        {% if not bien %}<button type="submit" name="accion" value="otro" class="btn btn-outline-dark order-2">{{ 'Guardar y escanear otra' if etiqueta else 'Guardar y registrar otro' }}</button>{% endif %}
         <button type="submit" name="accion" value="guardar" class="btn btn-dark order-1 order-md-3"><i class="bi bi-check-lg me-1"></i>{{ 'Guardar cambios' if bien else 'Guardar' }}</button>
     </div>
 </form>

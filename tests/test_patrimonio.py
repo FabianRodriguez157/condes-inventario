@@ -18,7 +18,7 @@ from PIL import Image  # noqa: E402
 from app import app  # noqa: E402
 from models.insumo import Catalogo, db  # noqa: E402
 from models.patrimonio import (  # noqa: E402
-    PatBien, PatCategoria, PatDocumento, PatEvento, PatUbicacion, migrar_eventos_de_alta)
+    PatBien, PatCategoria, PatDocumento, PatEtiqueta, PatEvento, PatUbicacion, migrar_eventos_de_alta)
 from models.usuario import ROLES_USUARIO, Usuario  # noqa: E402
 from routes.compresion import comprimir_comprobantes, estado_almacenamiento  # noqa: E402
 
@@ -54,6 +54,7 @@ class PatrimonioTest(unittest.TestCase):
             os.remove(os.path.join(CARPETA, nombre))
         with app.app_context():
             PatEvento.query.delete()
+            PatEtiqueta.query.delete()
             PatBien.query.delete()
             PatDocumento.query.delete()
             PatUbicacion.query.delete()
@@ -496,6 +497,91 @@ class PatrimonioTest(unittest.TestCase):
     def test_nuevo_con_serie_escaneada(self):
         html = self.cliente('logistica').get('/patrimonio/bienes/nuevo?serie=ABC').get_data(as_text=True)
         self.assertIn('name="serie" id="serie" class="form-control" maxlength="80" placeholder="Déjalo vacío si no tiene" value="ABC"', html)
+
+    # ---------- Etiquetas ----------
+
+    def pdf(self, ruta, **datos):
+        r = self.cliente('logistica').post(f'/patrimonio/etiquetas/{ruta}', data={'_csrf': 't', **datos})
+        return r
+
+    def test_pdf_de_bienes_marca_impresas(self):
+        a = self.crear(); self.crear(); self.crear(categoria_id=self.mob)
+        r = self.pdf('bienes', pendientes='1', categoria=self.com, formato='a4_24')
+        self.assertEqual((r.status_code, r.mimetype), (200, 'application/pdf'))
+        self.assertIn('Etiquetas PAT-COM-0001 a PAT-COM-0002.pdf', r.headers['Content-Disposition'])
+        self.assertTrue(r.data.startswith(b'%PDF'))
+        # Ya impresas: con «solo pendientes» queda solo la de mobiliario
+        r = self.pdf('bienes', pendientes='1')
+        self.assertIn('PAT-MOB-0001.pdf', r.headers['Content-Disposition'])
+        r = self.pdf('bienes', pendientes='1')
+        self.assertEqual(r.status_code, 302)
+        self.assertIn('Etiqueta impresa', self.cliente('logistica').get(f'/patrimonio/bienes/{a}').get_data(as_text=True))
+
+    def test_pdf_paginas_y_formatos(self):
+        for _ in range(3):
+            self.crear()
+        for formato, inicio, paginas in (('a4_24', 1, 1), ('a4_24', 23, 2), ('rollo_50x25', 5, 3), ('raro', 99, 2)):
+            r = self.pdf('bienes', formato=formato, inicio=inicio)
+            self.assertEqual(r.data.count(b'/Type /Page\n') or r.data.count(b'/Type /Page '), paginas, formato)
+        self.assertIn('/etiquetas?bien=', self.cliente('logistica').get('/patrimonio/bienes/1').get_data(as_text=True))
+        r = self.pdf('bienes', bien_id=self.crear(), formato='rollo_50x25')
+        self.assertIn('PAT-COM-0004.pdf', r.headers['Content-Disposition'])
+
+    def test_qr_lleva_la_direccion_configurada(self):
+        from routes import etiquetas_pdf
+        textos = []
+        original = etiquetas_pdf._qr
+        etiquetas_pdf._qr = lambda c, texto, *a: textos.append(texto)
+        try:
+            self.crear()
+            self.pdf('bienes')
+            app.config['PATRIMONIO_URL_BASE'] = 'https://inventario.ejemplo.pe'
+            self.pdf('bienes')
+            html = self.cliente('logistica').get('/patrimonio/etiquetas').get_data(as_text=True)
+        finally:
+            etiquetas_pdf._qr = original
+            app.config['PATRIMONIO_URL_BASE'] = ''
+        self.assertEqual(textos, ['http://localhost/patrimonio/b/PAT-COM-0001',
+                                  'https://inventario.ejemplo.pe/patrimonio/b/PAT-COM-0001'])
+        self.assertNotIn('alert-warning', html)
+        self.assertIn('alert-warning', self.cliente('logistica').get('/patrimonio/etiquetas').get_data(as_text=True))
+
+    def test_etiquetas_en_blanco(self):
+        self.crear()
+        r = self.pdf('blanco', categoria=self.com, cantidad=3)
+        self.assertIn('PAT-COM-0002 a PAT-COM-0004', r.headers['Content-Disposition'])
+        # El correlativo sigue después de las reservadas
+        self.crear()
+        self.assertIn('PAT-COM-0005', self.codigos())
+        # Escanear una etiqueta en blanco abre el registro con ese código
+        self.assertIn('/bienes/nuevo?etiqueta=PAT-COM-0003', self.buscar('https://x/patrimonio/b/PAT-COM-0003')[0])
+        html = self.cliente('logistica').get('/patrimonio/bienes/nuevo?etiqueta=PAT-COM-0003').get_data(as_text=True)
+        self.assertIn('Etiqueta en blanco <strong>PAT-COM-0003', html)
+        self.assertNotIn('name="cantidad"', html)
+        html = self.bien(etiqueta='PAT-COM-0003', categoria_id=self.mob, cantidad=5, accion='otro')
+        self.assertIn('con el código PAT-COM-0003', html)
+        with app.app_context():
+            b = PatBien.query.filter_by(codigo='PAT-COM-0003').one()
+            self.assertEqual((b.categoria_id, b.etiqueta_impresa is not None), (self.com, True))
+            self.assertEqual(PatEtiqueta.query.filter_by(codigo='PAT-COM-0003').one().bien_id, b.id)
+        self.assertEqual(len(self.codigos()), 3)
+        # Ya usada: escanearla abre el bien, y no se puede volver a usar
+        self.assertIn('/patrimonio/bienes/', self.buscar('PAT-COM-0003')[0])
+        self.assertIn('ya se usó', self.bien(etiqueta='PAT-COM-0003', nombre='Otro'))
+        self.assertEqual(len(self.codigos()), 3)
+
+    def test_reimprimir_y_limites(self):
+        self.pdf('blanco', categoria=self.com, cantidad=2)
+        html = self.cliente('logistica').get('/patrimonio/etiquetas').get_data(as_text=True)
+        self.assertIn('2 sin usar', html)
+        r = self.pdf('blanco', categoria=self.com, reimprimir='1')
+        self.assertIn('PAT-COM-0001 a PAT-COM-0002', r.headers['Content-Disposition'])
+        with app.app_context():
+            self.assertEqual(db.session.get(PatCategoria, self.com).ultimo_numero, 2)
+        for cantidad in (0, 201):
+            self.assertEqual(self.pdf('blanco', categoria=self.com, cantidad=cantidad).status_code, 302)
+        self.assertEqual(self.pdf('blanco', categoria=self.mob, reimprimir='1').status_code, 302)
+        self.assertEqual(self.cliente('residente').get('/patrimonio/etiquetas').status_code, 403)
 
 
 if __name__ == '__main__':

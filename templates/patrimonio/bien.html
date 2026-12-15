@@ -27,7 +27,12 @@
         <span class="badge {{ {'Bueno': 'bg-success', 'Regular': 'bg-warning', 'Malo': 'bg-danger'}.get(b.condicion, 'bg-secondary') }}">Condición: {{ b.condicion }}</span>
     </div>
     {% if b.editable %}
-    <div class="acciones"><a href="{{ url_for('patrimonio.editar_bien', id=b.id) }}" class="btn btn-dark"><i class="bi bi-pencil me-1"></i>Editar</a></div>
+    <div class="acciones d-flex flex-column flex-md-row gap-2">
+        <a href="{{ url_for('patrimonio.etiquetas', bien=b.id) }}" class="btn btn-outline-dark"><i class="bi bi-qr-code me-1"></i>Etiqueta</a>
+        <a href="{{ url_for('patrimonio.editar_bien', id=b.id) }}" class="btn btn-dark"><i class="bi bi-pencil me-1"></i>Editar</a>
+    </div>
+    {% else %}
+    <div class="acciones"><a href="{{ url_for('patrimonio.etiquetas', bien=b.id) }}" class="btn btn-outline-dark"><i class="bi bi-qr-code me-1"></i>Etiqueta</a></div>
     {% endif %}
 </div>
 
@@ -49,6 +54,7 @@
                 {{ dato('Número de serie', b.serie) }}
                 {{ dato('Ubicación', b.ubicacion.etiqueta) }}
                 {{ dato('Código anterior', b.codigo_anterior) }}
+                {{ dato('Etiqueta impresa', b.etiqueta_impresa.strftime('%d/%m/%Y') if b.etiqueta_impresa else 'Pendiente') }}
             </div>
         </div>
         <div class="card shadow-sm">

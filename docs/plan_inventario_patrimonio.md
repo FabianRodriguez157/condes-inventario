@@ -259,7 +259,7 @@ Cada etapa es corta, se puede ver funcionando y se sube por separado.
 | 4 | Fotos y compra | Foto del bien, comprobante adjunto y registro de varios iguales a la vez | ✅ |
 | | **B. Carga rápida** | | |
 | 5 | Escaneo | Leer series y códigos con la cámara o un lector USB | ✅ |
-| 6 | Etiquetas QR | Imprimir etiquetas y abrir la ficha al escanearlas; etiquetas en blanco | ⬜ |
+| 6 | Etiquetas QR | Imprimir etiquetas y abrir la ficha al escanearlas; etiquetas en blanco | ✅ |
 | 7 | Excel | Importar la lista actual, revisándola antes de guardar | ⬜ |
 | 8 | OCS | Computadoras de OCS en la bandeja «Por registrar» | ⬜ |
 | | **C. Responsables** | | |

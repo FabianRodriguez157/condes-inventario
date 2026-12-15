@@ -50,6 +50,7 @@ def _ensure_schema_columns():
             'comprobante_numero': 'VARCHAR(30)',
             'comprobante_id': 'INTEGER REFERENCES pat_documentos(id)',
             'foto_id': 'INTEGER REFERENCES pat_documentos(id)',
+            'etiqueta_impresa': 'TIMESTAMP',
         },
         'pat_eventos': {
             'documento_id': 'INTEGER REFERENCES pat_documentos(id)',

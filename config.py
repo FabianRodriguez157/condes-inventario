@@ -24,6 +24,10 @@ class Config:
 
     SQLALCHEMY_DATABASE_URI = database_url
 
+    # Dirección con la que se entra al sistema; la guardan los QR de las etiquetas de Patrimonio.
+    # Ej: https://inventario.empresa.pe  — sin ella se usa la dirección de quien imprime.
+    PATRIMONIO_URL_BASE = os.environ.get('PATRIMONIO_URL_BASE', '').strip().rstrip('/')
+
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = 'Lax'
     # Activar en producción detrás de HTTPS (Cloudflare Tunnel)

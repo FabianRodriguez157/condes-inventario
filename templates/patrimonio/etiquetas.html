@@ -1,0 +1,132 @@
+{% extends "patrimonio/base.html" %}
+{% block title %}Etiquetas | Sistema de Inventario{% endblock %}
+
+{% macro formato_y_posicion(sufijo) %}
+<div class="col-12 col-md-7">
+    <label class="form-label small fw-semibold mb-1" for="formato{{ sufijo }}">Tipo de etiqueta</label>
+    <select name="formato" id="formato{{ sufijo }}" class="form-select" data-formato>
+        {% for clave, f in formatos.items() %}<option value="{{ clave }}" data-por-hoja="{{ f.columnas * f.filas }}">{{ f.nombre }}</option>{% endfor %}
+    </select>
+</div>
+<div class="col-12 col-md-5" data-posicion>
+    <label class="form-label small fw-semibold mb-1" for="inicio{{ sufijo }}">Empezar en la etiqueta N°</label>
+    <input type="number" name="inicio" id="inicio{{ sufijo }}" class="form-control" min="1" max="40" value="1" inputmode="numeric">
+    <div class="form-text">Para aprovechar una hoja ya usada. Se cuenta de izquierda a derecha.</div>
+</div>
+{% endmacro %}
+
+{% block content %}
+<div class="mx-auto" style="max-width: 900px;">
+<div class="mb-4">
+    <h2 class="fw-bold mb-0"><i class="bi bi-qr-code text-acento me-2"></i>Etiquetas</h2>
+    <p class="text-muted mb-0">Imprime y pega una etiqueta en cada bien. Al escanear su QR se abre la ficha, siempre con inicio de sesión.</p>
+</div>
+
+<div class="alert {{ 'alert-warning' if not url_segura else 'alert-light border' }} small shadow-sm">
+    <i class="bi bi-link-45deg me-1"></i>Los QR abrirán <strong class="text-break">{{ url_base }}/patrimonio/b/…</strong>
+    {% if not url_segura %}
+    <div class="mt-1">Esta dirección no es la definitiva con <code>https://</code>. Las etiquetas impresas guardan la dirección para siempre:
+    configura <code>PATRIMONIO_URL_BASE</code> en el servidor antes de imprimir las etiquetas reales.</div>
+    {% endif %}
+</div>
+
+{% if bien %}
+<form method="POST" action="{{ url_for('patrimonio.imprimir_etiquetas') }}" target="_blank" class="card shadow-sm mb-3">
+    <div class="card-header bg-dark text-white fw-semibold">Etiqueta de {{ bien.codigo }}</div>
+    <div class="card-body row g-3">
+        <input type="hidden" name="bien_id" value="{{ bien.id }}">
+        <div class="col-12">{{ bien.nombre }} · {{ bien.ubicacion.etiqueta }}{% if bien.etiqueta_impresa %} · <span class="text-muted">ya se imprimió el {{ bien.etiqueta_impresa.strftime('%d/%m/%Y') }}</span>{% endif %}</div>
+        {{ formato_y_posicion('Uno') }}
+        <div class="col-12 text-end"><button type="submit" class="btn btn-dark"><i class="bi bi-printer me-1"></i>Generar PDF</button></div>
+    </div>
+</form>
+{% endif %}
+
+<form method="POST" action="{{ url_for('patrimonio.imprimir_etiquetas') }}" target="_blank" class="card shadow-sm mb-3">
+    <div class="card-header bg-dark text-white fw-semibold">De bienes registrados</div>
+    <div class="card-body row g-3">
+        <div class="col-12 col-md-6">
+            <label class="form-label small fw-semibold mb-1" for="categoria">Categoría</label>
+            <select name="categoria" id="categoria" class="form-select">
+                <option value="">Todas</option>
+                {% for c in categorias %}<option value="{{ c.id }}"{% if filtros.categoria == c.id %} selected{% endif %}>{{ c.nombre }}</option>{% endfor %}
+            </select>
+        </div>
+        <div class="col-12 col-md-6">
+            <label class="form-label small fw-semibold mb-1" for="ubicacion">Ubicación</label>
+            <select name="ubicacion" id="ubicacion" class="form-select">
+                <option value="">Todas</option>
+                {% for u in ubicaciones %}<option value="{{ u.id }}"{% if filtros.ubicacion == u.id %} selected{% endif %}>{{ u.etiqueta }}</option>{% endfor %}
+            </select>
+        </div>
+        <div class="col-12">
+            <div class="form-check">
+                <input class="form-check-input" type="checkbox" name="pendientes" value="1" id="pendientes" checked>
+                <label class="form-check-label" for="pendientes">Solo los que aún no tienen etiqueta impresa ({{ pendientes }} en total)</label>
+            </div>
+        </div>
+        {{ formato_y_posicion('Bienes') }}
+        <div class="col-12 text-end"><button type="submit" class="btn btn-dark"><i class="bi bi-printer me-1"></i>Generar PDF</button></div>
+    </div>
+</form>
+
+<form method="POST" action="{{ url_for('patrimonio.etiquetas_en_blanco') }}" target="_blank" class="card shadow-sm mb-3">
+    <div class="card-header bg-dark text-white fw-semibold">En blanco, para registrar en el sitio</div>
+    <div class="card-body row g-3">
+        <div class="col-12 small text-muted">Se reservan códigos nuevos. Pega una etiqueta en cada bien y escanéala: el sistema abre el registro con ese código ya puesto.</div>
+        <div class="col-12 col-md-8">
+            <label class="form-label small fw-semibold mb-1" for="categoriaBlanco">Categoría <span class="text-danger">*</span></label>
+            <select name="categoria" id="categoriaBlanco" class="form-select" required>
+                <option value="">Elige una</option>
+                {% for c in categorias if c.activa %}<option value="{{ c.id }}">{{ c.nombre }} ({{ c.prefijo }})</option>{% endfor %}
+            </select>
+        </div>
+        <div class="col-12 col-md-4">
+            <label class="form-label small fw-semibold mb-1" for="cantidadBlanco">Cantidad</label>
+            <input type="number" name="cantidad" id="cantidadBlanco" class="form-control" min="1" max="{{ max_blanco }}" value="24" inputmode="numeric" required>
+        </div>
+        {{ formato_y_posicion('Blanco') }}
+        <div class="col-12 text-end"><button type="submit" class="btn btn-dark"><i class="bi bi-printer me-1"></i>Reservar y generar PDF</button></div>
+    </div>
+</form>
+
+{% if sin_usar %}
+<div class="card shadow-sm">
+    <div class="card-header bg-dark text-white fw-semibold">Etiquetas en blanco sin usar</div>
+    <div class="list-group list-group-flush">
+        {% for categoria, cantidad, desde, hasta in sin_usar %}
+        <form method="POST" action="{{ url_for('patrimonio.etiquetas_en_blanco') }}" target="_blank" class="list-group-item d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div><span class="fw-semibold">{{ categoria.nombre }}</span>: {{ cantidad }} sin usar <span class="text-muted small">({{ desde }}{% if hasta != desde %} a {{ hasta }}{% endif %})</span></div>
+            <input type="hidden" name="categoria" value="{{ categoria.id }}">
+            <input type="hidden" name="reimprimir" value="1">
+            <div class="d-flex gap-2 flex-grow-1 flex-md-grow-0" style="min-width: 0;">
+                <select name="formato" class="form-select form-select-sm flex-grow-1" style="min-width: 0;" aria-label="Tipo de etiqueta">
+                    {% for clave, f in formatos.items() %}<option value="{{ clave }}">{{ f.nombre }}</option>{% endfor %}
+                </select>
+                <button type="submit" class="btn btn-sm btn-outline-dark text-nowrap"><i class="bi bi-printer me-1"></i>Reimprimir</button>
+            </div>
+        </form>
+        {% endfor %}
+    </div>
+</div>
+{% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// La posición inicial solo aplica a hojas con varias etiquetas, y no puede pasar del total de la hoja
+document.querySelectorAll('[data-formato]').forEach(select => {
+    const bloque = select.closest('form').querySelector('[data-posicion]');
+    const ajustar = () => {
+        const n = parseInt(select.selectedOptions[0].dataset.porHoja, 10);
+        bloque.classList.toggle('d-none', n === 1);
+        const campo = bloque.querySelector('input');
+        campo.max = n;
+        if (parseInt(campo.value, 10) > n) campo.value = 1;
+    };
+    select.addEventListener('change', ajustar);
+    ajustar();
+});
+</script>
+{% endblock %}
