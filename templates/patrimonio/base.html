@@ -10,7 +10,7 @@
     </a>
 </li>
 <li class="nav-item">
-    <a class="nav-link {% if request.endpoint in ['patrimonio.bienes', 'patrimonio.nuevo_bien', 'patrimonio.ver_bien', 'patrimonio.editar_bien'] %}active{% endif %}" href="{{ url_for('patrimonio.bienes') }}">
+    <a class="nav-link {% if request.endpoint in ['patrimonio.bienes', 'patrimonio.nuevo_bien', 'patrimonio.ver_bien', 'patrimonio.editar_bien', 'patrimonio.importar', 'patrimonio.revisar_importacion', 'patrimonio.confirmar_importacion'] %}active{% endif %}" href="{{ url_for('patrimonio.bienes') }}">
         <i class="bi bi-box-seam me-1"></i>Bienes
     </a>
 </li>

@@ -1,16 +1,16 @@
 """Inventario de Patrimonio. El acceso al módulo completo se controla en routes/auth.py (ROLES_PATRIMONIO)."""
 import os
 import re
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from urllib.parse import unquote
 
-from datetime import datetime
-
 from flask import (
-    Blueprint, abort, current_app, flash, g, make_response, redirect, render_template, request, send_file, url_for)
+    Blueprint, abort, current_app, flash, g, make_response, redirect, render_template, request, send_file,
+    session, url_for)
 from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
+from werkzeug.datastructures import MultiDict
 
 from models.insumo import Catalogo, db
 from models.patrimonio import (
@@ -29,8 +29,9 @@ from models.patrimonio import (
 )
 from models.usuario import ROLES_SELECTOR
 from routes.auth import solo_roles
-from routes.comprobantes import MIMETYPES, guardar_comprobante, ruta_comprobante
+from routes.comprobantes import MIMETYPES, carpeta_comprobantes, guardar_comprobante, ruta_comprobante
 from routes.etiquetas_pdf import FORMATO_INICIAL, FORMATOS, pdf_etiquetas
+from routes.importar_excel import MAX_FILAS, ErrorArchivo, leer_filas, normalizar, plantilla
 
 patrimonio_bp = Blueprint('patrimonio', __name__, url_prefix='/patrimonio')
 
@@ -46,9 +47,9 @@ ARCHIVOS = {
 COSTO_MAXIMO = Decimal('9999999999.99')
 
 
-def _texto(campo, maximo):
+def _texto(campo, maximo, form=None):
     """Texto del formulario sin espacios sobrantes; None si supera el largo permitido."""
-    valor = ' '.join((request.form.get(campo) or '').split())
+    valor = ' '.join(((form or request.form).get(campo) or '').split())
     return valor if len(valor) <= maximo else None
 
 
@@ -168,18 +169,20 @@ def abrir_codigo(codigo):
     return redirect(url_for('patrimonio.buscar', codigo=codigo))
 
 
-def _leer_bien(bien=None, categoria=None):
+def _leer_bien(bien=None, categoria=None, form=None):
     """Valida el formulario de un bien nuevo, o la edición de uno existente. Devuelve (datos, errores).
 
     categoria: la de una etiqueta en blanco, que ya viene fijada por su código.
+    form: otro origen de los datos, como una fila del Excel; por defecto, el formulario enviado.
     """
+    form = form if form is not None else request.form
     datos, errores = {}, []
     for campo, etiqueta, maximo in (
         ('nombre', 'El nombre', 120), ('marca', 'La marca', 80), ('modelo', 'El modelo', 80),
         ('serie', 'El número de serie', 80), ('codigo_anterior', 'El código anterior', 50),
         ('proveedor', 'El proveedor', 120), ('comprobante_numero', 'El N° de comprobante', 30),
     ):
-        valor = _texto(campo, maximo)
+        valor = _texto(campo, maximo, form)
         if valor is None:
             errores.append(f'{etiqueta} admite hasta {maximo} caracteres.')
         datos[campo] = valor or None
@@ -188,7 +191,7 @@ def _leer_bien(bien=None, categoria=None):
     if datos['serie']:
         datos['serie'] = datos['serie'].upper()
 
-    observaciones = (request.form.get('observaciones') or '').strip()
+    observaciones = (form.get('observaciones') or '').strip()
     if len(observaciones) > 1000:
         errores.append('Las observaciones admiten hasta 1000 caracteres.')
     datos['observaciones'] = observaciones or None
@@ -196,32 +199,32 @@ def _leer_bien(bien=None, categoria=None):
     if categoria is not None:
         datos['categoria'] = categoria
     elif bien is None:  # la categoría forma parte del código: no cambia después
-        datos['categoria'] = db.session.get(PatCategoria, request.form.get('categoria_id', 0, type=int))
+        datos['categoria'] = db.session.get(PatCategoria, form.get('categoria_id', 0, type=int))
         if datos['categoria'] is None or not datos['categoria'].activa:
             errores.append('Elige una categoría de la lista.')
-    ubicacion = db.session.get(PatUbicacion, request.form.get('ubicacion_id', 0, type=int))
+    ubicacion = db.session.get(PatUbicacion, form.get('ubicacion_id', 0, type=int))
     conserva = bien is not None and ubicacion is not None and ubicacion.id == bien.ubicacion_id
     if ubicacion is None or not (ubicacion.activa or conserva):
         errores.append('Elige una ubicación de la lista.')
     datos['ubicacion'] = ubicacion
 
-    datos['condicion'] = request.form.get('condicion')
+    datos['condicion'] = form.get('condicion')
     if datos['condicion'] not in CONDICIONES:
         errores.append('Elige la condición del bien.')
 
     datos['fecha_compra'] = None
-    if request.form.get('fecha_compra'):
+    if form.get('fecha_compra'):
         try:
-            datos['fecha_compra'] = date.fromisoformat(request.form['fecha_compra'])
+            datos['fecha_compra'] = date.fromisoformat(form['fecha_compra'])
             if datos['fecha_compra'] > date.today() or datos['fecha_compra'].year < 1950:
                 errores.append('La fecha de compra no puede ser futura ni anterior a 1950.')
         except ValueError:
             errores.append('La fecha de compra no es válida.')
 
     datos['costo'] = None
-    if (request.form.get('costo') or '').strip():
+    if (form.get('costo') or '').strip():
         try:
-            costo = Decimal(request.form['costo'].strip())
+            costo = Decimal(form['costo'].strip())
             if not costo.is_finite() or not 0 <= costo <= COSTO_MAXIMO:
                 raise InvalidOperation
             datos['costo'] = costo.quantize(Decimal('0.01'))
@@ -469,6 +472,176 @@ def etiquetas_en_blanco():
         reservadas = reservar_etiquetas(categoria, cantidad, g.usuario)
         db.session.commit()
     return _enviar_pdf([(e.codigo, None, _url_etiqueta(e.codigo)) for e in reservadas])
+
+
+# ---------- Importar desde Excel ----------
+
+MAX_EXCEL = 10 * 1024 * 1024
+MOSTRAR_SIN_PROBLEMAS = 300  # filas correctas que se listan en la revisión
+ERRORES_DE_LISTA = ('Elige una categoría de la lista.', 'Elige una ubicación de la lista.')
+
+
+def _carpeta_importar():
+    """Excel subidos esperando confirmación. Los de más de un día se borran."""
+    carpeta = carpeta_comprobantes('importaciones')  # aparte de las fotos: la compresión no la recorre
+    limite = datetime.now().timestamp() - 86400
+    for nombre in os.listdir(carpeta):
+        ruta = os.path.join(carpeta, nombre)
+        if os.path.isfile(ruta) and os.path.getmtime(ruta) < limite:
+            os.remove(ruta)
+    return carpeta
+
+
+def _ruta_pendiente():
+    pendiente = session.get('pat_importar') or {}
+    nombre = pendiente.get('archivo', '')
+    if not re.fullmatch(r'[0-9a-f]{32}\.xlsx', nombre):
+        return None, pendiente
+    ruta = os.path.join(_carpeta_importar(), nombre)
+    return (ruta if os.path.isfile(ruta) else None), pendiente
+
+
+def _olvidar_pendiente():
+    ruta, _ = _ruta_pendiente()
+    if ruta:
+        os.remove(ruta)
+    session.pop('pat_importar', None)
+
+
+def _revisar(contenido):
+    """Lee el Excel y valida cada fila con las reglas del formulario. Devuelve (info, filas, resumen)."""
+    info, filas = leer_filas(
+        contenido,
+        PatCategoria.query.filter_by(activa=True).all(),
+        PatUbicacion.query.filter_by(activa=True).all(),
+    )
+    series = {s for (s,) in db.session.query(PatBien.serie).filter(PatBien.serie.isnot(None))}
+    codigos = {normalizar(c) for (c,) in db.session.query(PatBien.codigo_anterior)
+               .filter(PatBien.codigo_anterior.isnot(None))}
+    series_lista, codigos_lista = set(), set()
+    for f in filas:
+        datos, errores = _leer_bien(form=MultiDict(f['valores']))
+        f['errores'] += [e for e in errores if e not in ERRORES_DE_LISTA]
+        f['datos'] = datos
+        repetida = False
+        if not f['errores']:
+            serie, codigo = datos['serie'], normalizar(datos['codigo_anterior'])
+            if serie and serie in series:
+                f['avisos'].append(f'La serie {serie} ya está registrada.')
+                repetida = True
+            elif serie and serie in series_lista:
+                f['avisos'].append(f'La serie {serie} se repite en la lista.')
+                repetida = True
+            if codigo and codigo in codigos:
+                f['avisos'].append(f'El código anterior {datos["codigo_anterior"]} ya está registrado.')
+                repetida = True
+            elif codigo and codigo in codigos_lista:
+                f['avisos'].append(f'El código anterior {datos["codigo_anterior"]} se repite en la lista.')
+                repetida = True
+            series_lista.add(serie)
+            codigos_lista.add(codigo)
+        f['estado'] = 'error' if f['errores'] else 'repetida' if repetida else 'ok'
+    resumen = {estado: [f for f in filas if f['estado'] == estado] for estado in ('ok', 'repetida', 'error')}
+    resumen.update({f'bienes_{e}': sum(f['cantidad'] for f in resumen[e]) for e in ('ok', 'repetida')})
+    return info, filas, resumen
+
+
+def _mostrar_revision(info, filas, resumen, original):
+    problemas = [f for f in filas if f['estado'] != 'ok']
+    correctas = [f for f in filas if f['estado'] == 'ok']
+    return render_template(
+        'patrimonio/importar.html', info=info, filas=filas, resumen=resumen, original=original,
+        visibles=problemas + correctas[:MOSTRAR_SIN_PROBLEMAS],
+        ocultas=max(0, len(correctas) - MOSTRAR_SIN_PROBLEMAS),
+        archivo=session['pat_importar']['archivo'], max_filas=MAX_FILAS,
+    )
+
+
+@patrimonio_bp.route('/importar')
+def importar():
+    return render_template('patrimonio/importar.html', max_filas=MAX_FILAS)
+
+
+@patrimonio_bp.route('/importar/plantilla')
+def plantilla_importar():
+    contenido = plantilla(
+        PatCategoria.query.filter_by(activa=True).order_by(PatCategoria.nombre).all(),
+        PatUbicacion.query.filter_by(activa=True).order_by(PatUbicacion.nombre, PatUbicacion.area).all(),
+        CONDICIONES,
+    )
+    respuesta = make_response(contenido)
+    respuesta.headers['Content-Type'] = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    respuesta.headers['Content-Disposition'] = 'attachment; filename="Plantilla de bienes - Patrimonio.xlsx"'
+    return respuesta
+
+
+@patrimonio_bp.route('/importar', methods=['POST'])
+def revisar_importacion():
+    archivo = request.files.get('archivo')
+    if archivo is None or not archivo.filename:
+        flash('Elige el archivo de Excel.', 'danger')
+        return redirect(url_for('patrimonio.importar'))
+    contenido = archivo.read(MAX_EXCEL + 1)
+    if len(contenido) > MAX_EXCEL:
+        flash('El archivo pesa más de 10 MB. Quita las hojas o imágenes que no sean la lista.', 'danger')
+        return redirect(url_for('patrimonio.importar'))
+    if not archivo.filename.lower().endswith('.xlsx') or not contenido.startswith(b'PK'):
+        flash('El archivo debe ser un Excel .xlsx. Si es .xls o .csv, ábrelo en Excel y guárdalo como '
+              '«Libro de Excel (.xlsx)».', 'danger')
+        return redirect(url_for('patrimonio.importar'))
+    try:
+        info, filas, resumen = _revisar(contenido)
+    except ErrorArchivo as e:
+        flash(str(e), 'danger')
+        return redirect(url_for('patrimonio.importar'))
+    _olvidar_pendiente()
+    nombre = f'{os.urandom(16).hex()}.xlsx'
+    with open(os.path.join(_carpeta_importar(), nombre), 'wb') as destino:
+        destino.write(contenido)
+    original = os.path.basename(archivo.filename.replace('\\', '/'))[:100]
+    session['pat_importar'] = {'archivo': nombre, 'original': original}
+    return _mostrar_revision(info, filas, resumen, original)
+
+
+@patrimonio_bp.route('/importar/confirmar', methods=['POST'])
+def confirmar_importacion():
+    ruta, pendiente = _ruta_pendiente()
+    if ruta is None or request.form.get('archivo') != pendiente.get('archivo'):
+        flash('Esta revisión ya no está disponible. Sube el archivo otra vez.', 'warning')
+        return redirect(url_for('patrimonio.importar'))
+    with open(ruta, 'rb') as origen:
+        info, filas, resumen = _revisar(origen.read())
+    incluir = bool(request.form.get('incluir_repetidas'))
+    elegidas = resumen['ok'] + (resumen['repetida'] if incluir else [])
+    total = sum(f['cantidad'] for f in elegidas)
+    # Si algo cambió desde la revisión (otra persona registró bienes), se vuelve a mostrar
+    if total != request.form.get('total', type=int):
+        flash('Algo cambió desde la revisión. Revisa la lista otra vez antes de importar.', 'warning')
+        return _mostrar_revision(info, filas, resumen, pendiente.get('original', ''))
+    if not total:
+        flash('No hay filas para importar.', 'warning')
+        return _mostrar_revision(info, filas, resumen, pendiente.get('original', ''))
+    nuevos = []
+    for f in sorted(elegidas, key=lambda x: x['numero']):
+        for _ in range(f['cantidad']):
+            bien = PatBien(codigo=siguiente_codigo_bien(f['datos']['categoria']), creado_por_id=g.usuario.id,
+                           **f['datos'])
+            db.session.add(bien)
+            registrar_evento(bien, 'alta', g.usuario,
+                             detalle=f'Importado de Excel: {pendiente.get("original", "")}, fila {f["numero"]}'[:300])
+            nuevos.append(bien)
+    db.session.commit()
+    _olvidar_pendiente()
+    omitidas = len(filas) - len(elegidas)
+    flash(f'Se importaron {len(nuevos)} bienes.' + (f' Se omitieron {omitidas} filas.' if omitidas else ''), 'success')
+    return redirect(url_for('patrimonio.bienes'))
+
+
+@patrimonio_bp.route('/importar/cancelar', methods=['POST'])
+def cancelar_importacion():
+    _olvidar_pendiente()
+    flash('Se canceló la importación. No se guardó nada.', 'info')
+    return redirect(url_for('patrimonio.importar'))
 
 
 @patrimonio_bp.route('/documentos/<int:id>')

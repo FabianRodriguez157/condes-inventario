@@ -1,6 +1,7 @@
 """Pruebas del módulo de Patrimonio. Ejecutar desde la raíz: python -m unittest discover -s tests -t ."""
 import io
 import os
+import re
 import secrets
 import tempfile
 import threading
@@ -24,6 +25,7 @@ from routes.compresion import comprimir_comprobantes, estado_almacenamiento  # n
 
 
 CARPETA = os.path.join(os.environ['COMPROBANTES_DIR'], 'patrimonio')
+IMPORTACIONES = os.path.join(os.environ['COMPROBANTES_DIR'], 'importaciones')
 
 
 def imagen(formato='JPEG', lado=60):
@@ -33,8 +35,8 @@ def imagen(formato='JPEG', lado=60):
     return b
 
 
-def en_disco():
-    return sorted(os.listdir(CARPETA)) if os.path.isdir(CARPETA) else []
+def en_disco(carpeta=CARPETA):
+    return sorted(os.listdir(carpeta)) if os.path.isdir(carpeta) else []
 
 
 class PatrimonioTest(unittest.TestCase):
@@ -50,8 +52,9 @@ class PatrimonioTest(unittest.TestCase):
                 cls.sesiones[rol] = (u.id, u.password_hash[-16:])
 
     def setUp(self):
-        for nombre in en_disco():
-            os.remove(os.path.join(CARPETA, nombre))
+        for carpeta in (CARPETA, IMPORTACIONES):
+            for nombre in en_disco(carpeta):
+                os.remove(os.path.join(carpeta, nombre))
         with app.app_context():
             PatEvento.query.delete()
             PatEtiqueta.query.delete()
@@ -582,6 +585,128 @@ class PatrimonioTest(unittest.TestCase):
             self.assertEqual(self.pdf('blanco', categoria=self.com, cantidad=cantidad).status_code, 302)
         self.assertEqual(self.pdf('blanco', categoria=self.mob, reimprimir='1').status_code, 302)
         self.assertEqual(self.cliente('residente').get('/patrimonio/etiquetas').status_code, 403)
+
+    # ---------- Importar desde Excel ----------
+
+    def excel(self, filas, antes=()):
+        from openpyxl import Workbook
+        libro = Workbook()
+        hoja = libro.active
+        for fila in [*antes, *filas]:
+            hoja.append(fila)
+        b = io.BytesIO()
+        libro.save(b)
+        b.seek(0)
+        return b
+
+    def subir(self, c, archivo, nombre='lista.xlsx'):
+        r = c.post('/patrimonio/importar', data={'_csrf': 't', 'archivo': (archivo, nombre)},
+                   content_type='multipart/form-data', follow_redirects=True)
+        html = r.get_data(as_text=True)
+        token = re.search(r'name="archivo" value="([0-9a-f]{32}\.xlsx)"', html)
+        return html, token.group(1) if token else None
+
+    def confirmar(self, c, token, total, **extra):
+        r = c.post('/patrimonio/importar/confirmar', data={'_csrf': 't', 'archivo': token, 'total': total, **extra},
+                   follow_redirects=True)
+        return r.get_data(as_text=True)
+
+    LISTA = [
+        ['Descripción', 'Tipo', 'Lugar', 'Área', 'Marca', 'S/N', 'Estado', 'Fecha', 'Precio', 'Cant.', 'Columna rara'],  # noqa: E501
+        ['Laptop', 'equipos de computo', 'Sede Base', 'TI', 'Lenovo', 12345, 'operativo', '15/03/2024', 'S/ 1,250.50', None, 'x'],
+        ['Silla', 'MOB', 'sede base - ti', None, None, None, None, date(2023, 1, 2), 80, 3, None],
+        [None, None, None, None, None, None, None, None, None, None, None],
+        ['Mesa', 'Cocina', 'Sede Base', 'TI', None, None, 'Bueno', None, None, None, None],
+        ['Monitor', 'COM', 'Almacén', None, None, None, 'Excelente', '31/02/2024', 'mil', None, None],
+        ['Laptop vieja', 'COM', 'Sede Base', 'TI', None, 'A1', 'Malo', None, None, None, None],
+        ['Laptop otra', 'COM', 'Sede Base', 'TI', None, 'a1', 'B', None, None, None, None],
+    ]
+
+    def test_importar_revision_y_confirmacion(self):
+        self.crear(serie='A1')
+        c = self.cliente('logistica')
+        html, token = self.subir(c, self.excel(self.LISTA, antes=[['INVENTARIO 2025'], []]))
+        for texto in ('Nombre ← «Descripción»', 'No se usan: Columna rara', 'La categoría «Cocina» no existe',
+                      'La ubicación «Almacén» no existe', 'La condición «Excelente» no se reconoce',
+                      'La fecha «31/02/2024» no se reconoce', 'El costo «mil» no es un número',
+                      'La serie A1 ya está registrada', 'Sin condición: se registra como Bueno'):
+            self.assertIn(texto, html)
+        self.assertEqual(len(self.codigos()), 1)  # la revisión no guarda nada
+        self.assertEqual(len(en_disco(IMPORTACIONES)), 1)
+        html = self.confirmar(c, token, 4)
+        self.assertIn('Se importaron 4 bienes. Se omitieron 4 filas.', html)
+        with app.app_context():
+            laptop = PatBien.query.filter_by(serie='12345').one()
+            self.assertEqual((laptop.codigo, laptop.serie, laptop.costo, laptop.fecha_compra, laptop.condicion,
+                              laptop.ubicacion_id), ('PAT-COM-0002', '12345', Decimal('1250.50'), date(2024, 3, 15),
+                                                     'Bueno', self.sede))
+            self.assertEqual(PatBien.query.filter_by(nombre='Silla').count(), 3)
+            self.assertEqual(laptop.eventos[0].detalle, 'Importado de Excel: lista.xlsx, fila 4')
+        self.assertEqual(en_disco(IMPORTACIONES), [])  # se borra el archivo pendiente
+        self.assertIn('ya no está disponible', self.confirmar(c, token, 4))
+
+    def test_importar_repetidas_si_se_pide(self):
+        self.crear(serie='A1')
+        c = self.cliente('logistica')
+        _, token = self.subir(c, self.excel([self.LISTA[0], self.LISTA[6], self.LISTA[7]]))
+        self.assertIn('Se importaron 2 bienes', self.confirmar(c, token, 2, incluir_repetidas='1'))
+
+    def test_importar_detecta_cambios_desde_la_revision(self):
+        c = self.cliente('logistica')
+        _, token = self.subir(c, self.excel([self.LISTA[0], self.LISTA[6]]))
+        self.crear(serie='A1')  # alguien la registra mientras tanto
+        self.assertIn('Algo cambió desde la revisión', self.confirmar(c, token, 1))
+        self.assertEqual(len(self.codigos()), 1)
+
+    def test_importar_cancelar_y_otra_sesion(self):
+        c = self.cliente('logistica')
+        _, token = self.subir(c, self.excel([self.LISTA[0], self.LISTA[1]]))
+        # Otra persona no puede confirmar la revisión ajena
+        self.assertIn('ya no está disponible', self.confirmar(self.cliente('administrador'), token, 1))
+        r = c.post('/patrimonio/importar/cancelar', data={'_csrf': 't'}, follow_redirects=True)
+        self.assertIn('No se guardó nada', r.get_data(as_text=True))
+        self.assertEqual((self.codigos(), en_disco(IMPORTACIONES)), ([], []))
+
+    def test_importar_archivos_invalidos(self):
+        c = self.cliente('logistica')
+        self.assertIn('debe ser un Excel .xlsx', self.subir(c, io.BytesIO(b'a;b'), 'lista.csv')[0])
+        self.assertIn('debe ser un Excel .xlsx', self.subir(c, io.BytesIO(b'PK falso'), 'x.xls')[0])
+        self.assertIn('No se pudo leer el archivo', self.subir(c, io.BytesIO(b'PK falso'))[0])
+        self.assertIn('No encontré la fila de títulos', self.subir(c, self.excel([['a', 'b'], [1, 2]]))[0])
+        self.assertIn('Falta la columna Ubicación', self.subir(c, self.excel([['Nombre', 'Categoría'], ['x', 'COM']]))[0])
+        self.assertIn('no tiene filas con datos', self.subir(c, self.excel([['Nombre', 'Categoría', 'Ubicación']]))[0])
+        self.assertEqual(en_disco(IMPORTACIONES), [])
+
+    def test_plantilla(self):
+        from openpyxl import load_workbook
+        r = self.cliente('logistica').get('/patrimonio/importar/plantilla')
+        libro = load_workbook(io.BytesIO(r.data))
+        self.assertEqual(libro.sheetnames, ['Bienes', 'Listas', 'Instrucciones'])
+        self.assertEqual(libro['Bienes']['A1'].value, 'Nombre')
+        self.assertIn('Sede Base — TI', [c.value for c in libro['Listas']['B']])
+        # La plantilla llena se importa sin cambios
+        libro['Bienes'].append(['Proyector', 'Equipos de Cómputo', 'Sede Base — TI'])
+        b = io.BytesIO()
+        libro.save(b)
+        b.seek(0)
+        c = self.cliente('logistica')
+        _, token = self.subir(c, b)
+        self.assertIn('Se importaron 1 bienes', self.confirmar(c, token, 1))
+
+    def test_titulos_dudosos(self):
+        # «Item» con números de fila no reemplaza a «Descripción»; «Nombre» gana a «Bien»
+        c = self.cliente('logistica')
+        html, _ = self.subir(c, self.excel([['Item', 'Bien', 'Nombre', 'Tipo', 'Lugar', 'Área'],
+                                            [1, 'mesa', 'Laptop', 'COM', 'Sede Base', 'TI']]))
+        self.assertIn('Nombre</span>', html.replace('Nombre </span>', 'Nombre</span>'))
+        self.assertIn('No se usan: Item, Bien', html)
+        self.assertIn('<td class="fw-semibold text-break">Laptop</td>', html)
+
+    def test_costos_con_separadores(self):
+        from routes.importar_excel import _costo
+        for texto, valor in (('1.250,50', '1250.50'), ('1,250', '1250'), ('1250,5', '1250.5'),
+                             ('S/. 2 500.00', '2500.00')):
+            self.assertEqual(_costo(texto), Decimal(valor), texto)
 
 
 if __name__ == '__main__':

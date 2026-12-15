@@ -9,7 +9,10 @@
         <h2 class="fw-bold mb-0"><i class="bi bi-box-seam text-acento me-2"></i>Bienes</h2>
         <p class="text-muted mb-0">{{ pagina.total }} {{ 'bien' if pagina.total == 1 else 'bienes' }}{{ ' con estos filtros' if hay_filtros else ' registrados' if pagina.total != 1 else ' registrado' }}</p>
     </div>
-    <div class="acciones"><a href="{{ url_for('patrimonio.nuevo_bien') }}" class="btn btn-dark"><i class="bi bi-plus-lg me-1"></i>Registrar bien</a></div>
+    <div class="acciones d-flex flex-column flex-md-row gap-2">
+        <a href="{{ url_for('patrimonio.importar') }}" class="btn btn-outline-dark"><i class="bi bi-file-earmark-spreadsheet me-1"></i>Importar Excel</a>
+        <a href="{{ url_for('patrimonio.nuevo_bien') }}" class="btn btn-dark"><i class="bi bi-plus-lg me-1"></i>Registrar bien</a>
+    </div>
 </div>
 
 <button class="btn btn-outline-dark w-100 mb-2 d-md-none d-flex justify-content-between align-items-center" type="button"
