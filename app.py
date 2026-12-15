@@ -54,6 +54,12 @@ def _ensure_schema_columns():
             'etiqueta_impresa': 'TIMESTAMP',
             'responsable_id': 'INTEGER REFERENCES pat_trabajadores(id)',
         },
+        'pat_actas': {
+            'motivo': 'VARCHAR(300)',
+            'origen_id': 'INTEGER REFERENCES pat_trabajadores(id)',
+            'origen_nombre': 'VARCHAR(120)',
+            'origen_dni': 'VARCHAR(12)',
+        },
         'pat_eventos': {
             'documento_id': 'INTEGER REFERENCES pat_documentos(id)',
         },

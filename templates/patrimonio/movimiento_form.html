@@ -1,0 +1,107 @@
+{% extends "patrimonio/base.html" %}
+{% block title %}{{ 'Devolver' if tipo == 'devolucion' else 'Trasladar' }} bienes | Sistema de Inventario{% endblock %}
+
+{% block content %}
+{% if responsable %}<a href="{{ url_for('patrimonio.ver_trabajador', id=responsable.id) }}" class="small text-decoration-none"><i class="bi bi-arrow-left me-1"></i>{{ responsable.nombre }}</a>
+{% else %}<a href="{{ url_for('patrimonio.ver_bien', id=bienes[0].id) }}" class="small text-decoration-none"><i class="bi bi-arrow-left me-1"></i>{{ bienes[0].codigo }}</a>{% endif %}
+<div class="cabecera-pagina mt-2 mb-3">
+    <h2 class="fw-bold mb-0"><i class="bi {{ 'bi-box-arrow-in-left' if tipo == 'devolucion' else 'bi-arrow-left-right' }} text-acento me-2"></i>{{ 'Devolver bienes' if tipo == 'devolucion' else 'Trasladar bienes' }}</h2>
+    <p class="text-muted mb-0">{% if tipo == 'devolucion' %}Los bienes dejan de estar a cargo de {{ responsable.nombre }} y quedan disponibles.{% elif responsable %}Cambia la ubicación, la persona responsable o ambas. Si cambia la persona, se genera un acta para firmar.{% else %}Cambia la ubicación del bien. Para asignarlo a una persona usa «Entregar».{% endif %}</p>
+</div>
+
+<form method="POST" action="{{ url_for('patrimonio.movimiento', tipo=tipo) }}" id="formMovimiento">
+<input type="hidden" name="origen" value="{{ responsable.id if responsable else '' }}">
+<div class="row g-3">
+    <div class="col-12 col-lg-7">
+        <div class="card shadow-sm">
+            <div class="card-header bg-dark text-white fw-semibold d-flex justify-content-between align-items-center gap-2">
+                <span>Bienes{% if responsable %} a cargo de {{ responsable.nombre }}{% endif %}</span>
+                {% if bienes|length > 1 %}<button type="button" class="btn btn-sm btn-outline-light text-nowrap" id="todos">Marcar todos</button>{% endif %}
+            </div>
+            <ul class="list-group list-group-flush">
+                {% for b in bienes %}
+                <li class="list-group-item d-flex align-items-center gap-2">
+                    <input class="form-check-input flex-shrink-0 m-0" type="checkbox" name="bien" value="{{ b.id }}" id="b{{ b.id }}"{% if b.id in marcados %} checked{% endif %}>
+                    <label class="flex-grow-1 text-break" for="b{{ b.id }}">
+                        <strong>{{ b.codigo }}</strong> · {{ b.nombre }}
+                        <span class="d-block small text-muted">{{ [b.marca, b.modelo, ('Serie ' ~ b.serie) if b.serie else '', b.ubicacion.etiqueta]|select|join(' · ') }}</span>
+                    </label>
+                    <select name="condicion_{{ b.id }}" class="form-select form-select-sm flex-shrink-0" style="width: 6.5rem;" aria-label="Condición de {{ b.codigo }}">
+                        {% for c in condiciones %}<option{% if valores.get('condicion_' ~ b.id, b.condicion) == c %} selected{% endif %}>{{ c }}</option>{% endfor %}
+                    </select>
+                </li>
+                {% endfor %}
+            </ul>
+        </div>
+        <div class="form-text">Revisa la condición de cada bien: es la que quedará en su ficha y en el acta.</div>
+    </div>
+
+    <div class="col-12 col-lg-5">
+        <div class="card shadow-sm">
+            <div class="card-header bg-dark text-white fw-semibold">{{ 'Datos de la devolución' if tipo == 'devolucion' else 'Datos del traslado' }}</div>
+            <div class="card-body row g-3">
+                {% if tipo == 'traslado' and responsable %}
+                <div class="col-12">
+                    <label class="form-label small fw-semibold mb-1" for="trabajador">Nuevo responsable</label>
+                    <select name="trabajador" id="trabajador" class="form-select">
+                        <option value="">No cambiar ({{ responsable.nombre }})</option>
+                        {% for t in trabajadores %}<option value="{{ t.id }}"{% if valores.get('trabajador')|string == t.id|string %} selected{% endif %}>{{ t.nombre }}{% if t.dni %} — DNI {{ t.dni }}{% endif %}</option>{% endfor %}
+                    </select>
+                </div>
+                {% endif %}
+                <div class="col-12">
+                    <label class="form-label small fw-semibold mb-1" for="ubicacion">{{ 'Dónde quedan' if tipo == 'devolucion' else 'Nueva ubicación' }}</label>
+                    <select name="ubicacion" id="ubicacion" class="form-select">
+                        <option value="">No cambiar</option>
+                        {% for u in ubicaciones %}<option value="{{ u.id }}"{% if valores.get('ubicacion')|string == u.id|string %} selected{% endif %}>{{ u.etiqueta }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div class="col-12">
+                    <label class="form-label small fw-semibold mb-1" for="fecha">Fecha <span class="text-danger">*</span></label>
+                    <input type="date" name="fecha" id="fecha" class="form-control" required min="{{ minimo }}" max="{{ hoy }}" value="{{ valores.get('fecha') or hoy }}">
+                </div>
+                <div class="col-12">
+                    <label class="form-label small fw-semibold mb-1" for="motivo">Motivo{% if tipo == 'traslado' %} <span class="text-danger">*</span>{% endif %}</label>
+                    <input type="text" name="motivo" id="motivo" class="form-control" maxlength="200"{% if tipo == 'traslado' %} required{% endif %} value="{{ valores.get('motivo', '') }}" placeholder="{{ 'Ej: término de contrato' if tipo == 'devolucion' else 'Ej: cambio de puesto' }}">
+                </div>
+                {% if responsable %}
+                <div class="col-12" id="campoObservaciones">
+                    <label class="form-label small fw-semibold mb-1" for="observaciones">Observaciones para el acta</label>
+                    <textarea name="observaciones" id="observaciones" class="form-control" rows="2" maxlength="1000" placeholder="Accesorios, daños, faltantes">{{ valores.get('observaciones', '') }}</textarea>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+        <div class="text-danger small mt-2 d-none" id="errorBienes" role="alert">Marca al menos un bien.</div>
+        <button type="submit" class="btn btn-dark w-100 mt-3" id="registrar"><i class="bi bi-check-lg me-1"></i>{{ 'Registrar devolución' if tipo == 'devolucion' else 'Registrar traslado' }}</button>
+    </div>
+</div>
+</form>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+    const form = document.getElementById('formMovimiento'), todos = document.getElementById('todos');
+    const casillas = [...form.querySelectorAll('input[name=bien]')];
+    if (todos) todos.addEventListener('click', () => {
+        const marcar = casillas.some(c => !c.checked);
+        casillas.forEach(c => { c.checked = marcar; });
+        todos.textContent = marcar ? 'Quitar todos' : 'Marcar todos';
+    });
+    // En un traslado solo hay acta (y observaciones) si cambia la persona
+    const persona = document.getElementById('trabajador');
+    if (persona) {
+        const ajustar = () => document.getElementById('campoObservaciones').classList.toggle('d-none', !persona.value);
+        persona.addEventListener('change', ajustar);
+        ajustar();
+    }
+    form.addEventListener('submit', ev => {
+        const falta = !casillas.some(c => c.checked);
+        document.getElementById('errorBienes').classList.toggle('d-none', !falta);
+        if (falta) { ev.preventDefault(); return; }
+        setTimeout(() => { document.getElementById('registrar').disabled = true; }, 0);
+    });
+})();
+</script>
+{% endblock %}

@@ -1079,12 +1079,146 @@ class EntregaTest(PatrimonioTest):
             self.assertEqual(codigo == 200, rol in ('superadmin', 'administrador', 'logistica'), rol)
 
 
+class MovimientoTest(EntregaTest):
+    """Etapa 10: acta firmada, devolución y traslado."""
+
+    def preparar(self, cantidad=2):
+        self.juan = self.trabajador()
+        self.ana = self.trabajador('Ana Torres', dni='11223344')
+        ids = [self.crear(nombre=f'Equipo {i}') for i in range(cantidad)]
+        self.entregar(self.juan, ids)
+        with app.app_context():
+            otra = PatUbicacion(tipo='sede', nombre='Almacén', area='Central')
+            db.session.add(otra)
+            db.session.commit()
+            self.otra = otra.id
+        return ids
+
+    def mover(self, tipo, bienes, **extra):
+        datos = {'origen': self.juan, 'fecha': date.today().isoformat(), 'bien': bienes, 'motivo': 'Cambio de puesto', **extra}
+        return self.enviar(f'/movimientos/{tipo}', 'logistica', **datos)[1]
+
+    def estado(self, bid):
+        with app.app_context():
+            b = db.session.get(PatBien, bid)
+            return b.situacion, b.responsable_id, b.ubicacion_id, b.condicion
+
+    def texto_pdf(self, numero):
+        """Textos que lleva el acta, sin depender de un lector de PDF."""
+        from routes import acta_pdf
+        with app.app_context():
+            acta = PatActa.query.filter_by(numero=numero).one()
+            self.assertTrue(acta_pdf.pdf_acta(acta).startswith(b'%PDF'))
+            return acta_pdf._conformidad(acta), acta_pdf._firmantes(acta)
+
+    def test_devolucion(self):
+        a, b = self.preparar()
+        html = self.mover('devolucion', [a], ubicacion=self.otra, motivo='Renuncia', **{f'condicion_{a}': 'Malo'})
+        self.assertIn('Se registró el acta de devolución N° 000002 con 1 bien(es)', html)
+        self.assertEqual(self.estado(a), ('disponible', None, self.otra, 'Malo'))
+        self.assertEqual(self.estado(b), ('asignado', self.juan, self.sede, 'Bueno'))  # el otro no cambia
+        tipo, detalle, cambios, _ = self.historial(a)[-1]
+        self.assertEqual(tipo, 'devolucion')
+        self.assertIn('Motivo: Renuncia', detalle)
+        self.assertEqual([c['campo'] for c in cambios], ['Responsable', 'Situación', 'Ubicación', 'Condición'])
+        conformidad, (entrega, recibe) = self.texto_pdf(2)
+        self.assertIn('devuelvo el bien detallado', conformidad)
+        self.assertIn('declara haberlo revisado', conformidad)
+        self.assertIn('deja de estar a mi cargo', conformidad)
+        self.assertEqual((entrega[0], recibe[0]), ('Juan Pérez Quispe', 'logistica'))
+        # El bien devuelto se puede entregar otra vez, y el acta de la primera entrega conserva su condición
+        self.assertIn('a cargo de Ana Torres', self.entregar(self.ana, [a]))
+        with app.app_context():
+            primera = PatActa.query.filter_by(numero=1).one()
+            self.assertEqual({d.condicion for d in primera.detalle}, {'Bueno'})
+
+    def test_devuelve_todo_y_queda_inactivo(self):
+        ids = self.preparar()
+        self.mover('devolucion', ids, motivo='')  # en la devolución el motivo es opcional
+        self.assertIn('inactivo', self.enviar(f'/trabajadores/{self.juan}/estado')[1])
+        with app.app_context():
+            self.assertFalse(db.session.get(PatTrabajador, self.juan).activo)
+
+    def test_traslado_de_persona(self):
+        a, b = self.preparar()
+        html = self.mover('traslado', [a, b], trabajador=self.ana)
+        self.assertIn('acta de traslado N° 000002 con 2 bien(es)', html)
+        self.assertEqual(self.estado(a), ('asignado', self.ana, self.sede, 'Bueno'))
+        conformidad, (entrega, recibe) = self.texto_pdf(2)
+        self.assertIn('recibir de <b>Juan Pérez Quispe</b>', conformidad)
+        self.assertEqual((entrega, recibe), (('Juan Pérez Quispe', '45678912'), ('Ana Torres', '11223344')))
+        c = self.cliente('logistica')
+        for persona in (self.juan, self.ana):  # el acta aparece en la ficha de ambos
+            self.assertIn('000002', c.get(f'/patrimonio/trabajadores/{persona}').get_data(as_text=True))
+        self.assertIn('Ana Torres', c.get(f'/patrimonio/actas/bien/{a}', follow_redirects=True).get_data(as_text=True))
+
+    def test_traslado_de_lugar_sin_acta(self):
+        a, _ = self.preparar()
+        self.assertIn('Traslado a', self.mover('traslado', [a], ubicacion=self.otra))
+        self.assertEqual(self.estado(a), ('asignado', self.juan, self.otra, 'Bueno'))
+        libre = self.crear(nombre='Sin responsable')
+        self.mover('traslado', [libre], origen='', ubicacion=self.otra)
+        self.assertEqual(self.estado(libre), ('disponible', None, self.otra, 'Bueno'))
+        self.assertIn('Motivo: Cambio de puesto', self.historial(libre)[-1][1])
+        with app.app_context():
+            self.assertEqual(PatActa.query.count(), 1)  # solo la de entrega
+
+    def test_movimientos_invalidos(self):
+        a, b = self.preparar()
+        libre = self.crear()
+        antes = [self.estado(x) for x in (a, b, libre)]
+        self.assertIn('Marca al menos un bien', self.mover('devolucion', []))
+        self.assertIn('Escribe el motivo', self.mover('traslado', [a], ubicacion=self.otra, motivo=' '))
+        self.assertIn('la nueva persona o ambas', self.mover('traslado', [a]))
+        self.assertIn('ya están en', self.mover('traslado', [a], ubicacion=self.sede))
+        self.assertIn('ya es responsable', self.mover('traslado', [a], trabajador=self.juan))
+        self.assertIn('usa «Entregar»', self.mover('traslado', [libre], origen='', trabajador=self.ana))
+        self.assertIn('condición válida', self.mover('devolucion', [a], **{f'condicion_{a}': 'Excelente'}))
+        ayer = (date.today() - timedelta(days=1)).isoformat()
+        self.assertIn('anterior a la última acta', self.mover('devolucion', [a], fecha=ayer))
+        # Datos viejos o mezclados: el bien no es de quien dice el formulario
+        self.assertIn('cambió mientras', self.mover('devolucion', [a, libre]))
+        self.assertIn('cambió mientras', self.mover('devolucion', [a], origen=self.ana))
+        self.assertIn('cambió mientras', self.mover('devolucion', [99999]))
+        self.assertEqual([self.estado(x) for x in (a, b, libre)], antes)
+        with app.app_context():
+            self.assertEqual(PatActa.query.count(), 1)
+        c = self.cliente('logistica')
+        self.assertEqual(c.get('/patrimonio/movimientos/otro').status_code, 404)
+        self.assertIn('No hay bienes que se puedan devolver', c.get(
+            f'/patrimonio/movimientos/devolucion?bien={libre}', follow_redirects=True).get_data(as_text=True))
+
+    def test_acta_firmada(self):
+        ids = self.preparar()
+        with app.app_context():
+            acta = PatActa.query.one().id
+        ver = lambda: self.cliente('logistica').get('/patrimonio/actas?ver=pendientes').get_data(as_text=True)
+        self.assertIn('000001', ver())
+        self.assertIn('Elige la foto', self.enviar(f'/actas/{acta}/firmada')[1])
+        self.assertIn('no es un PDF', self.enviar(f'/actas/{acta}/firmada', archivo=(io.BytesIO(b'x'), 'a.pdf'))[1])
+        self.assertEqual(en_disco(), [])
+        html = self.enviar(f'/actas/{acta}/firmada', archivo=(imagen(), 'firmada.jpg'))[1]
+        self.assertIn('Se guardó el acta firmada', html)
+        self.assertNotIn('Pendiente de firma', html)
+        self.assertIn('No hay actas pendientes', ver())
+        for bid in ids:
+            self.assertEqual(self.historial(bid)[-1][0], 'acta_firmada')
+        # Al reemplazarla, la anterior se conserva
+        self.enviar(f'/actas/{acta}/firmada', archivo=(io.BytesIO(b'%PDF-1.4 x'), 'b.pdf'))
+        self.assertIn('reemplaza', self.historial(ids[0])[-1][1])
+        self.assertEqual(len(en_disco()), 2)
+        self.assertEqual(self.cliente('logistica_obras').post(
+            f'/patrimonio/actas/{acta}/firmada', data={'_csrf': 't'}).status_code in (302, 403), True)
+
+
 
 # OcsTest y BoletaCompartidaTest reutilizan la preparación y las ayudas de PatrimonioTest, pero no repiten sus pruebas
 for _nombre in [n for n in vars(PatrimonioTest) if n.startswith('test_')]:
     setattr(OcsTest, _nombre, None)
     setattr(BoletaCompartidaTest, _nombre, None)
     setattr(EntregaTest, _nombre, None)
+for _nombre in [n for n in dir(EntregaTest) if n.startswith('test_') and n not in vars(MovimientoTest)]:
+    setattr(MovimientoTest, _nombre, None)
 
 if __name__ == '__main__':
     unittest.main()

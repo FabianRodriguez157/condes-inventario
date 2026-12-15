@@ -5,7 +5,7 @@
 <a href="{{ url_for('patrimonio.actas') }}" class="small text-decoration-none"><i class="bi bi-arrow-left me-1"></i>Todas las actas</a>
 <div class="cabecera-pagina d-flex justify-content-between align-items-center gap-2 mt-2 mb-4">
     <div>
-        <h2 class="fw-bold mb-1">Acta de entrega N° {{ a.numero_texto }}</h2>
+        <h2 class="fw-bold mb-1">Acta de {{ a.tipo_etiqueta|lower }} N° {{ a.numero_texto }}</h2>
         {% if a.firmada_id %}<span class="badge text-bg-success">Firmada</span>{% else %}<span class="badge text-bg-warning">Pendiente de firma</span>{% endif %}
     </div>
     <div class="acciones">
@@ -13,9 +13,27 @@
     </div>
 </div>
 
-{% if not a.firmada_id %}
-<div class="alert alert-warning small"><i class="bi bi-info-circle me-1"></i>Imprime el acta y hazla firmar por quien entrega y quien recibe. Guarda el original firmado.</div>
-{% endif %}
+<div class="card shadow-sm mb-3{{ ' border-warning' if not a.firmada_id }}">
+    <div class="card-body">
+        {% if a.firmada_id %}
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+            <span><i class="bi bi-check-circle-fill text-success me-1"></i>Acta firmada, subida el {{ a.firmada.fecha.strftime('%d/%m/%Y %H:%M') }}.</span>
+            <a href="{{ url_for('patrimonio.ver_documento', id=a.firmada_id) }}" target="_blank" class="btn btn-sm btn-outline-dark">Ver acta firmada</a>
+        </div>
+        <details class="mt-2"><summary class="small text-muted mb-2">Subir otra, si el archivo no es el correcto</summary>
+        {% else %}
+        <p class="mb-2">Imprime el acta, hazla firmar por ambas partes y sube aquí la foto o el PDF.</p>
+        {% endif %}
+        <form method="POST" action="{{ url_for('patrimonio.subir_acta_firmada', id=a.id) }}" enctype="multipart/form-data" class="row g-2">
+            <div class="col-12 col-md">
+                <input type="file" name="archivo" class="form-control" accept=".pdf,image/jpeg,image/png,image/webp" aria-label="Acta firmada" required>
+                <div class="form-text">PDF, JPG, PNG o WEBP, hasta 15 MB.</div>
+            </div>
+            <div class="col-12 col-md-auto"><button type="submit" class="btn btn-outline-dark w-100"><i class="bi bi-upload me-1"></i>Subir acta firmada</button></div>
+        </form>
+        {% if a.firmada_id %}</details>{% endif %}
+    </div>
+</div>
 
 <div class="row g-3">
     <div class="col-12 col-lg-4">
@@ -24,11 +42,13 @@
             <div class="card-body">
                 <dl class="row small mb-0">
                     <dt class="col-5 fw-normal text-muted">Fecha</dt><dd class="col-7">{{ a.fecha.strftime('%d/%m/%Y') }}</dd>
-                    <dt class="col-5 fw-normal text-muted">Recibe</dt><dd class="col-7 text-break"><a href="{{ url_for('patrimonio.ver_trabajador', id=a.trabajador_id) }}">{{ a.trabajador_nombre }}</a></dd>
+                    <dt class="col-5 fw-normal text-muted">{{ 'Devuelve' if a.tipo == 'devolucion' else 'Recibe' }}</dt><dd class="col-7 text-break"><a href="{{ url_for('patrimonio.ver_trabajador', id=a.trabajador_id) }}">{{ a.trabajador_nombre }}</a></dd>
                     <dt class="col-5 fw-normal text-muted">DNI</dt><dd class="col-7">{{ a.trabajador_dni or '—' }}</dd>
                     <dt class="col-5 fw-normal text-muted">Cargo / área</dt><dd class="col-7 text-break">{{ [a.trabajador_cargo, a.trabajador_area]|select|join(' · ') or '—' }}</dd>
                     <dt class="col-5 fw-normal text-muted">Ubicación</dt><dd class="col-7 text-break">{{ a.ubicacion.etiqueta if a.ubicacion else 'La de cada bien' }}</dd>
-                    <dt class="col-5 fw-normal text-muted">Entrega</dt><dd class="col-7 text-break">{{ a.creado_por_nombre or '—' }}</dd>
+                    {% if a.origen_nombre %}<dt class="col-5 fw-normal text-muted">Lo tenía</dt><dd class="col-7 text-break"><a href="{{ url_for('patrimonio.ver_trabajador', id=a.origen_id) }}">{{ a.origen_nombre }}</a></dd>{% endif %}
+                    {% if a.motivo %}<dt class="col-5 fw-normal text-muted">Motivo</dt><dd class="col-7 text-break">{{ a.motivo }}</dd>{% endif %}
+                    <dt class="col-5 fw-normal text-muted">Registró</dt><dd class="col-7 text-break">{{ a.creado_por_nombre or '—' }}</dd>
                     <dt class="col-5 fw-normal text-muted">Registrada</dt><dd class="col-7">{{ a.fecha_creacion.strftime('%d/%m/%Y %H:%M') }}</dd>
                 </dl>
                 {% if a.observaciones %}<div class="small mt-2 text-break" style="white-space: pre-line"><span class="text-muted">Observaciones:</span> {{ a.observaciones }}</div>{% endif %}
@@ -37,7 +57,7 @@
     </div>
     <div class="col-12 col-lg-8">
         <div class="card shadow-sm">
-            <div class="card-header bg-dark text-white fw-semibold">Bienes entregados ({{ a.detalle|length }})</div>
+            <div class="card-header bg-dark text-white fw-semibold">Bienes ({{ a.detalle|length }})</div>
             <div class="table-responsive">
                 <table class="table table-sm align-middle mb-0">
                     <thead><tr><th>Código</th><th>Bien</th><th>Serie</th><th>Condición</th></tr></thead>

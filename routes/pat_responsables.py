@@ -1,4 +1,4 @@
-"""Patrimonio, etapa 9: trabajadores responsables y entrega de bienes con acta en PDF.
+"""Patrimonio: trabajadores responsables; entrega, devolución y traslado de bienes con acta en PDF.
 
 Las rutas van en el mismo blueprint de Patrimonio, así que comparten su control de acceso.
 """
@@ -11,12 +11,15 @@ from sqlalchemy.exc import IntegrityError
 
 from models.insumo import db
 from models.patrimonio import (
-    PatActa, PatActaBien, PatBien, PatTrabajador, PatUbicacion, registrar_evento)
+    CARPETA_PATRIMONIO, CONDICIONES, PatActa, PatActaBien, PatBien, PatDocumento, PatTrabajador, PatUbicacion,
+    registrar_evento)
 from routes.acta_pdf import pdf_acta
-from routes.patrimonio import _codigo_leido, _texto, patrimonio_bp
+from routes.comprobantes import guardar_comprobante
+from routes.patrimonio import _borrar_archivos, _codigo_leido, _texto, patrimonio_bp
 
 MAX_BIENES_POR_ACTA = 100
 DIAS_ATRAS_PERMITIDOS = 366  # entregas antiguas que se registran tarde
+FORMATOS_ACTA = ('pdf', 'jpg', 'jpeg', 'png', 'webp')
 
 
 # ---------- Trabajadores ----------
@@ -92,7 +95,9 @@ def ver_trabajador(id):
                 db.session.rollback()
                 flash('Ese DNI ya está registrado.', 'danger')
         return redirect(url_for('patrimonio.ver_trabajador', id=id))
-    return render_template('patrimonio/trabajador.html', t=trabajador)
+    actas_persona = PatActa.query.filter(
+        or_(PatActa.trabajador_id == id, PatActa.origen_id == id)).order_by(PatActa.numero.desc()).all()
+    return render_template('patrimonio/trabajador.html', t=trabajador, actas=actas_persona)
 
 
 @patrimonio_bp.route('/trabajadores/<int:id>/estado', methods=['POST'])
@@ -160,6 +165,26 @@ def _siguiente_numero():
     return (db.session.query(func.max(PatActa.numero)).scalar() or 0) + 1
 
 
+def _leer_comunes(errores):
+    """Ubicación, fecha y observaciones: iguales en entregas, devoluciones y traslados."""
+    ubicacion = None
+    if request.form.get('ubicacion'):
+        ubicacion = db.session.get(PatUbicacion, request.form.get('ubicacion', 0, type=int))
+        if ubicacion is None or not ubicacion.activa:
+            errores.append('La ubicación elegida no existe o está inactiva.')
+    try:
+        fecha = date.fromisoformat(request.form.get('fecha', ''))
+        if not date.today() - timedelta(days=DIAS_ATRAS_PERMITIDOS) <= fecha <= date.today():
+            errores.append('La fecha no puede ser futura ni de hace más de un año.')
+    except ValueError:
+        fecha = None
+        errores.append('Indica la fecha.')
+    observaciones = (request.form.get('observaciones') or '').strip()
+    if len(observaciones) > 1000:
+        errores.append('Las observaciones admiten hasta 1000 caracteres.')
+    return ubicacion, fecha, observaciones
+
+
 @patrimonio_bp.route('/entregas/nueva', methods=['GET', 'POST'])
 def nueva_entrega():
     if request.method == 'GET':
@@ -177,21 +202,7 @@ def nueva_entrega():
     elif len(ids) > MAX_BIENES_POR_ACTA:
         errores.append(f'Un acta admite hasta {MAX_BIENES_POR_ACTA} bienes.')
         ids = ids[:MAX_BIENES_POR_ACTA]
-    ubicacion = None
-    if request.form.get('ubicacion'):
-        ubicacion = db.session.get(PatUbicacion, request.form.get('ubicacion', 0, type=int))
-        if ubicacion is None or not ubicacion.activa:
-            errores.append('La ubicación elegida no existe o está inactiva.')
-    try:
-        fecha = date.fromisoformat(request.form.get('fecha', ''))
-        if not date.today() - timedelta(days=DIAS_ATRAS_PERMITIDOS) <= fecha <= date.today():
-            errores.append('La fecha de entrega no puede ser futura ni de hace más de un año.')
-    except ValueError:
-        fecha = None
-        errores.append('Indica la fecha de entrega.')
-    observaciones = (request.form.get('observaciones') or '').strip()
-    if len(observaciones) > 1000:
-        errores.append('Las observaciones admiten hasta 1000 caracteres.')
+    ubicacion, fecha, observaciones = _leer_comunes(errores)
 
     # Bloqueados hasta el commit: dos personas no entregan el mismo bien a la vez
     bienes = {b.id: b for b in PatBien.query.filter(PatBien.id.in_(ids)).with_for_update(of=PatBien).all()} if ids else {}
@@ -233,14 +244,207 @@ def nueva_entrega():
     return redirect(url_for('patrimonio.ver_acta', id=acta.id))
 
 
+# ---------- Devoluciones y traslados ----------
+
+def _puede_moverse(bien, tipo):
+    if tipo == 'devolucion':
+        return bien.situacion == 'asignado' and bien.responsable_id is not None
+    return bien.situacion in ('disponible', 'asignado')
+
+
+def _mostrar_movimiento(tipo, bienes, marcados, valores):
+    """bienes: los que se pueden elegir (todos del mismo responsable, o un bien sin responsable)."""
+    responsable = bienes[0].responsable
+    trabajadores = []
+    if tipo == 'traslado' and responsable:
+        trabajadores = PatTrabajador.query.filter(
+            PatTrabajador.activo, PatTrabajador.id != responsable.id).order_by(PatTrabajador.nombre).all()
+    return render_template(
+        'patrimonio/movimiento_form.html', tipo=tipo, bienes=bienes, marcados=marcados, valores=valores,
+        responsable=responsable, trabajadores=trabajadores, condiciones=CONDICIONES, ubicaciones=_ubicaciones(),
+        hoy=date.today().isoformat(), minimo=(date.today() - timedelta(days=DIAS_ATRAS_PERMITIDOS)).isoformat(),
+    )
+
+
+def _elegir_movimiento(tipo):
+    """Formulario vacío: con los bienes de una persona (?trabajador=) o con uno solo (?bien=)."""
+    if request.args.get('trabajador'):
+        persona = db.get_or_404(PatTrabajador, request.args.get('trabajador', 0, type=int))
+        bienes, marcados = [b for b in persona.bienes if _puede_moverse(b, tipo)], set()
+        volver = url_for('patrimonio.ver_trabajador', id=persona.id)
+    else:
+        bien = db.get_or_404(PatBien, request.args.get('bien', 0, type=int))
+        bienes, marcados = [bien] if _puede_moverse(bien, tipo) else [], {bien.id}
+        volver = url_for('patrimonio.ver_bien', id=bien.id)
+    if not bienes:
+        flash('No hay bienes que se puedan ' + ('devolver.' if tipo == 'devolucion' else 'trasladar.'), 'warning')
+        return redirect(volver)
+    return _mostrar_movimiento(tipo, bienes, marcados, {})
+
+
+def _errores_traslado(bienes, origen_id, nuevo, ubicacion):
+    if nuevo and not origen_id:
+        return ['El bien no tiene responsable: usa «Entregar» para asignarlo.']
+    if nuevo and nuevo.id == origen_id:
+        return [f'{nuevo.nombre} ya es responsable de estos bienes.']
+    if not nuevo and not ubicacion:
+        return ['Elige la nueva ubicación' + (', la nueva persona o ambas.' if origen_id else '.')]
+    if not nuevo and bienes and all(b.ubicacion_id == ubicacion.id for b in bienes):
+        return [f'Los bienes elegidos ya están en {ubicacion.etiqueta}.']
+    return []
+
+
+@patrimonio_bp.route('/movimientos/<tipo>', methods=['GET', 'POST'])
+def movimiento(tipo):
+    """Devolución (el bien vuelve a quedar disponible) o traslado (otra ubicación, otro responsable o ambos)."""
+    if tipo not in ('devolucion', 'traslado'):
+        abort(404)
+    if request.method == 'GET':
+        return _elegir_movimiento(tipo)
+
+    errores = []
+    ids = list(dict.fromkeys(request.form.getlist('bien', type=int)))
+    origen_id = request.form.get('origen', type=int)  # responsable que se vio en pantalla; vacío: ninguno
+    if not ids:
+        errores.append('Marca al menos un bien.')
+    elif len(ids) > MAX_BIENES_POR_ACTA:
+        errores.append(f'Un acta admite hasta {MAX_BIENES_POR_ACTA} bienes.')
+    ubicacion, fecha, observaciones = _leer_comunes(errores)
+    motivo = _texto('motivo', 200)
+    if motivo is None:
+        errores.append('El motivo admite hasta 200 caracteres.')
+    elif tipo == 'traslado' and not motivo:
+        errores.append('Escribe el motivo del traslado.')
+    nuevo = None
+    if tipo == 'traslado' and request.form.get('trabajador'):
+        nuevo = db.session.get(PatTrabajador, request.form.get('trabajador', 0, type=int))
+        if nuevo is None or not nuevo.activo:
+            errores.append('La persona elegida no existe o está inactiva.')
+
+    # Bloqueados hasta el commit y en orden fijo, para que dos movimientos a la vez no se crucen
+    bienes = (PatBien.query.filter(PatBien.id.in_(ids)).order_by(PatBien.id)
+              .with_for_update(of=PatBien).all()) if ids else []
+    if len(bienes) < len(ids) or any(b.responsable_id != origen_id or not _puede_moverse(b, tipo) for b in bienes):
+        db.session.rollback()
+        flash('Alguno de los bienes cambió mientras llenabas el formulario. Revisa su situación actual.', 'warning')
+        if origen_id and db.session.get(PatTrabajador, origen_id):
+            return redirect(url_for('patrimonio.ver_trabajador', id=origen_id))
+        return redirect(url_for('patrimonio.bienes'))
+    bienes.sort(key=lambda b: b.codigo)
+
+    condiciones = {b.id: request.form.get(f'condicion_{b.id}', b.condicion) for b in bienes}
+    if any(c not in CONDICIONES for c in condiciones.values()):
+        errores.append('Elige una condición válida para cada bien.')
+    if tipo == 'traslado' and not errores:
+        errores += _errores_traslado(bienes, origen_id, nuevo, ubicacion)
+    if fecha and bienes:
+        ultima = (db.session.query(func.max(PatActa.fecha)).join(PatActaBien, PatActaBien.acta_id == PatActa.id)
+                  .filter(PatActaBien.bien_id.in_(ids)).scalar())
+        if ultima and fecha < ultima:
+            errores.append('La fecha no puede ser anterior a la última acta de estos bienes '
+                           f'({ultima.strftime("%d/%m/%Y")}).')
+    if errores:
+        db.session.rollback()
+        for e in errores:
+            flash(e, 'danger')
+        origen = db.session.get(PatTrabajador, origen_id) if origen_id else None
+        elegibles = [b for b in origen.bienes if _puede_moverse(b, tipo)] if origen else bienes
+        if not elegibles:
+            return redirect(url_for('patrimonio.bienes'))
+        return _mostrar_movimiento(tipo, elegibles, set(ids), request.form)
+
+    acta, origen = None, bienes[0].responsable
+    if tipo == 'devolucion' or nuevo:  # cambiar solo de lugar no necesita firma
+        firmante = nuevo or origen
+        acta = PatActa(numero=_siguiente_numero(), tipo=tipo, trabajador=firmante, ubicacion=ubicacion, fecha=fecha,
+                       motivo=motivo or None, observaciones=observaciones or None, trabajador_nombre=firmante.nombre,
+                       trabajador_dni=firmante.dni, trabajador_cargo=firmante.cargo, trabajador_area=firmante.area,
+                       creado_por_id=g.usuario.id, creado_por_nombre=g.usuario.nombre_completo)
+        if nuevo:
+            acta.origen, acta.origen_nombre, acta.origen_dni = origen, origen.nombre, origen.dni
+        db.session.add(acta)
+        detalle = f'Acta de {acta.tipo_etiqueta.lower()} N° {acta.numero_texto} del {fecha.strftime("%d/%m/%Y")}.'
+    else:
+        detalle = f'Traslado del {fecha.strftime("%d/%m/%Y")}.'
+    if motivo:
+        detalle += f' Motivo: {motivo}'
+
+    for orden, bien in enumerate(bienes, 1):
+        condicion, cambios = condiciones[bien.id], []
+        if acta:
+            acta.detalle.append(PatActaBien(bien=bien, orden=orden, condicion=condicion))
+            cambios.append({'campo': 'Responsable', 'antes': origen.nombre, 'despues': nuevo.nombre if nuevo else ''})
+            bien.responsable = nuevo
+        if tipo == 'devolucion':
+            cambios.append({'campo': 'Situación', 'antes': bien.situacion_etiqueta, 'despues': 'Disponible'})
+            bien.situacion = 'disponible'
+        if ubicacion and ubicacion.id != bien.ubicacion_id:
+            cambios.append({'campo': 'Ubicación', 'antes': bien.ubicacion.etiqueta, 'despues': ubicacion.etiqueta})
+            bien.ubicacion = ubicacion
+        if condicion != bien.condicion:
+            cambios.append({'campo': 'Condición', 'antes': bien.condicion, 'despues': condicion})
+            bien.condicion = condicion
+        if cambios:
+            registrar_evento(bien, tipo, g.usuario, cambios=cambios, detalle=detalle)
+    try:
+        db.session.commit()
+    except IntegrityError:  # otra acta tomó el mismo número al mismo tiempo
+        db.session.rollback()
+        flash('Otra acta se guardó al mismo tiempo. Vuelve a registrarlo.', 'warning')
+        return redirect(url_for('patrimonio.movimiento', tipo=tipo, trabajador=origen_id))
+    if acta:
+        flash(f'Se registró el acta de {acta.tipo_etiqueta.lower()} N° {acta.numero_texto} con {len(bienes)} bien(es). '
+              'Imprímela y hazla firmar.', 'success')
+        return redirect(url_for('patrimonio.ver_acta', id=acta.id))
+    flash(f'Traslado a {ubicacion.etiqueta} registrado en el historial.', 'success')
+    if len(bienes) > 1:
+        return redirect(url_for('patrimonio.ver_trabajador', id=origen_id) if origen_id
+                        else url_for('patrimonio.bienes'))
+    return redirect(url_for('patrimonio.ver_bien', id=bienes[0].id))
+
+
+@patrimonio_bp.route('/actas/<int:id>/firmada', methods=['POST'])
+def subir_acta_firmada(id):
+    """Adjunta el acta firmada. Si ya había una, la anterior sigue en el historial de los bienes."""
+    volver = redirect(url_for('patrimonio.ver_acta', id=id))
+    acta = PatActa.query.filter_by(id=id).with_for_update(of=PatActa).first_or_404()
+    archivo = request.files.get('archivo')
+    if archivo is None or not archivo.filename:
+        db.session.rollback()
+        flash('Elige la foto o el PDF del acta firmada.', 'danger')
+        return volver
+    nombre, error = guardar_comprobante(archivo, CARPETA_PATRIMONIO, FORMATOS_ACTA)
+    if error:
+        db.session.rollback()
+        flash(error, 'danger')
+        return volver
+    try:
+        nota = ' (reemplaza al archivo anterior).' if acta.firmada_id else '.'
+        documento = PatDocumento(tipo='acta', archivo=nombre, subido_por_id=g.usuario.id)
+        acta.firmada = documento
+        for d in acta.detalle:
+            registrar_evento(d.bien, 'acta_firmada', g.usuario, documento=documento,
+                             detalle=f'Acta de {acta.tipo_etiqueta.lower()} N° {acta.numero_texto}{nota}')
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        _borrar_archivos([nombre])
+        raise
+    flash('Se guardó el acta firmada.', 'success')
+    return volver
+
+
 # ---------- Actas ----------
 
 @patrimonio_bp.route('/actas')
 def actas():
     pagina = max(request.args.get('pagina', 1, type=int), 1)
-    lista = PatActa.query.order_by(PatActa.numero.desc()).paginate(page=pagina, per_page=50, error_out=False)
-    pendientes = PatActa.query.filter(PatActa.firmada_id.is_(None)).count()
-    return render_template('patrimonio/actas.html', lista=lista, pendientes=pendientes)
+    sin_firma = PatActa.query.filter(PatActa.firmada_id.is_(None))
+    solo_pendientes = request.args.get('ver') == 'pendientes'
+    lista = (sin_firma if solo_pendientes else PatActa.query).order_by(PatActa.numero.desc()).paginate(
+        page=pagina, per_page=50, error_out=False)
+    return render_template('patrimonio/actas.html', lista=lista, pendientes=sin_firma.count(),
+                           solo_pendientes=solo_pendientes)
 
 
 @patrimonio_bp.route('/actas/<int:id>')
@@ -253,14 +457,14 @@ def acta_pdf(id):
     acta = db.get_or_404(PatActa, id)
     respuesta = make_response(pdf_acta(acta))
     respuesta.headers['Content-Type'] = 'application/pdf'
-    respuesta.headers['Content-Disposition'] = f'inline; filename="Acta de entrega {acta.numero_texto}.pdf"'
+    respuesta.headers['Content-Disposition'] = f'inline; filename="Acta {acta.numero_texto}.pdf"'
     return respuesta
 
 
 @patrimonio_bp.route('/actas/bien/<int:id>')
 def ultima_acta_bien(id):
     """Acta de la entrega vigente de un bien (desde su ficha)."""
-    detalle = (PatActaBien.query.join(PatActa).filter(PatActaBien.bien_id == id)
+    detalle = (PatActaBien.query.join(PatActa).filter(PatActaBien.bien_id == id, PatActa.tipo != 'devolucion')
                .order_by(PatActa.numero.desc()).first())
     if detalle is None:
         abort(404)

@@ -36,6 +36,15 @@ TIPOS_EVENTO = {
     'ocs_desvinculo': ('Desvinculado de OCS', 'bi-x-circle'),
     'hardware': ('Cambio de hardware detectado', 'bi-cpu'),
     'entrega': ('Entregado a un responsable', 'bi-person-check'),
+    'devolucion': ('Devuelto', 'bi-box-arrow-in-left'),
+    'traslado': ('Trasladado', 'bi-arrow-left-right'),
+    'acta_firmada': ('Acta firmada agregada', 'bi-pen'),
+}
+
+TIPOS_ACTA = {
+    'entrega': 'Entrega',
+    'devolucion': 'Devolución',
+    'traslado': 'Traslado',
 }
 
 # (nombre, prefijo del código patrimonial: PAT-COM-0001)
@@ -96,7 +105,7 @@ class PatDocumento(db.Model):
     __tablename__ = 'pat_documentos'
 
     id = db.Column(db.Integer, primary_key=True)
-    tipo = db.Column(db.String(20), nullable=False)  # foto | compra
+    tipo = db.Column(db.String(20), nullable=False)  # foto | compra | acta
     archivo = db.Column(db.String(255), nullable=False)
     comprimido = db.Column(db.Boolean, default=False, nullable=False)
     subido_por_id = db.Column(db.Integer, db.ForeignKey('usuarios.id'), nullable=True)
@@ -258,7 +267,7 @@ class PatTrabajador(db.Model):
     fecha_creacion = db.Column(db.DateTime, default=datetime.now, nullable=False)
 
     bienes = db.relationship('PatBien', back_populates='responsable', order_by='PatBien.codigo')
-    actas = db.relationship('PatActa', back_populates='trabajador', order_by='PatActa.numero.desc()')
+    actas = db.relationship('PatActa', back_populates='trabajador', foreign_keys='PatActa.trabajador_id')
 
     @property
     def descripcion(self):
@@ -266,7 +275,10 @@ class PatTrabajador(db.Model):
 
 
 class PatActa(db.Model):
-    """Acta de entrega de uno o varios bienes a un trabajador. Se imprime en PDF para firmar."""
+    """Acta de entrega, devolución o traslado de uno o varios bienes. Se imprime en PDF para firmar.
+
+    trabajador: quien recibe (entrega, traslado) o quien devuelve. origen: en un traslado, quien los tenía.
+    """
     __tablename__ = 'pat_actas'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -281,12 +293,17 @@ class PatActa(db.Model):
     trabajador_dni = db.Column(db.String(12), nullable=True)
     trabajador_cargo = db.Column(db.String(80), nullable=True)
     trabajador_area = db.Column(db.String(80), nullable=True)
-    firmada_id = db.Column(db.Integer, db.ForeignKey('pat_documentos.id'), nullable=True)  # etapa 10
+    motivo = db.Column(db.String(300), nullable=True)
+    origen_id = db.Column(db.Integer, db.ForeignKey('pat_trabajadores.id'), nullable=True)
+    origen_nombre = db.Column(db.String(120), nullable=True)
+    origen_dni = db.Column(db.String(12), nullable=True)
+    firmada_id = db.Column(db.Integer, db.ForeignKey('pat_documentos.id'), nullable=True)  # foto o PDF del acta ya firmada
     creado_por_id = db.Column(db.Integer, db.ForeignKey('usuarios.id'), nullable=True)
     creado_por_nombre = db.Column(db.String(120), nullable=True)
     fecha_creacion = db.Column(db.DateTime, default=datetime.now, nullable=False)
 
-    trabajador = db.relationship('PatTrabajador', back_populates='actas')
+    trabajador = db.relationship('PatTrabajador', back_populates='actas', foreign_keys=[trabajador_id])
+    origen = db.relationship('PatTrabajador', foreign_keys=[origen_id])
     ubicacion = db.relationship('PatUbicacion')
     firmada = db.relationship('PatDocumento')
     detalle = db.relationship('PatActaBien', back_populates='acta', order_by='PatActaBien.orden',
@@ -295,6 +312,10 @@ class PatActa(db.Model):
     @property
     def numero_texto(self):
         return f'{self.numero:06d}'
+
+    @property
+    def tipo_etiqueta(self):
+        return TIPOS_ACTA.get(self.tipo, self.tipo)
 
 
 class PatActaBien(db.Model):
