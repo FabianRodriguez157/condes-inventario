@@ -20,9 +20,10 @@ from openpyxl import load_workbook  # noqa: E402
 from PIL import Image  # noqa: E402
 
 from app import app  # noqa: E402
+from models.depreciacion import acumulada_al_mes, mes_siguiente  # noqa: E402
 from models.insumo import Catalogo, db  # noqa: E402
 from models.patrimonio import (  # noqa: E402
-    PatBaja, PatCampana, PatCampanaBien, PatActa, PatActaBien, PatBien, PatCategoria, PatDetectado, PatDocumento, PatEtiqueta, PatEvento, PatMantenimiento, PatTrabajador, PatVencimiento, PatUbicacion, migrar_eventos_de_alta)
+    PatBaja, PatCampana, PatCampanaBien, PatDepreciacion, PatActa, PatActaBien, PatBien, PatCategoria, PatDetectado, PatDocumento, PatEtiqueta, PatEvento, PatMantenimiento, PatTrabajador, PatVencimiento, PatUbicacion, migrar_eventos_de_alta)
 from models.usuario import ROLES_USUARIO, Usuario  # noqa: E402
 from routes import ocs  # noqa: E402
 from routes.compresion import comprimir_comprobantes, estado_almacenamiento  # noqa: E402
@@ -77,7 +78,8 @@ class PatrimonioTest(unittest.TestCase):
             PatTrabajador.query.delete()
             PatDocumento.query.delete()
             PatUbicacion.query.delete()
-            PatCategoria.query.update({'ultimo_numero': 0})
+            PatDepreciacion.query.delete()
+            PatCategoria.query.update({'ultimo_numero': 0, 'tasa': None})
             oficina = PatUbicacion(tipo='sede', nombre='Sede Base', area='TI')
             db.session.add(oficina)
             db.session.commit()
@@ -1644,13 +1646,96 @@ class InventarioTest(MantenimientoTest):
         self.assertEqual(self.cliente('residente').get('/patrimonio/inventarios').status_code, 403)
 
 
+class DepreciacionTest(InventarioTest):
+    """Etapa 16: depreciación en línea recta y valor en libros."""
+
+    def configurar(self, rol='administrador', **datos):
+        return self.enviar('/configuracion/depreciacion', rol, **datos)
+
+    def test_calculo_por_meses(self):
+        def acumulada(costo, tasa, inicio, mes):
+            return str(acumulada_al_mes(Decimal(costo), Decimal(tasa), date(*inicio, 15), date(*mes, 1)))
+        self.assertEqual(acumulada('1200', '25', (2025, 1), (2024, 12)), '0.00')
+        self.assertEqual(acumulada('1200', '25', (2025, 1), (2025, 1)), '25.00')  # el mes de inicio cuenta
+        self.assertEqual(acumulada('1200', '25', (2025, 1), (2025, 12)), '300.00')
+        self.assertEqual(acumulada('1200', '25', (2025, 7), (2026, 6)), '300.00')
+        self.assertEqual(acumulada('1000', '10', (2025, 1), (2025, 1)), '8.33')
+        self.assertEqual(acumulada('1000', '10', (2025, 1), (2034, 12)), '1000')  # sin arrastrar redondeos
+        self.assertEqual(acumulada('1200', '25', (2000, 1), (2025, 1)), '1200')  # nunca más que el costo
+        self.assertEqual(acumulada('1200', '0', (2000, 1), (2025, 1)), '0.00')
+        self.assertEqual(mes_siguiente(date(2025, 12, 1)), date(2026, 1, 1))
+        self.assertEqual(mes_siguiente(date(2025, 11, 1)), date(2025, 12, 1))
+
+    def test_configuracion(self):
+        self.assertEqual(self.configurar('logistica', minimo='1')[0], 403)
+        for malo in ({f'tasa_{self.com}': '101'}, {f'tasa_{self.com}': '-1'}, {f'tasa_{self.com}': 'x'},
+                     {f'tasa_{self.com}': 'nan'}, {'minimo': '-5'}):
+            self.assertIn('No se guardó', self.configurar(**malo)[1])
+        html = self.configurar(**{f'tasa_{self.com}': '25', f'tasa_{self.mob}': '', 'minimo': '500'})[1]
+        self.assertIn('Se guardó la configuración', html)
+        self.assertIn('value="25.00"', html)
+        with app.app_context():
+            self.assertEqual(db.session.get(PatCategoria, self.com).tasa, Decimal('25'))
+            self.assertIsNone(db.session.get(PatCategoria, self.mob).tasa)
+            self.assertEqual(PatDepreciacion.query.one().minimo, Decimal('500'))
+        self.configurar(minimo='')  # las categorías que no vienen no se tocan
+        with app.app_context():
+            self.assertEqual(db.session.get(PatCategoria, self.com).tasa, Decimal('25'))
+
+    def test_reporte(self):
+        self.configurar(**{f'tasa_{self.com}': '25', 'minimo': '500'})
+        self.crear(costo='4800', fecha_compra='2024-07-10')
+        self.crear(nombre='Proyector', costo='1200', fecha_compra='2024-01-05', fecha_uso='2025-03-01')
+        self.crear(nombre='Mouse', costo='50', fecha_compra='2024-01-05')
+        self.crear(nombre='Tablet', fecha_compra='2024-01-05')
+        self.crear(nombre='Monitor', costo='900')
+        self.crear(nombre='Silla', categoria_id=self.mob, costo='600', fecha_compra='2024-01-05')
+        detalle, resumen, _ = self.libro(tipo='depreciacion', mes='2025-06')
+        filas = {f['Bien']: f for f in (dict(zip(detalle[0], x)) for x in detalle[1:])}
+        self.assertEqual(set(filas), {'Laptop', 'Proyector'})
+        montos = ('Depreciación anterior (S/)', 'Depreciación del año (S/)', 'Depreciación acumulada (S/)', 'Valor en libros (S/)')
+        self.assertEqual([filas['Laptop'][m] for m in montos], [600, 600, 1200, 3600])
+        self.assertEqual([filas['Proyector'][m] for m in montos], [0, 100, 100, 1100])
+        self.assertEqual(resumen[-1], ('Total', 2, 6000, 0, 600, 700, 1300, 4700))
+        for texto in ('1 bien sin costo registrado', '1 bien sin fecha', '1 bien con una categoría sin tasa', '1 bien por debajo'):
+            self.assertIn(texto, resumen[3][0])
+        html = self.pedir('', tipo='depreciacion', mes='2025-06').get_data(as_text=True)
+        self.assertIn('S/ 4,700.00', html)
+        self.assertIn('Al cierre de', html)
+        self.assertEqual(self.pedir('/pdf', tipo='depreciacion', mes='2025-06').mimetype, 'application/pdf')
+        # Antes del inicio de uso no figura
+        self.assertEqual(self.libro(tipo='depreciacion', mes='2025-01')[1][-1][1], 1)
+        for mes in ('2999-01', 'x', '2025-13'):  # un mes inválido o futuro usa el actual
+            self.assertEqual(self.pedir('', tipo='depreciacion', mes=mes).status_code, 200)
+
+    def test_bajas(self):
+        self.configurar(**{f'tasa_{self.com}': '25'})
+        bid = self.crear(costo='4800', fecha_compra='2024-07-10')
+        self.solicitar(bid)
+        self.resolver('aprobada')
+        self.assertIn('Todavía no hay bienes que se puedan depreciar', self.pedir('', tipo='depreciacion').get_data(as_text=True))
+        self.assertEqual(self.libro(tipo='depreciacion', mes='2024-12')[1][-1][1], 1)  # entonces sí se tenía
+        self.assertIn('Depreciado: S/', self.cliente('logistica').get(f'/patrimonio/bienes/{bid}').get_data(as_text=True))
+
+    def test_ficha_y_fecha_de_uso(self):
+        bid = self.crear(costo='4800', fecha_compra='2024-07-10')
+        ver = lambda: self.cliente('logistica').get(f'/patrimonio/bienes/{bid}').get_data(as_text=True)
+        self.assertIn('Bien con una categoría sin tasa', ver())
+        self.configurar(**{f'tasa_{self.com}': '10'})
+        self.assertIn('(10 % al año)', ver())
+        self.assertIn('no puede ser anterior a la compra', self.editar(bid, costo='4800', fecha_compra='2024-07-10', fecha_uso='2024-07-09'))
+        self.editar(bid, costo='4800', fecha_compra='2024-07-10', fecha_uso='2024-09-01')
+        self.assertIn('01/09/2024', ver())
+        self.assertEqual(self.historial(bid)[-1][2][0]['campo'], 'Inicio de uso')
+
+
 
 # OcsTest y BoletaCompartidaTest reutilizan la preparación y las ayudas de PatrimonioTest, pero no repiten sus pruebas
 for _nombre in [n for n in vars(PatrimonioTest) if n.startswith('test_')]:
     setattr(OcsTest, _nombre, None)
     setattr(BoletaCompartidaTest, _nombre, None)
     setattr(EntregaTest, _nombre, None)
-for _clase in (InventarioTest, MantenimientoTest, ReporteTest, MovimientoTest, BajaTest):  # primero las que heredan de otra
+for _clase in (DepreciacionTest, InventarioTest, MantenimientoTest, ReporteTest, MovimientoTest, BajaTest):  # primero las que heredan de otra
     for _nombre in [n for n in dir(_clase.__mro__[1]) if n.startswith('test_') and n not in vars(_clase)]:
         setattr(_clase, _nombre, None)
 

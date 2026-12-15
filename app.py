@@ -49,6 +49,7 @@ def _ensure_schema_columns():
         },
         'pat_categorias': {
             'ultimo_numero': 'INTEGER DEFAULT 0 NOT NULL',
+            'tasa': 'NUMERIC(5, 2)',
         },
         'pat_bienes': {
             'proveedor': 'VARCHAR(120)',
@@ -56,6 +57,7 @@ def _ensure_schema_columns():
             'comprobante_id': 'INTEGER REFERENCES pat_documentos(id)',
             'foto_id': 'INTEGER REFERENCES pat_documentos(id)',
             'etiqueta_impresa': 'TIMESTAMP',
+            'fecha_uso': 'DATE',
             'responsable_id': 'INTEGER REFERENCES pat_trabajadores(id)',
         },
         'pat_actas': {

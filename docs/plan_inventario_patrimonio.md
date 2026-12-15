@@ -272,7 +272,7 @@ Cada etapa es corta, se puede ver funcionando y se sube por separado.
 | 13 | Explorador de red | Prueba con OCS en una sede; luego cámaras y lo que falte | ⬜ |
 | 14 | Mantenimiento | Servicios, costos y avisos de vencimiento | ✅ |
 | 15 | Inventario físico | Campañas con escaneo y reporte de diferencias | ✅ |
-| 16 | Depreciación | Cálculo y reporte, validado por el contador | ⬜ |
+| 16 | Depreciación | Cálculo y reporte. Las tasas y el costo mínimo los define el contador en Configuración | ✅ |
 
 Las etapas **1 a 12 son la primera versión completa**. Desde la etapa 4 ya se puede usar para registrar.
 

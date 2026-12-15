@@ -114,7 +114,12 @@
                 <input type="number" name="costo" id="costo" class="form-control" min="0" max="9999999999.99" step="0.01" inputmode="decimal" placeholder="Ej: 2500.00" value="{{ valores.get('costo', '') }}">
             </div>
             <div class="col-12 col-md-4">{{ texto('comprobante_numero', 'N° de comprobante', 30, 'Ej: F001-00012345') }}</div>
-            <div class="col-12 col-md-8">{{ texto('proveedor', 'Proveedor', 120, 'Razón social') }}</div>
+            <div class="col-12 col-md-4">{{ texto('proveedor', 'Proveedor', 120, 'Razón social') }}</div>
+            <div class="col-12 col-md-4">
+                <label class="form-label small fw-semibold mb-1" for="fecha_uso">Inicio de uso</label>
+                <input type="date" name="fecha_uso" id="fecha_uso" class="form-control" min="1950-01-01" max="{{ hoy }}" value="{{ valores.get('fecha_uso', '') }}">
+                <div class="form-text">Solo si empezó a usarse después de la compra.</div>
+            </div>
             <div class="col-12 col-md-4" data-solo-uno>{{ texto('codigo_anterior', 'Código anterior', 50, 'Si ya tenía una etiqueta') }}</div>
             <div class="col-12">
                 <label class="form-label small fw-semibold mb-1" for="observaciones">Observaciones</label>

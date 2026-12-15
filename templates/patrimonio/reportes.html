@@ -59,6 +59,11 @@
                 <option value="todas"{% if f.situacion == 'todas' %} selected{% endif %}>Todas</option>
             </select>
         </div>
+        {% elif f.tipo == 'depreciacion' %}
+        <div class="col-12 col-md-6 col-lg-2">
+            <label class="form-label small text-muted mb-1" for="rMes">Al cierre de</label>
+            <input type="month" name="mes" id="rMes" class="form-control form-control-sm" min="1950-01" max="{{ hoy.strftime('%Y-%m') }}" placeholder="AAAA-MM" value="{{ (f.mes or hoy).strftime('%Y-%m') }}">
+        </div>
         {% elif f.tipo in ['bajas', 'mantenimiento'] %}
         <div class="col-6 col-md-3 col-lg-2">
             <label class="form-label small text-muted mb-1" for="rDesde">Desde</label>
@@ -76,9 +81,19 @@
     </form>
 </div></div>
 
+{% if r.notas %}
+<div class="alert alert-warning small">{% for n in r.notas %}<div>{{ n }}</div>{% endfor %}</div>
+{% endif %}
+{% if r.sumas and r.total %}
+<div class="row g-2 mb-3">
+    {% for titulo, monto in [('Costo sin IGV', r.costo)] + r.sumas %}
+    <div class="col-6 col-lg"><div class="card shadow-sm h-100"><div class="card-body py-2"><span class="small text-muted">{{ titulo }}</span><p class="fw-bold mb-0">{{ soles(monto) }}</p></div></div></div>
+    {% endfor %}
+</div>
+{% endif %}
 {% if not r.total %}
 <div class="card shadow-sm"><div class="card-body text-center text-muted py-5">
-    {% if hay_filtros %}No hay {{ r.unidad[1] }} con estos filtros.{% elif f.tipo == 'bajas' %}Todavía no hay bienes dados de baja.{% else %}Aún no hay {{ r.unidad[1] }} registrados.{% endif %}
+    {% if hay_filtros %}No hay {{ r.unidad[1] }} con estos filtros.{% elif f.tipo == 'depreciacion' %}Todavía no hay bienes que se puedan depreciar. Necesitan costo, fecha de compra y la tasa de su categoría.{% elif f.tipo == 'bajas' %}Todavía no hay bienes dados de baja.{% else %}Aún no hay {{ r.unidad[1] }} registrados.{% endif %}
 </div></div>
 {% else %}
 <div class="row g-3">
@@ -86,13 +101,13 @@
         <div class="card shadow-sm">
             <div class="card-header bg-dark text-white fw-semibold">Resumen</div>
             <table class="table align-middle mb-0">
-                <thead><tr class="small"><th>{{ r.agrupado_por }}</th><th class="text-end">{{ r.unidad[1]|capitalize }}</th><th class="text-end">Costo sin IGV</th></tr></thead>
+                <thead><tr class="small"><th>{{ r.agrupado_por }}</th><th class="text-end">{{ r.unidad[1]|capitalize }}</th><th class="text-end">{{ r.sumas[-1][0] if r.sumas else 'Costo sin IGV' }}</th></tr></thead>
                 <tbody>
                     {% for gr in r.grupos %}
-                    <tr><td class="text-break">{{ gr.nombre }}{% if gr.extra %}<div class="small text-muted">{{ gr.extra }}</div>{% endif %}</td><td class="text-end">{{ gr.filas|length }}</td><td class="text-end text-nowrap">{{ soles(gr.costo) }}</td></tr>
+                    <tr><td class="text-break">{{ gr.nombre }}{% if gr.extra %}<div class="small text-muted">{{ gr.extra }}</div>{% endif %}</td><td class="text-end">{{ gr.filas|length }}</td><td class="text-end text-nowrap">{{ soles(gr.sumas[-1] if r.sumas else gr.costo) }}</td></tr>
                     {% endfor %}
                 </tbody>
-                <tfoot><tr class="fw-bold"><td>Total</td><td class="text-end">{{ r.total }}</td><td class="text-end text-nowrap">{{ soles(r.costo) }}</td></tr></tfoot>
+                <tfoot><tr class="fw-bold"><td>Total</td><td class="text-end">{{ r.total }}</td><td class="text-end text-nowrap">{{ soles(r.sumas[-1][1] if r.sumas else r.costo) }}</td></tr></tfoot>
             </table>
             {% if r.sin_costo %}<div class="card-footer small text-muted">El costo no incluye {{ r.sin_costo }} {{ r.unidad[0 if r.sin_costo == 1 else 1] }} sin costo registrado.</div>{% endif %}
         </div>
@@ -102,14 +117,15 @@
             <div class="card-header bg-dark text-white fw-semibold">Detalle</div>
             <div class="list-group list-group-flush">
                 {% for x in r.filas[:maximo] %}
-                {% set b = x.bien if f.tipo in ['bajas', 'mantenimiento'] else x %}
-                {% set costo = x.costo if f.tipo == 'mantenimiento' else b.costo %}
+                {% set b = x.bien if f.tipo in ['bajas', 'mantenimiento', 'depreciacion'] else x %}
+                {% set costo = x.costo if f.tipo == 'mantenimiento' else x.libros if f.tipo == 'depreciacion' else b.costo %}
                 <a href="{{ url_for('patrimonio.ver_bien', id=b.id) }}" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center gap-2">
                     <div class="text-break">
                         <div><strong>{{ b.codigo }}</strong> · {{ b.nombre }}</div>
                         <div class="small text-muted">
                             {%- if f.tipo == 'bajas' %}{{ x.motivo_etiqueta }} · {{ x.fecha_resolucion.strftime('%d/%m/%Y') }}
                             {%- elif f.tipo == 'mantenimiento' %}{{ x.tipo_etiqueta }} · {{ x.fecha_fin.strftime('%d/%m/%Y') }}{% if x.proveedor %} · {{ x.proveedor }}{% endif %}
+                            {%- elif f.tipo == 'depreciacion' %}Costo {{ soles(x.costo) }} · desde {{ x.inicio.strftime('%m/%Y') }} · {{ '{:f}'.format(x.tasa.normalize()) }} % al año{% if not x.libros %} · Totalmente depreciado{% endif %}
                             {%- else %}{{ b.ubicacion.etiqueta }}{% if b.responsable %} · {{ b.responsable.nombre }}{% endif %}{% endif -%}
                         </div>
                     </div>

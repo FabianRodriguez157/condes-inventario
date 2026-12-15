@@ -12,6 +12,7 @@ from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 from werkzeug.datastructures import MultiDict
 
+from models.depreciacion import valor_actual
 from models.insumo import Catalogo, db
 from models.patrimonio import (
     CARPETA_PATRIMONIO,
@@ -24,6 +25,7 @@ from models.patrimonio import (
     PatBien,
     PatCampana,
     PatCategoria,
+    PatDepreciacion,
     PatDetectado,
     PatDocumento,
     PatEtiqueta,
@@ -239,14 +241,17 @@ def _leer_bien(bien=None, categoria=None, form=None):
     if datos['condicion'] not in CONDICIONES:
         errores.append('Elige la condición del bien.')
 
-    datos['fecha_compra'] = None
-    if form.get('fecha_compra'):
-        try:
-            datos['fecha_compra'] = date.fromisoformat(form['fecha_compra'])
-            if datos['fecha_compra'] > date.today() or datos['fecha_compra'].year < 1950:
-                errores.append('La fecha de compra no puede ser futura ni anterior a 1950.')
-        except ValueError:
-            errores.append('La fecha de compra no es válida.')
+    for campo, etiqueta in (('fecha_compra', 'La fecha de compra'), ('fecha_uso', 'La fecha de inicio de uso')):
+        datos[campo] = None
+        if form.get(campo):
+            try:
+                datos[campo] = date.fromisoformat(form[campo])
+                if datos[campo] > date.today() or datos[campo].year < 1950:
+                    errores.append(f'{etiqueta} no puede ser futura ni anterior a 1950.')
+            except ValueError:
+                errores.append(f'{etiqueta} no es válida.')
+    if datos['fecha_uso'] and datos['fecha_compra'] and datos['fecha_uso'] < datos['fecha_compra']:
+        errores.append('El inicio de uso no puede ser anterior a la compra.')
 
     datos['costo'] = None
     if (form.get('costo') or '').strip():
@@ -479,7 +484,8 @@ def nuevo_bien():
 @patrimonio_bp.route('/bienes/<int:id>')
 def ver_bien(id):
     bien = db.get_or_404(PatBien, id)
-    return render_template('patrimonio/bien.html', b=bien,
+    mes_valor, valor, sin_valor = valor_actual(bien)
+    return render_template('patrimonio/bien.html', b=bien, mes_valor=mes_valor, valor=valor, sin_valor=sin_valor,
                            misma_boleta=misma_boleta(bien.comprobante_numero, bien.proveedor, {bien.id}),
                            formato_hardware=ocs.formato_hardware, sin_reporte_desde=ocs.sin_reporte_desde(),
                            hoy=date.today(), tipos_vencimiento=TIPOS_VENCIMIENTO,
@@ -870,6 +876,7 @@ def ver_documento(id):
 CAMPOS_EDITABLES = (
     ('nombre', 'Nombre'), ('marca', 'Marca'), ('modelo', 'Modelo'), ('serie', 'Número de serie'),
     ('ubicacion', 'Ubicación'), ('condicion', 'Condición'), ('fecha_compra', 'Fecha de compra'),
+    ('fecha_uso', 'Inicio de uso'),
     ('costo', 'Costo sin IGV'), ('proveedor', 'Proveedor'), ('comprobante_numero', 'N° de comprobante'),
     ('codigo_anterior', 'Código anterior'), ('observaciones', 'Observaciones'),
 )
@@ -910,6 +917,7 @@ def editar_bien(id):
         }
         valores['ubicacion_id'] = str(bien.ubicacion_id)
         valores['fecha_compra'] = bien.fecha_compra.isoformat() if bien.fecha_compra else ''
+        valores['fecha_uso'] = bien.fecha_uso.isoformat() if bien.fecha_uso else ''
         valores['costo'] = f'{bien.costo:.2f}' if bien.costo is not None else ''
         return _mostrar_formulario(valores, [], bien, version)
 
@@ -961,8 +969,42 @@ def configuracion():
         ubicaciones=PatUbicacion.query.order_by(
             PatUbicacion.activa.desc(), PatUbicacion.nombre, PatUbicacion.area).all(),
         obras=[c.valor for c in Catalogo.query.filter_by(tipo='ubicacion').order_by(Catalogo.valor).all()],
-        tipos_ubicacion=TIPOS_UBICACION,
+        tipos_ubicacion=TIPOS_UBICACION, depreciacion=PatDepreciacion.query.first(),
     )
+
+
+@patrimonio_bp.route('/configuracion/depreciacion', methods=['POST'])
+@solo_roles(*ROLES_SELECTOR)
+def guardar_depreciacion():
+    """Tasa anual de cada categoría y costo mínimo. Una tasa vacía deja a esa categoría sin cálculo."""
+    def numero(campo, maximo):
+        texto = (request.form.get(campo) or '').strip()
+        if not texto:
+            return None
+        valor = Decimal(texto)
+        if not valor.is_finite() or not 0 <= valor <= maximo:
+            raise InvalidOperation
+        return valor.quantize(Decimal('0.01'))
+
+    categorias = PatCategoria.query.all()
+    try:
+        # Una categoría creada mientras la página estaba abierta no viene en el formulario: no se toca
+        tasas = {c: numero(f'tasa_{c.id}', 100) for c in categorias if f'tasa_{c.id}' in request.form}
+        minimo = numero('minimo', COSTO_MAXIMO) or Decimal(0)
+    except InvalidOperation:
+        flash('No se guardó: las tasas van de 0 a 100 y el costo mínimo no puede ser negativo. Usa punto decimal.', 'danger')
+        return _volver('depreciacion')
+    for categoria, tasa in tasas.items():
+        categoria.tasa = tasa
+    ajuste = PatDepreciacion.query.first()
+    if ajuste is None:
+        ajuste = PatDepreciacion()
+        db.session.add(ajuste)
+    ajuste.minimo = minimo
+    ajuste.actualizado_en, ajuste.actualizado_por_nombre = datetime.now(), g.usuario.nombre_completo
+    db.session.commit()
+    flash('Se guardó la configuración de depreciación.', 'success')
+    return _volver('depreciacion')
 
 
 # ---------- Categorías ----------

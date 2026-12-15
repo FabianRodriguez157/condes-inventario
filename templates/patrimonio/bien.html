@@ -89,7 +89,14 @@
             <div class="card-header bg-dark text-white fw-semibold">Compra</div>
             <div class="card-body row g-3">
                 {{ dato('Fecha de compra', b.fecha_compra.strftime('%d/%m/%Y') if b.fecha_compra else '') }}
+                {% if b.fecha_uso %}{{ dato('Inicio de uso', b.fecha_uso.strftime('%d/%m/%Y')) }}{% endif %}
                 {{ dato('Costo sin IGV', 'S/ {:,.2f}'.format(b.costo) if b.costo is not none else '') }}
+                <div class="col-6 col-md-4">
+                    <div class="small text-muted">Valor en libros, {{ mes_valor.strftime('%m/%Y') }}</div>
+                    {% if valor %}<div class="fw-semibold">S/ {{ '{:,.2f}'.format(valor.libros) }}</div>
+                    <div class="small text-muted">Depreciado: S/ {{ '{:,.2f}'.format(valor.acumulada) }} ({{ '{:f}'.format(valor.tasa.normalize()) }} % al año)</div>
+                    {% else %}<div class="fw-semibold">—</div><div class="small text-muted">Bien {{ sin_valor }}</div>{% endif %}
+                </div>
                 {{ dato('N° de comprobante', b.comprobante_numero) }}
                 {{ dato('Proveedor', b.proveedor) }}
                 {% if b.comprobante %}

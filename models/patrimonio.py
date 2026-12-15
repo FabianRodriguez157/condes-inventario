@@ -106,6 +106,7 @@ class PatCategoria(db.Model):
     activa = db.Column(db.Boolean, default=True, nullable=False)
     # Último correlativo entregado. Solo sube: un código nunca se reutiliza
     ultimo_numero = db.Column(db.Integer, default=0, server_default='0', nullable=False)
+    tasa = db.Column(db.Numeric(5, 2), nullable=True)  # % de depreciación al año; vacía: sin definir
     fecha_creacion = db.Column(db.DateTime, default=datetime.now)
 
     @property
@@ -171,6 +172,7 @@ class PatBien(db.Model):
     condicion = db.Column(db.String(20), nullable=False, default='Bueno')
     situacion = db.Column(db.String(20), nullable=False, default='disponible', index=True)
     fecha_compra = db.Column(db.Date, nullable=True)
+    fecha_uso = db.Column(db.Date, nullable=True)  # inicio de uso, si fue después de la compra
     costo = db.Column(db.Numeric(12, 2), nullable=True)  # soles, sin IGV
     proveedor = db.Column(db.String(120), nullable=True)
     comprobante_numero = db.Column(db.String(30), nullable=True)
@@ -190,6 +192,10 @@ class PatBien(db.Model):
     responsable = db.relationship('PatTrabajador', back_populates='bienes')
     eventos = db.relationship('PatEvento', back_populates='bien', order_by='PatEvento.id.desc()')
     detectado = db.relationship('PatDetectado', back_populates='bien', uselist=False)
+
+    @property
+    def inicio_depreciacion(self):
+        return self.fecha_uso or self.fecha_compra
 
     @property
     def editable(self):
@@ -522,6 +528,16 @@ class PatBaja(db.Model):
     @property
     def estado_color(self):
         return ESTADOS_BAJA.get(self.estado, ('', 'secondary'))[1]
+
+
+class PatDepreciacion(db.Model):
+    """Una sola fila: lo que se aplica a toda la depreciación. Las tasas van en cada categoría."""
+    __tablename__ = 'pat_depreciacion'
+
+    id = db.Column(db.Integer, primary_key=True)
+    minimo = db.Column(db.Numeric(12, 2), nullable=False, default=0)  # un bien que costó menos no se deprecia
+    actualizado_en = db.Column(db.DateTime, default=datetime.now, nullable=False)
+    actualizado_por_nombre = db.Column(db.String(120), nullable=True)
 
 
 class PatEtiqueta(db.Model):

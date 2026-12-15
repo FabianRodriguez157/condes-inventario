@@ -115,6 +115,39 @@
     </div>
 </section>
 
+<section id="depreciacion" class="card shadow-sm mb-4">
+    <div class="card-header bg-dark text-white fw-semibold"><i class="bi bi-graph-down-arrow me-2"></i>Depreciación</div>
+    <form method="POST" action="{{ url_for('patrimonio.guardar_depreciacion') }}" class="card-body">
+        <div class="alert alert-warning small">
+            <strong>Confirma estos datos con tu contador.</strong> Como referencia, los topes tributarios en Perú suelen ser 20 % al año en vehículos, 25 % en equipos de procesamiento de datos y 10 % en otros bienes.
+            Si cambias una tasa, se recalcula toda la depreciación, también la de años anteriores.
+        </div>
+        <div class="row g-3">
+            {% for c in categorias %}
+            <div class="col-12 col-md-6 col-lg-4">
+                <label class="form-label small fw-semibold mb-1" for="tasa{{ c.id }}">{{ c.nombre }}{{ ' (inactiva)' if not c.activa }}</label>
+                <div class="input-group input-group-sm">
+                    <input type="number" name="tasa_{{ c.id }}" id="tasa{{ c.id }}" class="form-control" min="0" max="100" step="0.01" inputmode="decimal" placeholder="Sin definir" value="{{ c.tasa if c.tasa is not none }}">
+                    <span class="input-group-text">% al año</span>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        <div class="row g-3 mt-3 align-items-end border-top">
+            <div class="col-12 col-md-6 col-lg-4">
+                <label class="form-label small fw-semibold mb-1" for="minimo">Costo mínimo para depreciar</label>
+                <div class="input-group input-group-sm">
+                    <span class="input-group-text">S/</span>
+                    <input type="number" name="minimo" id="minimo" class="form-control" min="0" max="9999999999.99" step="0.01" inputmode="decimal" placeholder="Sin mínimo" value="{{ depreciacion.minimo if depreciacion and depreciacion.minimo }}">
+                </div>
+            </div>
+            <div class="col-12 col-md-auto"><button type="submit" class="btn btn-success btn-sm w-100 px-4">Guardar depreciación</button></div>
+            {% if depreciacion %}<div class="col-12 small text-muted">Última actualización: {{ depreciacion.actualizado_en.strftime('%d/%m/%Y %H:%M') }} · {{ depreciacion.actualizado_por_nombre or '—' }}</div>{% endif %}
+        </div>
+        <div class="form-text mt-3">Una tasa vacía deja a la categoría sin cálculo. Con 0 % el bien conserva su costo. Se cuenta por meses completos, desde el mes de compra o de inicio de uso.</div>
+    </form>
+</section>
+
 <div class="modal fade" id="modalCategoria" tabindex="-1" aria-labelledby="tituloCategoria" aria-hidden="true">
     <div class="modal-dialog"><form method="POST" class="modal-content">
         <div class="modal-header"><h5 class="modal-title" id="tituloCategoria">Editar categoría</h5>
