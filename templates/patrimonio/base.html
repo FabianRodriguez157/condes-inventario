@@ -25,11 +25,13 @@
         <i class="bi bi-person-badge me-1"></i>Responsables
     </a>
 </li>
+{% if g.usuario.puede_elegir_inventario %}
 <li class="nav-item">
     <a class="nav-link {% if request.endpoint in ['patrimonio.bandeja_ocs', 'patrimonio.bandeja_red', 'patrimonio.registrar_red'] %}active{% endif %}" href="{{ url_for('patrimonio.bandeja_red') }}">
         <i class="bi bi-router me-1"></i>Red
     </a>
 </li>
+{% endif %}
 <li class="nav-item">
     <a class="nav-link {% if request.endpoint == 'patrimonio.etiquetas' %}active{% endif %}" href="{{ url_for('patrimonio.etiquetas') }}">
         <i class="bi bi-qr-code me-1"></i>Etiquetas

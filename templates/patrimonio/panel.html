@@ -23,7 +23,7 @@
     <span><i class="bi bi-hourglass-split me-1"></i>{{ bajas_pendientes }} {{ 'solicitud de baja por resolver' if bajas_pendientes == 1 else 'solicitudes de baja por resolver' }}</span><i class="bi bi-chevron-right"></i>
 </a>
 {% endif %}
-{% for n, texto, enlace, icono in [(en_red, 'descubiertos en la red, sin registrar', url_for('patrimonio.bandeja_red'), 'bi-router'), (en_ocs, 'computadoras de OCS, sin registrar', url_for('patrimonio.bandeja_ocs'), 'bi-pc-display')] if n %}
+{% for n, texto, enlace, icono in [(en_red, 'descubiertos en la red, sin registrar', url_for('patrimonio.bandeja_red'), 'bi-router'), (en_ocs, 'computadoras de OCS, sin registrar', url_for('patrimonio.bandeja_ocs'), 'bi-pc-display')] if n and g.usuario.puede_elegir_inventario %}
 <a href="{{ enlace }}" class="alert alert-light border d-flex justify-content-between align-items-center text-decoration-none py-2">
     <span><i class="bi {{ icono }} me-2"></i><strong>{{ n }}</strong> {{ texto }}</span><i class="bi bi-chevron-right"></i>
 </a>

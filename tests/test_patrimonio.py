@@ -182,7 +182,8 @@ class PatrimonioTest(unittest.TestCase):
 
     # ---------- Bienes ----------
 
-    def bien(self, rol='logistica', **extra):
+    def bien(self, rol=None, **extra):
+        rol = rol or ('administrador' if 'detectado' in extra else 'logistica')  # la sección Red no es de Logística
         datos = {'nombre': 'Laptop', 'categoria_id': self.com, 'ubicacion_id': self.sede, 'condicion': 'Bueno', **extra}
         return self.enviar('/bienes/nuevo', rol, **datos)[1]
 
@@ -780,7 +781,7 @@ class OcsTest(PatrimonioTest):
 
     def test_sin_configurar(self):
         app.config['OCS_API_URL'] = ''
-        self.assertIn('OCS todavía no está conectado', self.cliente('logistica').get('/patrimonio/ocs').get_data(as_text=True))
+        self.assertIn('OCS todavía no está conectado', self.cliente('administrador').get('/patrimonio/ocs').get_data(as_text=True))
         self.assertIn('no está configurado', self.sincronizar())
 
     def test_bandeja_y_datos_leidos(self):
@@ -801,12 +802,12 @@ class OcsTest(PatrimonioTest):
     def test_ocs_caido(self):
         self.caido = True
         self.assertIn('No se pudo conectar con OCS', self.sincronizar())
-        self.assertIn('No se pudo conectar con OCS', self.cliente('logistica').get('/patrimonio/ocs').get_data(as_text=True))
+        self.assertIn('No se pudo conectar con OCS', self.cliente('administrador').get('/patrimonio/ocs').get_data(as_text=True))
 
     def test_registrar_desde_la_bandeja(self):
         self.sincronizar()
         d = self.detectado('PC-CONTA-01')
-        html = self.cliente('logistica').get(f'/patrimonio/bienes/nuevo?detectado={d.id}').get_data(as_text=True)
+        html = self.cliente('administrador').get(f'/patrimonio/bienes/nuevo?detectado={d.id}').get_data(as_text=True)
         self.assertIn('Datos tomados de OCS', html)
         self.assertIn('value="PF3ABC12"', html)
         self.assertIn('Intel Core i5-1235U', html)
@@ -816,7 +817,7 @@ class OcsTest(PatrimonioTest):
             self.assertEqual((b.detectado.nombre, b.serie), ('PC-CONTA-01', 'PF3ABC12'))
             self.assertIn('ocs', [e.tipo for e in b.eventos])
             bid = b.id
-        html = self.cliente('logistica').get(f'/patrimonio/bienes/{bid}').get_data(as_text=True)
+        html = self.cliente('administrador').get(f'/patrimonio/bienes/{bid}').get_data(as_text=True)
         self.assertIn('Datos técnicos (OCS)', html)
         self.assertIn('8 GB', html)
         # Ya no está por registrar, y no se puede registrar dos veces
@@ -869,10 +870,10 @@ class OcsTest(PatrimonioTest):
         with app.app_context():
             evento = PatEvento.query.filter_by(bien_id=bid, tipo='hardware').one()
             self.assertEqual(evento.cambios, [{'campo': 'Memoria', 'antes': '8 GB', 'despues': '4 GB'}])
-        html = self.cliente('logistica').get('/patrimonio/ocs').get_data(as_text=True)
+        html = self.cliente('administrador').get('/patrimonio/ocs').get_data(as_text=True)
         self.assertIn('no reporta a OCS desde', html)
         self.assertIn('Memoria 8 GB → 4 GB', html)
-        self.assertIn('No reporta a OCS desde', self.cliente('logistica').get(f'/patrimonio/bienes/{bid}').get_data(as_text=True))
+        self.assertIn('No reporta a OCS desde', self.cliente('administrador').get(f'/patrimonio/bienes/{bid}').get_data(as_text=True))
         # Una lectura sin cambios no repite el aviso
         self.sincronizar()
         with app.app_context():
@@ -895,7 +896,7 @@ class OcsTest(PatrimonioTest):
 
     def test_solo_roles_de_patrimonio(self):
         for rol in ROLES_USUARIO:
-            esperado = 200 if rol in ('superadmin', 'administrador', 'logistica') else (302, 403)
+            esperado = 200 if rol in ('superadmin', 'administrador') else (302, 403)
             codigo = self.cliente(rol).get('/patrimonio/ocs').status_code
             self.assertIn(codigo, esperado if isinstance(esperado, tuple) else (esperado,), rol)
 
@@ -925,7 +926,7 @@ class RedTest(OcsTest):
         }
 
     def red(self, **filtros):
-        return self.cliente('logistica').get('/patrimonio/ocs/red', query_string=filtros).get_data(as_text=True)
+        return self.cliente('administrador').get('/patrimonio/ocs/red', query_string=filtros).get_data(as_text=True)
 
     def por_mac(self, mac):
         with app.app_context():
@@ -955,25 +956,25 @@ class RedTest(OcsTest):
         self.sincronizar()
         camara, impresora = self.por_mac('44:19:B6:00:00:01'), self.por_mac('3C:2A:F4:00:00:02')
         ids = [camara.id, impresora.id]
-        html = self.enviar('/ocs/red/registrar', 'logistica', id=ids, red='192.168.1.0')[1]
+        html = self.enviar('/ocs/red/registrar', 'administrador', id=ids, red='192.168.1.0')[1]
         self.assertIn('<span id="cuantos">2</span>', html)
         self.assertIn('value="Hikvision"', html)
         datos = {'id': ids, 'accion': 'guardar'}
         for d, nombre, serie in ((camara, 'Cámara IP', 'ds1'), (impresora, 'Impresora', 'DS1')):
             datos.update({f'nombre_{d.id}': nombre, f'categoria_id_{d.id}': self.com, f'ubicacion_id_{d.id}': self.sede,
                           f'condicion_{d.id}': 'Bueno', f'serie_{d.id}': serie})
-        self.assertIn('está dos veces', self.enviar('/ocs/red/registrar', 'logistica', **datos)[1])
+        self.assertIn('está dos veces', self.enviar('/ocs/red/registrar', 'administrador', **datos)[1])
         self.assertIn('Elige una ubicación', self.enviar('/ocs/red/registrar', **{**datos, f'ubicacion_id_{camara.id}': ''})[1])
         with app.app_context():
             self.assertEqual(PatBien.query.count(), 0)  # o todos o ninguno
         datos[f'serie_{impresora.id}'] = ''
-        self.assertIn('Bienes registrados: 2 (PAT-COM-0001, PAT-COM-0002)', self.enviar('/ocs/red/registrar', 'logistica', **datos)[1])
+        self.assertIn('Bienes registrados: 2 (PAT-COM-0001, PAT-COM-0002)', self.enviar('/ocs/red/registrar', 'administrador', **datos)[1])
         with app.app_context():
             b = PatBien.query.filter_by(serie='DS1').one()
             self.assertEqual(b.detectado.id_externo, '44:19:B6:00:00:01')
             self.assertIn('IP 192.168.1.50 · MAC 44:19:B6:00:00:01', b.observaciones)
             bid = b.id
-        self.assertIn('Datos de red', self.cliente('logistica').get(f'/patrimonio/bienes/{bid}').get_data(as_text=True))
+        self.assertIn('Datos de red', self.cliente('administrador').get(f'/patrimonio/bienes/{bid}').get_data(as_text=True))
         self.assertIn('ya se registró', self.enviar('/ocs/red/registrar', **datos)[1])
         self.assertIn('PAT-COM-0001', self.red(vista='vinculados'))
         # Sincronizar otra vez no toca el bien ni lo devuelve a la bandeja
@@ -983,7 +984,7 @@ class RedTest(OcsTest):
     def test_registrar_uno_vincular_y_descartar_varios(self):
         self.sincronizar()
         camara, otra = self.por_mac('44:19:B6:00:00:01'), self.por_mac('44:19:B6:00:00:05')
-        html = self.cliente('logistica').get(f'/patrimonio/bienes/nuevo?detectado={camara.id}').get_data(as_text=True)
+        html = self.cliente('administrador').get(f'/patrimonio/bienes/nuevo?detectado={camara.id}').get_data(as_text=True)
         self.assertIn('Dispositivo descubierto en la red', html)
         self.assertIn('value="Cámara IP"', html)
         bid = self.crear()
@@ -1045,10 +1046,32 @@ class ExploradorTest(PatrimonioTest):
                         for ip, mac, n, p, t in equipos]}, self.DIR)
 
     def ver(self, **filtros):
-        return self.cliente('logistica').get('/patrimonio/ocs/red', query_string=filtros).get_data(as_text=True)
+        return self.cliente('administrador').get('/patrimonio/ocs/red', query_string=filtros).get_data(as_text=True)
 
     def agregar(self, cidr, nombre='Oficina', rol='administrador'):
         return self.enviar('/ocs/red/redes', rol, cidr=cidr, nombre=nombre)
+
+    def test_logistica_no_ve_la_seccion_red(self):
+        self.agregar('192.168.1.0/24')
+        self.terminar(('192.168.1.9', '00:11:22:00:00:01', '', [80], ''))
+        self.ver()
+        with app.app_context():
+            did = PatDetectado.query.one().id
+        c = self.cliente('logistica')
+        rutas = [r for r in app.url_map.iter_rules() if r.rule.startswith('/patrimonio/ocs')]
+        self.assertGreater(len(rutas), 8)
+        for r in rutas:
+            with self.subTest(ruta=r.rule):
+                ruta = re.sub(r'<[^>]+>', str(did), r.rule)
+                r = c.post(ruta, data={'_csrf': 't'}) if 'POST' in r.methods else c.get(ruta)
+                self.assertEqual(r.status_code, 403)
+        self.assertEqual(c.get(f'/patrimonio/bienes/nuevo?detectado={did}').status_code, 403)
+        self.assertEqual(c.post('/patrimonio/bienes/nuevo', data={'_csrf': 't', 'detectado': did}).status_code, 403)
+        self.assertEqual(c.get('/patrimonio/bienes/nuevo').status_code, 200)
+        panel = c.get('/patrimonio').get_data(as_text=True)
+        self.assertNotIn('/patrimonio/ocs', panel)
+        self.assertNotIn('sin registrar', panel)
+        self.assertIn('/patrimonio/ocs/red', self.cliente('administrador').get('/patrimonio').get_data(as_text=True))
 
     def test_agregar_y_quitar_redes(self):
         for mala, aviso in (('8.8.8.0/24', 'Solo se exploran redes internas'), ('hola', 'no es válida'),
@@ -1074,20 +1097,20 @@ class ExploradorTest(PatrimonioTest):
         self.assertEqual(self.encargo()['redes'], [])
 
     def test_explorar_y_recibir(self):
-        self.assertIn('Agrega primero', self.enviar('/ocs/red/explorar', 'logistica')[1])
+        self.assertIn('Agrega primero', self.enviar('/ocs/red/explorar', 'administrador')[1])
         self.agregar('192.168.1.0/24')
-        self.assertIn('Ya hay una exploración', self.enviar('/ocs/red/explorar', 'logistica')[1])
+        self.assertIn('Ya hay una exploración', self.enviar('/ocs/red/explorar', 'administrador')[1])
         self.terminar(('192.168.1.9', '00:11:22:00:00:01', '', [80, 9100], 'Equipo <b>X</b>'),
                       ('192.168.1.10', '00:11:22:00:00:02', 'PC-CONTA', [445], ''), ('192.168.1.11', '', '', [80], 'Remoto'),
                       ('no es ip', 'x', '', [], ''))
-        e = self.cliente('logistica').get('/patrimonio/ocs/red/estado').get_json()
+        e = self.cliente('administrador').get('/patrimonio/ocs/red/estado').get_json()
         self.assertFalse(e['trabajando'])
         html = self.ver()
         for texto in ('Impresora', 'Computadora', 'PC-CONTA', 'sin MAC', '«Remoto»', '&lt;b&gt;X', 'Oficina · 192.168.1.0 (3)'):
             self.assertIn(texto, html)
-        self.assertIn('descubiertos en la red, sin registrar', self.cliente('logistica').get('/patrimonio').get_data(as_text=True))
+        self.assertIn('descubiertos en la red, sin registrar', self.cliente('administrador').get('/patrimonio').get_data(as_text=True))
         antes = self.encargo()['pedido']
-        self.enviar('/ocs/red/explorar', 'logistica')
+        self.enviar('/ocs/red/explorar', 'administrador')
         self.assertNotEqual(self.encargo()['pedido'], antes)
         self.latir(latido=time.time() - 600)
         self.assertIn('no está en marcha', self.ver())

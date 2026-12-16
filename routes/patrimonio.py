@@ -47,6 +47,16 @@ from routes import ocs, red
 
 patrimonio_bp = Blueprint('patrimonio', __name__, url_prefix='/patrimonio')
 
+
+@patrimonio_bp.before_request
+def proteger_seccion_red():
+    """La sección Red (descubiertos y OCS) es solo para administradores: Logística no la ve ni entra por la dirección."""
+    de_red = request.path.startswith(f'{patrimonio_bp.url_prefix}/ocs') or (
+        request.endpoint == 'patrimonio.nuevo_bien' and request.values.get('detectado'))
+    if de_red and not g.usuario.puede_elegir_inventario:
+        abort(403)
+
+
 BIENES_POR_PAGINA = 50
 MAX_POR_REGISTRO = 100  # bienes iguales que se registran de una vez
 MAX_ETIQUETAS = 500  # por PDF

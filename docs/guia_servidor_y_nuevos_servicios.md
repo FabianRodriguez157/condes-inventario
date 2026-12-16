@@ -149,6 +149,8 @@ cd ~/condes-inventario && git pull && docker compose up -d --build
 
 ### 3.3.1 Explorador de red
 
+La sección **Red** (descubiertos y computadoras de OCS) solo la ven Super Administrador y Administrador. Logística (Patrimonio) no.
+
 El contenedor `condes_explorador` busca equipos en las redes que un administrador agrega en **Patrimonio → Red**. Lo hace al presionar «Explorar ahora» y una vez al día (`EXPLORADOR_HORA`, 10 por defecto). No necesita OCS ni abre puertos.
 
 - Usa la red del servidor (`network_mode: host`), porque las MAC solo se ven desde la misma red. No recibe las claves del `.env` ni tiene acceso a la base.
