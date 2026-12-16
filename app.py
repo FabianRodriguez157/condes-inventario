@@ -17,7 +17,7 @@ from models.insumo import (
     seed_catalogos_iniciales,
 )
 
-from models.patrimonio import migrar_eventos_de_alta, seed_patrimonio_inicial
+from models.patrimonio import migrar_cargos_y_areas, migrar_eventos_de_alta, seed_patrimonio_inicial
 from models.usuario import seed_superadmin_inicial
 from routes.auth import auth_bp, registrar_protecciones
 from routes.cli import registrar_comandos
@@ -28,6 +28,7 @@ import routes.pat_bajas  # noqa: E402,F401
 import routes.pat_inventario  # noqa: E402,F401
 import routes.pat_mantenimiento  # noqa: E402,F401
 import routes.pat_reportes  # noqa: E402,F401
+import routes.pat_trabajadores  # noqa: E402,F401  (ídem)
 import routes.pat_responsables  # noqa: E402,F401  (agrega sus rutas al blueprint de Patrimonio)
 from routes.reports import reports_bp
 from routes.solicitudes import contar_pendientes, solicitudes_bp, solicitudes_para_salida
@@ -59,6 +60,12 @@ def _ensure_schema_columns():
             'etiqueta_impresa': 'TIMESTAMP',
             'fecha_uso': 'DATE',
             'responsable_id': 'INTEGER REFERENCES pat_trabajadores(id)',
+        },
+        'pat_trabajadores': {
+            'nombres': 'VARCHAR(60)',
+            'apellidos': 'VARCHAR(60)',
+            'correo': 'VARCHAR(120)',
+            'telefono': 'VARCHAR(20)',
         },
         'pat_actas': {
             'motivo': 'VARCHAR(300)',
@@ -170,6 +177,7 @@ def create_app():
         migrar_ubicacion_existencias()
         seed_patrimonio_inicial()
         migrar_eventos_de_alta()
+        migrar_cargos_y_areas()
         seed_superadmin_inicial()
 
     return app

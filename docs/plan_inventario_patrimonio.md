@@ -134,7 +134,7 @@ Ambas se pueden leer por la misma API. Lo que OCS no resuelve bien son las cáma
 
 ### 3.3 Responsables y asignaciones
 - Cada bien tiene **un responsable actual** y **una ubicación actual** (sede y área, o una obra).
-- Los responsables van en una lista de **trabajadores** (nombre, DNI, cargo, área), porque la mayoría no necesita una cuenta en el sistema.
+- Los responsables van en una lista de **trabajadores** (nombres, apellidos, DNI, cargo, área, correo y teléfono), porque la mayoría no necesita una cuenta en el sistema.
 - **Acta de entrega en PDF** con los bienes, su condición y las firmas. Una sola acta puede incluir varios bienes.
 - Se adjunta el acta firmada. Mientras falte, la entrega aparece como «pendiente de firma».
 - Devolución con su propia acta y la condición en que regresa.
@@ -215,6 +215,7 @@ Todas con el prefijo `pat_` para distinguirlas de las de Obra.
 | `pat_categorias` | Nombre, prefijo del código, tasa de depreciación y datos adicionales que pide |
 | `pat_ubicaciones` | Sedes y áreas, o vínculo a una obra existente |
 | `pat_trabajadores` | Personas que pueden tener bienes a su cargo |
+| `pat_catalogos` | Cargos y áreas que se eligen para cada trabajador |
 | `pat_eventos` | Historial de cada bien (solo se agrega) |
 | `pat_actas`, `pat_acta_detalle` | Entregas y devoluciones, con los bienes incluidos |
 | `pat_mantenimientos` | Servicios realizados y programados |

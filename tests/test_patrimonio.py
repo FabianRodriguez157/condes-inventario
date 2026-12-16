@@ -23,7 +23,7 @@ from app import app  # noqa: E402
 from models.depreciacion import acumulada_al_mes, mes_siguiente  # noqa: E402
 from models.insumo import Catalogo, db  # noqa: E402
 from models.patrimonio import (  # noqa: E402
-    PatBaja, PatCampana, PatCampanaBien, PatDepreciacion, PatActa, PatActaBien, PatBien, PatCategoria, PatDetectado, PatDocumento, PatEtiqueta, PatEvento, PatMantenimiento, PatTrabajador, PatVencimiento, PatUbicacion, migrar_eventos_de_alta)
+    PatBaja, PatCampana, PatCampanaBien, PatCatalogo, PatDepreciacion, PatActa, PatActaBien, PatBien, PatCategoria, PatDetectado, PatDocumento, PatEtiqueta, PatEvento, PatMantenimiento, PatTrabajador, PatVencimiento, PatUbicacion, migrar_cargos_y_areas, migrar_eventos_de_alta)
 from models.usuario import ROLES_USUARIO, Usuario  # noqa: E402
 from routes import ocs  # noqa: E402
 from routes.compresion import comprimir_comprobantes, estado_almacenamiento  # noqa: E402
@@ -76,6 +76,9 @@ class PatrimonioTest(unittest.TestCase):
             PatActa.query.delete()
             PatBien.query.delete()
             PatTrabajador.query.delete()
+            PatCatalogo.query.delete()
+            db.session.add_all([PatCatalogo(tipo='cargo', nombre='Asistente'),
+                                PatCatalogo(tipo='area', nombre='Contabilidad')])
             PatDocumento.query.delete()
             PatUbicacion.query.delete()
             PatDepreciacion.query.delete()
@@ -961,7 +964,9 @@ class EntregaTest(PatrimonioTest):
     """Etapa 9: trabajadores y entrega de bienes con acta."""
 
     def trabajador(self, nombre='Juan Pérez Quispe', dni='45678912', **extra):
-        self.enviar('/trabajadores', 'logistica', nombre=nombre, dni=dni, cargo='Asistente', area='Contabilidad', **extra)
+        nombres, _, apellidos = nombre.partition(' ')
+        self.enviar('/trabajadores', 'logistica', **{'nombres': nombres, 'apellidos': apellidos, 'dni': dni,
+                                                     'cargo': 'Asistente', 'area': 'Contabilidad', **extra})
         with app.app_context():
             return PatTrabajador.query.filter_by(nombre=nombre).one().id
 
@@ -971,21 +976,121 @@ class EntregaTest(PatrimonioTest):
 
     def test_trabajadores(self):
         tid = self.trabajador()
-        html = self.enviar('/trabajadores', nombre='Otra Persona', dni='45678912')[1]
+        html = self.enviar('/trabajadores', nombres='Otra', apellidos='Persona', dni='45678912')[1]
         self.assertIn('El DNI 45678912 ya es de Juan Pérez Quispe', html)
-        self.assertIn('8 a 12 letras', self.enviar('/trabajadores', nombre='X', dni='12 34')[1])
-        self.assertIn('Escribe el nombre', self.enviar('/trabajadores', nombre='  ')[1])
+        self.assertIn('8 a 12 letras', self.enviar('/trabajadores', nombres='X', apellidos='Y', dni='12 34')[1])
+        html = self.enviar('/trabajadores', nombres='  ')[1]
+        self.assertIn('Escribe los nombres', html)
+        self.assertIn('Escribe los apellidos', html)
         self.trabajador('Sin Documento', dni='')
-        self.trabajador('Extranjero', dni='ce001234567')
+        self.trabajador('Extranjero Uno', dni='ce001234567')
         with app.app_context():
-            self.assertEqual(PatTrabajador.query.filter_by(nombre='Extranjero').one().dni, 'CE001234567')
+            self.assertEqual(PatTrabajador.query.filter_by(nombre='Extranjero Uno').one().dni, 'CE001234567')
             self.assertIsNone(PatTrabajador.query.filter_by(nombre='Sin Documento').one().dni)
         html = self.cliente('logistica').get('/patrimonio/trabajadores?q=contab').get_data(as_text=True)
         self.assertIn('Juan Pérez Quispe', html)
-        self.enviar(f'/trabajadores/{tid}', nombre='Juan Pérez Q.', dni='45678912', cargo='Jefe', area='')
+        self.enviar(f'/trabajadores/{tid}', nombres='Juan', apellidos='Pérez Q.', dni='45678912', cargo='', area='Contabilidad')
         with app.app_context():
             t = db.session.get(PatTrabajador, tid)
-            self.assertEqual((t.nombre, t.cargo, t.area), ('Juan Pérez Q.', 'Jefe', None))
+            self.assertEqual((t.nombre, t.cargo, t.area), ('Juan Pérez Q.', None, 'Contabilidad'))
+
+    def test_contacto_y_catalogos(self):
+        tid = self.trabajador(correo='Juan@Empresa.COM', telefono='+51 987 654 321')
+        ficha = {'nombres': 'Juan', 'apellidos': 'Pérez Quispe', 'dni': '45678912'}
+        with app.app_context():
+            t = db.session.get(PatTrabajador, tid)
+            self.assertEqual((t.nombres, t.apellidos, t.correo, t.telefono),
+                             ('Juan', 'Pérez Quispe', 'juan@empresa.com', '+51 987 654 321'))
+            cargo = PatCatalogo.query.filter_by(tipo='cargo').one().id
+        for campo, malo, aviso in (('correo', 'sin arroba', 'El correo no es válido'), ('telefono', '12a', 'El teléfono debe'),
+                                   ('cargo', 'Inventado', 'Elige un cargo de la lista')):
+            self.assertIn(aviso, self.enviar('/trabajadores', **{'nombres': 'A', 'apellidos': 'B', campo: malo})[1])
+        self.assertIn('Ya existe «Asistente»', self.enviar('/catalogos/cargo', nombre='ASISTENTE')[1])
+        self.enviar(f'/catalogos/{cargo}/editar', nombre='Asistente Contable')
+        with app.app_context():
+            self.assertEqual(db.session.get(PatTrabajador, tid).cargo, 'Asistente Contable')
+        self.enviar(f'/catalogos/{cargo}/estado')
+        # Inactivo: no se elige para alguien nuevo, pero lo conserva quien ya lo tenía
+        self.assertIn('Elige un cargo', self.enviar('/trabajadores', nombres='A', apellidos='B', cargo='Asistente Contable')[1])
+        self.assertIn('Se guardaron', self.enviar(f'/trabajadores/{tid}', **ficha, cargo='Asistente Contable')[1])
+        self.assertEqual(self.enviar('/catalogos/cargo', 'logistica', nombre='Nuevo')[0], 403)
+        self.assertEqual(self.enviar('/catalogos/otro', nombre='Nuevo')[0], 404)
+        self.assertIn('Asistente Contable', self.cliente('administrador').get('/patrimonio/configuracion').get_data(as_text=True))
+
+    def test_migrar_cargos_escritos_a_mano(self):
+        with app.app_context():
+            PatCatalogo.query.delete()
+            for i, cargo in enumerate(('Técnico', 'Técnico', 'tecnico', 'Chofer', None)):
+                db.session.add(PatTrabajador(nombre=f'Persona {i}', cargo=cargo))
+            db.session.commit()
+            for _ in range(2):
+                migrar_cargos_y_areas()
+                self.assertEqual(sorted(c.nombre for c in PatCatalogo.query), ['Chofer', 'Técnico'])
+            self.assertEqual(PatTrabajador.query.filter_by(cargo='Técnico').count(), 3)
+            tid = PatTrabajador.query.filter_by(nombre='Persona 0').one().id
+        html = self.cliente('logistica').get(f'/patrimonio/trabajadores/{tid}').get_data(as_text=True)
+        self.assertIn('Pasa los apellidos a su casilla', html)
+
+    def subir_csv(self, texto, rol='administrador', codificacion='utf-8-sig'):
+        c = self.cliente(rol)
+        contenido = texto if isinstance(texto, bytes) else texto.encode(codificacion)
+        html = c.post('/patrimonio/trabajadores/importar', data={
+            '_csrf': 't', 'archivo': (io.BytesIO(contenido), 'personal.csv')},
+            content_type='multipart/form-data', follow_redirects=True).get_data(as_text=True)
+        return c, html, dict(re.findall(r'name="(archivo|huella)" value="([0-9a-f]+(?:\.csv)?)"', html))
+
+    def confirmar_csv(self, c, datos, **extra):
+        return c.post('/patrimonio/trabajadores/importar/confirmar', data={'_csrf': 't', **datos, **extra},
+                      follow_redirects=True).get_data(as_text=True)
+
+    def test_importar_trabajadores(self):
+        self.trabajador()  # DNI 45678912
+        lista = ('Nombres;Apellidos;Correos electrónico;Teléfono;DNI;Cargo;Área;Sueldo\r\n'
+                 'Ana María;Ñahui Solís;ANA@empresa.com;987654321;1234567;Arquitecta;contabilidad;1\r\n'
+                 ';;;;;;;\r\n'
+                 'Juan;Pérez Quispe;juan@empresa.com;;45678912;;;1\r\n'
+                 'Luis;Rojas;mal;;;;;\r\n'
+                 'Ana;Otra;;;01234567;;;\r\n')
+        for codificacion in ('cp1252', 'utf-16', 'utf-8-sig'):
+            c, html, datos = self.subir_csv(lista, codificacion=codificacion)
+            self.assertIn('Ñahui Solís', html)
+        for texto in ('El correo no es válido', 'misma persona que la fila 2', 'No se usan: Sueldo', 'Arquitecta',
+                      'Ya está registrado', 'cero inicial'):
+            self.assertIn(texto, html)
+        with app.app_context():
+            self.assertEqual(PatTrabajador.query.count(), 1)  # revisar no guarda
+        html = self.confirmar_csv(c, datos, actualizar='1')
+        self.assertIn('Trabajadores agregados: 1. Actualizados: 1. Cargos y áreas nuevos en el catálogo: 1. '
+                      'Filas omitidas: 2.', html)
+        with app.app_context():
+            ana = PatTrabajador.query.filter_by(dni='01234567').one()
+            self.assertEqual((ana.nombre, ana.correo, ana.telefono, ana.cargo, ana.area),
+                             ('Ana María Ñahui Solís', 'ana@empresa.com', '987654321', 'Arquitecta', 'Contabilidad'))
+            juan = PatTrabajador.query.filter_by(dni='45678912').one()
+            self.assertEqual((juan.correo, juan.cargo), ('juan@empresa.com', 'Asistente'))  # lo vacío no borra
+            self.assertEqual(PatCatalogo.query.count(), 3)
+        self.assertIn('ya no está disponible', self.confirmar_csv(c, datos))
+
+    def test_importar_trabajadores_logistica_y_cambios(self):
+        lista = 'Nombre,Apellido paterno,Apellido materno,Cargo\nEva,Paz,Luna,Asistente\nLeo,Sol,,Piloto\n'
+        c, html, datos = self.subir_csv(lista, 'logistica')
+        self.assertIn('«Piloto» no está en el catálogo', html)
+        self.trabajador('Eva Paz Luna', dni='')
+        self.assertIn('Algo cambió desde la revisión', self.confirmar_csv(c, datos))
+        with app.app_context():
+            self.assertEqual(PatTrabajador.query.count(), 1)
+        c.post('/patrimonio/trabajadores/importar/cancelar', data={'_csrf': 't'})
+        self.assertEqual(en_disco(IMPORTACIONES), [])
+
+    def test_importar_trabajadores_archivos_invalidos(self):
+        for contenido, aviso in ((b'PK\x03\x04', 'es de Excel'), (b'', 'No encontré los títulos'),
+                                 (b'a,b\n1,2', 'No encontré los títulos'), (b'Nombres,Apellidos\n', 'no tiene filas'),
+                                 (b'Nombres\x00,Apellidos', 'no es un CSV')):
+            self.assertIn(aviso, self.subir_csv(contenido)[1])
+        r = self.cliente('logistica').get('/patrimonio/trabajadores/importar/plantilla')
+        _, html, _ = self.subir_csv(r.data + 'Ana;Paz;;;;;'.encode())
+        self.assertIn('Nuevos, listos para agregar', html)
+        self.assertEqual(self.cliente('residente').get('/patrimonio/trabajadores/importar').status_code, 403)
 
     def test_entrega_completa(self):
         tid = self.trabajador()
@@ -1061,7 +1166,7 @@ class EntregaTest(PatrimonioTest):
     def test_numeracion_y_copia_de_datos(self):
         tid = self.trabajador()
         self.entregar(tid, [self.crear()])
-        self.enviar(f'/trabajadores/{tid}', nombre='Juan Pérez (nuevo nombre)', dni='45678912')
+        self.enviar(f'/trabajadores/{tid}', nombres='Juan', apellidos='Pérez (nuevo nombre)', dni='45678912')
         self.entregar(tid, [self.crear()])
         with app.app_context():
             actas = PatActa.query.order_by(PatActa.numero).all()

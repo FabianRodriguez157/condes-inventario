@@ -7,7 +7,9 @@
         <h2 class="fw-bold mb-0"><i class="bi bi-person-badge text-acento me-2"></i>Responsables</h2>
         <p class="text-muted mb-0">Personas que pueden tener bienes a su cargo. No necesitan cuenta en el sistema.</p>
     </div>
-    <div class="acciones"><a href="{{ url_for('patrimonio.nueva_entrega') }}" class="btn btn-dark"><i class="bi bi-box-arrow-right me-1"></i>Nueva entrega</a></div>
+    <div class="acciones d-flex flex-column flex-md-row gap-2">
+        <a href="{{ url_for('patrimonio.importar_trabajadores') }}" class="btn btn-outline-dark"><i class="bi bi-filetype-csv me-1"></i>Importar CSV</a>
+        <a href="{{ url_for('patrimonio.nueva_entrega') }}" class="btn btn-dark"><i class="bi bi-box-arrow-right me-1"></i>Nueva entrega</a></div>
 </div>
 {% set pestana = 'trabajadores' %}{% include "patrimonio/_resp_tabs.html" %}
 
@@ -17,22 +19,7 @@
             <div class="card-header bg-dark text-white fw-semibold"><i class="bi bi-person-plus me-1"></i>Agregar trabajador</div>
             <div class="card-body">
                 <form method="POST" action="{{ url_for('patrimonio.trabajadores') }}" class="row g-2">
-                    <div class="col-12">
-                        <label class="form-label small fw-semibold mb-1" for="nombre">Nombre completo <span class="text-danger">*</span></label>
-                        <input type="text" name="nombre" id="nombre" class="form-control" maxlength="120" required value="{{ valores.get('nombre', '') }}" placeholder="Ej: Juan Pérez Quispe">
-                    </div>
-                    <div class="col-12">
-                        <label class="form-label small fw-semibold mb-1" for="dni">DNI o carné de extranjería</label>
-                        <input type="text" name="dni" id="dni" class="form-control" maxlength="12" inputmode="numeric" autocomplete="off" pattern="[0-9A-Za-z]{8,12}" value="{{ valores.get('dni', '') }}" placeholder="Ej: 45678912">
-                    </div>
-                    <div class="col-6">
-                        <label class="form-label small fw-semibold mb-1" for="cargo">Cargo</label>
-                        <input type="text" name="cargo" id="cargo" class="form-control" maxlength="80" value="{{ valores.get('cargo', '') }}" placeholder="Ej: Asistente">
-                    </div>
-                    <div class="col-6">
-                        <label class="form-label small fw-semibold mb-1" for="area">Área</label>
-                        <input type="text" name="area" id="area" class="form-control" maxlength="80" value="{{ valores.get('area', '') }}" placeholder="Ej: Contabilidad">
-                    </div>
+                    {% include "patrimonio/_trabajador_campos.html" %}
                     <div class="col-12"><button type="submit" class="btn btn-dark w-100"><i class="bi bi-plus-lg me-1"></i>Agregar</button></div>
                 </form>
             </div>
@@ -42,7 +29,7 @@
     <div class="col-12 col-lg-8 order-lg-1">
         <form method="GET" class="mb-2" role="search">
             <div class="input-group">
-                <input type="search" name="q" class="form-control" maxlength="80" placeholder="Buscar por nombre, DNI, cargo o área" value="{{ q }}" aria-label="Buscar trabajador">
+                <input type="search" name="q" class="form-control" maxlength="80" placeholder="Buscar por nombre, DNI, cargo, área, correo o teléfono" value="{{ q }}" aria-label="Buscar trabajador">
                 <button type="submit" class="btn btn-outline-dark"><i class="bi bi-search"></i><span class="visually-hidden">Buscar</span></button>
             </div>
         </form>
@@ -56,6 +43,7 @@
                     <div class="text-break">
                         <div class="fw-semibold">{{ t.nombre }}{% if not t.activo %} <span class="badge text-bg-secondary">Inactivo</span>{% endif %}</div>
                         <div class="small text-muted">{{ ('DNI ' ~ t.dni) if t.dni else 'Sin DNI' }}{% if t.descripcion %} · {{ t.descripcion }}{% endif %}</div>
+                        {% if t.correo or t.telefono %}<div class="small text-muted">{{ [t.correo, t.telefono]|select|join(' · ') }}</div>{% endif %}
                     </div>
                     <span class="badge {{ 'text-bg-primary' if a_cargo.get(t.id) else 'text-bg-light border' }} text-nowrap">{{ a_cargo.get(t.id, 0) }} a cargo</span>
                 </a>

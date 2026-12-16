@@ -18,12 +18,14 @@ from models.patrimonio import (
     CARPETA_PATRIMONIO,
     CONDICIONES,
     SITUACIONES,
+    TIPOS_CATALOGO,
     TIPOS_UBICACION,
     TIPOS_VENCIMIENTO,
     PatActa,
     PatBaja,
     PatBien,
     PatCampana,
+    PatCatalogo,
     PatCategoria,
     PatDepreciacion,
     PatDetectado,
@@ -969,7 +971,9 @@ def configuracion():
         ubicaciones=PatUbicacion.query.order_by(
             PatUbicacion.activa.desc(), PatUbicacion.nombre, PatUbicacion.area).all(),
         obras=[c.valor for c in Catalogo.query.filter_by(tipo='ubicacion').order_by(Catalogo.valor).all()],
-        tipos_ubicacion=TIPOS_UBICACION, depreciacion=PatDepreciacion.query.first(),
+        tipos_ubicacion=TIPOS_UBICACION, tipos_catalogo=TIPOS_CATALOGO,
+        catalogos=PatCatalogo.query.order_by(PatCatalogo.activo.desc(), PatCatalogo.nombre).all(),
+        depreciacion=PatDepreciacion.query.first(),
     )
 
 

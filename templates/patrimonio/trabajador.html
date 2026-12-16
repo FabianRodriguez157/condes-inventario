@@ -7,6 +7,7 @@
     <div class="text-break">
         <h2 class="fw-bold mb-0">{{ t.nombre }}</h2>
         <div class="text-muted">{{ ('DNI ' ~ t.dni) if t.dni else 'Sin DNI' }}{% if t.descripcion %} · {{ t.descripcion }}{% endif %}</div>
+        {% if t.correo or t.telefono %}<div class="small">{% if t.correo %}<a href="mailto:{{ t.correo }}" class="me-3"><i class="bi bi-envelope me-1"></i>{{ t.correo }}</a>{% endif %}{% if t.telefono %}<a href="tel:{{ t.telefono|replace(' ', '') }}" class="text-nowrap"><i class="bi bi-telephone me-1"></i>{{ t.telefono }}</a>{% endif %}</div>{% endif %}
         {% if not t.activo %}<span class="badge text-bg-secondary mt-1">Inactivo</span>{% endif %}
     </div>
     <div class="acciones d-flex flex-column flex-md-row gap-2">
@@ -66,22 +67,8 @@
             <div class="card-header bg-dark text-white fw-semibold">Datos</div>
             <div class="card-body">
                 <form method="POST" class="row g-2">
-                    <div class="col-12">
-                        <label class="form-label small fw-semibold mb-1" for="nombre">Nombre completo</label>
-                        <input type="text" name="nombre" id="nombre" class="form-control" maxlength="120" required value="{{ t.nombre }}">
-                    </div>
-                    <div class="col-12">
-                        <label class="form-label small fw-semibold mb-1" for="dni">DNI o carné de extranjería</label>
-                        <input type="text" name="dni" id="dni" class="form-control" maxlength="12" inputmode="numeric" pattern="[0-9A-Za-z]{8,12}" value="{{ t.dni or '' }}">
-                    </div>
-                    <div class="col-6">
-                        <label class="form-label small fw-semibold mb-1" for="cargo">Cargo</label>
-                        <input type="text" name="cargo" id="cargo" class="form-control" maxlength="80" value="{{ t.cargo or '' }}">
-                    </div>
-                    <div class="col-6">
-                        <label class="form-label small fw-semibold mb-1" for="area">Área</label>
-                        <input type="text" name="area" id="area" class="form-control" maxlength="80" value="{{ t.area or '' }}">
-                    </div>
+                    {% if not t.apellidos %}<div class="col-12"><div class="alert alert-warning small mb-1">Se registró con el nombre completo en un solo campo. Pasa los apellidos a su casilla y guarda.</div></div>{% endif %}
+                    {% include "patrimonio/_trabajador_campos.html" %}
                     <div class="col-12"><button type="submit" class="btn btn-outline-dark w-100">Guardar datos</button></div>
                 </form>
                 <hr>

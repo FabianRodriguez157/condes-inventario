@@ -115,6 +115,34 @@
     </div>
 </section>
 
+<section id="personal" class="card shadow-sm mb-4">
+    <div class="card-header bg-dark text-white fw-semibold"><i class="bi bi-person-badge me-2"></i>Cargos y áreas de los trabajadores</div>
+    <div class="card-body"><div class="row g-4">
+        {% for tipo, (singular, plural) in tipos_catalogo.items() %}
+        <div class="col-12 col-lg-6">
+            <h6 class="fw-bold">{{ plural }}</h6>
+            <form method="POST" action="{{ url_for('patrimonio.crear_catalogo', tipo=tipo) }}" class="input-group input-group-sm mb-2">
+                <input type="text" name="nombre" class="form-control" maxlength="80" required aria-label="Agregar {{ singular }}" placeholder="{{ 'Ej: Asistente de Logística' if tipo == 'cargo' else 'Ej: Contabilidad' }}">
+                <button type="submit" class="btn btn-success"><i class="bi bi-plus-lg me-1"></i>Agregar</button>
+            </form>
+            <ul class="list-group overflow-auto" style="max-height: 24rem;">
+                {% for c in catalogos if c.tipo == tipo %}
+                <li class="list-group-item d-flex justify-content-between align-items-center gap-2 py-2">
+                    <span class="text-break{{ ' text-muted' if not c.activo }}">{{ c.nombre }}{% if not c.activo %} <span class="badge bg-secondary">Inactivo</span>{% endif %}</span>
+                    <span class="d-inline-flex gap-1 flex-shrink-0">
+                        <button type="button" class="btn btn-outline-dark btn-sm" data-bs-toggle="modal" data-bs-target="#modalCatalogo" data-url="{{ url_for('patrimonio.editar_catalogo', id=c.id) }}" data-nombre="{{ c.nombre }}">Editar</button>
+                        {{ boton_estado(url_for('patrimonio.estado_catalogo', id=c.id), c.activo) }}
+                    </span>
+                </li>
+                {% else %}
+                <li class="list-group-item text-muted small">Todavía no hay ninguno. También se agregan al importar trabajadores.</li>
+                {% endfor %}
+            </ul>
+        </div>
+        {% endfor %}
+    </div></div>
+</section>
+
 <section id="depreciacion" class="card shadow-sm mb-4">
     <div class="card-header bg-dark text-white fw-semibold"><i class="bi bi-graph-down-arrow me-2"></i>Depreciación</div>
     <form method="POST" action="{{ url_for('patrimonio.guardar_depreciacion') }}" class="card-body">
@@ -164,6 +192,20 @@
     </form></div>
 </div>
 
+<div class="modal fade" id="modalCatalogo" tabindex="-1" aria-labelledby="tituloCatalogo" aria-hidden="true">
+    <div class="modal-dialog"><form method="POST" class="modal-content">
+        <div class="modal-header"><h5 class="modal-title" id="tituloCatalogo">Cambiar nombre</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
+        <div class="modal-body">
+            <label class="form-label small fw-semibold mb-1" for="editCatalogo">Nombre</label>
+            <input type="text" name="nombre" id="editCatalogo" class="form-control" maxlength="80" required>
+            <div class="form-text">También cambia en los trabajadores que lo tienen. Las actas emitidas no cambian.</div>
+        </div>
+        <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+            <button type="submit" class="btn btn-dark">Guardar</button></div>
+    </form></div>
+</div>
+
 <div class="modal fade" id="modalUbicacion" tabindex="-1" aria-labelledby="tituloUbicacion" aria-hidden="true">
     <div class="modal-dialog"><form method="POST" class="modal-content">
         <div class="modal-header"><h5 class="modal-title" id="tituloUbicacion">Editar ubicación</h5>
@@ -198,6 +240,12 @@
         f.elements.prefijo.value = d.prefijo;
         f.elements.prefijo.readOnly = !!d.enUso;
         document.getElementById('avisoPrefijo').classList.toggle('d-none', !d.enUso);
+    });
+
+    document.getElementById('modalCatalogo').addEventListener('show.bs.modal', ev => {
+        const d = ev.relatedTarget.dataset, f = ev.target.querySelector('form');
+        f.action = d.url;
+        f.elements.nombre.value = d.nombre;
     });
 
     document.getElementById('modalUbicacion').addEventListener('show.bs.modal', ev => {

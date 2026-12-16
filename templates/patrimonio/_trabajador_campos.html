@@ -1,0 +1,33 @@
+{# Datos de un trabajador. Usa: valores, opciones (cargo, area), es_admin #}
+<div class="col-12 col-sm-6">
+    <label class="form-label small fw-semibold mb-1" for="nombres">Nombres <span class="text-danger">*</span></label>
+    <input type="text" name="nombres" id="nombres" class="form-control" maxlength="60" required autocomplete="off" value="{{ valores.get('nombres', '') }}" placeholder="Ej: Juan Carlos">
+</div>
+<div class="col-12 col-sm-6">
+    <label class="form-label small fw-semibold mb-1" for="apellidos">Apellidos <span class="text-danger">*</span></label>
+    <input type="text" name="apellidos" id="apellidos" class="form-control" maxlength="60" required autocomplete="off" value="{{ valores.get('apellidos', '') }}" placeholder="Ej: Pérez Quispe">
+</div>
+<div class="col-12">
+    <label class="form-label small fw-semibold mb-1" for="dni">DNI o carné de extranjería</label>
+    <input type="text" name="dni" id="dni" class="form-control" maxlength="12" autocomplete="off" pattern="[0-9A-Za-z]{8,12}" title="De 8 a 12 letras o números" value="{{ valores.get('dni', '') }}" placeholder="Ej: 45678912">
+</div>
+{% for tipo, etiqueta in (('cargo', 'Cargo'), ('area', 'Área')) %}
+{% set actual = valores.get(tipo, '') %}
+<div class="col-12 col-sm-6">
+    <label class="form-label small fw-semibold mb-1" for="{{ tipo }}">{{ etiqueta }}</label>
+    <select name="{{ tipo }}" id="{{ tipo }}" class="form-select">
+        <option value="">Sin indicar</option>
+        {% if actual and actual not in opciones[tipo] %}<option value="{{ actual }}" selected>{{ actual }}</option>{% endif %}
+        {% for o in opciones[tipo] %}<option value="{{ o }}"{% if o == actual %} selected{% endif %}>{{ o }}</option>{% endfor %}
+    </select>
+</div>
+{% endfor %}
+<div class="col-12 form-text mt-1">¿Falta un cargo o un área? {% if es_admin %}<a href="{{ url_for('patrimonio.configuracion') }}#personal">Agrégalo en Configuración</a>.{% else %}Un administrador puede agregarlo en Configuración.{% endif %}</div>
+<div class="col-12">
+    <label class="form-label small fw-semibold mb-1" for="correo">Correo electrónico</label>
+    <input type="email" name="correo" id="correo" class="form-control" maxlength="120" autocomplete="off" value="{{ valores.get('correo', '') }}" placeholder="Ej: jperez@empresa.com">
+</div>
+<div class="col-12">
+    <label class="form-label small fw-semibold mb-1" for="telefono">Teléfono</label>
+    <input type="tel" name="telefono" id="telefono" class="form-control" maxlength="20" autocomplete="off" value="{{ valores.get('telefono', '') }}" placeholder="Ej: 987 654 321">
+</div>

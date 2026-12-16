@@ -1,8 +1,7 @@
-"""Patrimonio: trabajadores responsables; entrega, devolución y traslado de bienes con acta en PDF.
+"""Patrimonio: entrega, devolución y traslado de bienes con acta en PDF.
 
 Las rutas van en el mismo blueprint de Patrimonio, así que comparten su control de acceso.
 """
-import re
 from datetime import date, timedelta
 
 from flask import abort, flash, g, jsonify, make_response, redirect, render_template, request, url_for
@@ -20,98 +19,6 @@ from routes.patrimonio import _borrar_archivos, _codigo_leido, _texto, patrimoni
 MAX_BIENES_POR_ACTA = 100
 DIAS_ATRAS_PERMITIDOS = 366  # entregas antiguas que se registran tarde
 FORMATOS_ACTA = ('pdf', 'jpg', 'jpeg', 'png', 'webp')
-
-
-# ---------- Trabajadores ----------
-
-def _leer_trabajador(trabajador=None):
-    datos = {'nombre': _texto('nombre', 120), 'dni': _texto('dni', 12), 'cargo': _texto('cargo', 80),
-             'area': _texto('area', 80)}
-    errores = []
-    if datos['nombre'] is None or not datos['nombre']:
-        errores.append('Escribe el nombre completo (hasta 120 caracteres).')
-    if datos['dni'] is None or (datos['dni'] and not re.fullmatch(r'[0-9A-Za-z]{8,12}', datos['dni'])):
-        errores.append('El DNI o carné de extranjería debe tener de 8 a 12 letras o números, sin espacios.')
-    for campo, nombre in (('cargo', 'El cargo'), ('area', 'El área')):
-        if datos[campo] is None:
-            errores.append(f'{nombre} admite hasta 80 caracteres.')
-    if not errores:
-        datos['dni'] = datos['dni'].upper() or None
-        for campo in ('cargo', 'area'):
-            datos[campo] = datos[campo] or None
-        repetido = PatTrabajador.query.filter(PatTrabajador.dni == datos['dni'],
-                                              PatTrabajador.id != (trabajador.id if trabajador else 0)).first()
-        if datos['dni'] and repetido:
-            errores.append(f'El DNI {datos["dni"]} ya es de {repetido.nombre}.')
-    return datos, errores
-
-
-@patrimonio_bp.route('/trabajadores', methods=['GET', 'POST'])
-def trabajadores():
-    if request.method == 'POST':
-        datos, errores = _leer_trabajador()
-        if not errores:
-            trabajador = PatTrabajador(**datos)
-            db.session.add(trabajador)
-            try:
-                db.session.commit()
-                flash(f'Se agregó a {trabajador.nombre}.', 'success')
-                if request.form.get('volver') == 'entrega':
-                    return redirect(url_for('patrimonio.nueva_entrega', trabajador=trabajador.id))
-                return redirect(url_for('patrimonio.trabajadores'))
-            except IntegrityError:
-                db.session.rollback()
-                errores = ['Ese DNI ya está registrado.']
-        for e in errores:
-            flash(e, 'danger')
-    q = ' '.join(request.args.get('q', '').split())[:80]
-    consulta = PatTrabajador.query
-    for palabra in q.split():
-        consulta = consulta.filter(or_(*(c.icontains(palabra, autoescape=True) for c in (
-            PatTrabajador.nombre, PatTrabajador.dni, PatTrabajador.cargo, PatTrabajador.area))))
-    a_cargo = dict(db.session.query(PatBien.responsable_id, func.count(PatBien.id))
-                   .filter(PatBien.responsable_id.isnot(None)).group_by(PatBien.responsable_id).all())
-    return render_template(
-        'patrimonio/trabajadores.html', q=q, a_cargo=a_cargo,
-        lista=consulta.order_by(PatTrabajador.activo.desc(), PatTrabajador.nombre).limit(500).all(),
-        valores=request.form if request.method == 'POST' else {},
-    )
-
-
-@patrimonio_bp.route('/trabajadores/<int:id>', methods=['GET', 'POST'])
-def ver_trabajador(id):
-    trabajador = db.get_or_404(PatTrabajador, id)
-    if request.method == 'POST':
-        datos, errores = _leer_trabajador(trabajador)
-        for e in errores:
-            flash(e, 'danger')
-        if not errores:
-            for campo, valor in datos.items():
-                setattr(trabajador, campo, valor)
-            try:
-                db.session.commit()
-                flash('Se guardaron los datos. Las actas ya emitidas conservan los datos con que se firmaron.', 'success')
-            except IntegrityError:
-                db.session.rollback()
-                flash('Ese DNI ya está registrado.', 'danger')
-        return redirect(url_for('patrimonio.ver_trabajador', id=id))
-    actas_persona = PatActa.query.filter(
-        or_(PatActa.trabajador_id == id, PatActa.origen_id == id)).order_by(PatActa.numero.desc()).all()
-    return render_template('patrimonio/trabajador.html', t=trabajador, actas=actas_persona)
-
-
-@patrimonio_bp.route('/trabajadores/<int:id>/estado', methods=['POST'])
-def estado_trabajador(id):
-    trabajador = db.get_or_404(PatTrabajador, id)
-    if trabajador.activo and trabajador.bienes:
-        flash(f'{trabajador.nombre} todavía tiene {len(trabajador.bienes)} bien(es) a su cargo. '
-              'Primero deben devolverse o pasarse a otra persona.', 'warning')
-    else:
-        trabajador.activo = not trabajador.activo
-        db.session.commit()
-        flash(f'{trabajador.nombre} quedó {"activo" if trabajador.activo else "inactivo: ya no aparece para nuevas entregas"}.',
-              'info')
-    return redirect(url_for('patrimonio.ver_trabajador', id=id))
 
 
 # ---------- Entregas ----------

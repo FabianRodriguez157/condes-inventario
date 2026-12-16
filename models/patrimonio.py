@@ -299,13 +299,50 @@ class PatDetectado(db.Model):
         return ' '.join(x for x in (self.fabricante, self.modelo) if x)
 
 
+# Campo del trabajador -> (cómo se nombra uno, título de la lista)
+TIPOS_CATALOGO = {'cargo': ('un cargo', 'Cargos'), 'area': ('un área', 'Áreas')}
+
+
+class PatCatalogo(db.Model):
+    """Cargos y áreas que se pueden elegir para un trabajador."""
+    __tablename__ = 'pat_catalogos'
+    __table_args__ = (db.UniqueConstraint('tipo', 'nombre', name='uq_pat_catalogo'),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    tipo = db.Column(db.String(10), nullable=False)  # ver TIPOS_CATALOGO
+    nombre = db.Column(db.String(80), nullable=False)
+    activo = db.Column(db.Boolean, default=True, nullable=False)
+
+
+def migrar_cargos_y_areas():
+    """Los cargos y áreas escritos a mano pasan al catálogo. Si solo cambian mayúsculas o tildes, se unifican."""
+    from routes.importar_excel import normalizar
+    for tipo in TIPOS_CATALOGO:
+        columna = getattr(PatTrabajador, tipo)
+        catalogo = {normalizar(c.nombre): c.nombre for c in PatCatalogo.query.filter_by(tipo=tipo)}
+        usados = db.session.query(columna, db.func.count()).filter(columna.isnot(None), columna != '') \
+            .group_by(columna).order_by(db.func.count().desc(), columna).all()
+        for nombre, _ in usados:  # primero el más usado: es el que queda
+            clave = normalizar(nombre)
+            if clave not in catalogo:
+                catalogo[clave] = nombre
+                db.session.add(PatCatalogo(tipo=tipo, nombre=nombre))
+            elif catalogo[clave] != nombre:
+                PatTrabajador.query.filter(columna == nombre).update({tipo: catalogo[clave]})
+    db.session.commit()
+
+
 class PatTrabajador(db.Model):
     """Persona que puede tener bienes a su cargo. No necesita cuenta en el sistema."""
     __tablename__ = 'pat_trabajadores'
 
     id = db.Column(db.Integer, primary_key=True)
-    nombre = db.Column(db.String(120), nullable=False)
+    nombre = db.Column(db.String(120), nullable=False)  # nombres y apellidos juntos: se busca, ordena e imprime así
+    nombres = db.Column(db.String(60), nullable=True)  # vacío en quien se registró con un solo campo
+    apellidos = db.Column(db.String(60), nullable=True)
     dni = db.Column(db.String(12), unique=True, nullable=True)  # DNI o carné de extranjería
+    correo = db.Column(db.String(120), nullable=True)
+    telefono = db.Column(db.String(20), nullable=True)
     cargo = db.Column(db.String(80), nullable=True)
     area = db.Column(db.String(80), nullable=True)
     activo = db.Column(db.Boolean, default=True, nullable=False)
