@@ -50,6 +50,11 @@
     <div class="card shadow-sm mb-3">
         <div class="card-header bg-dark text-white fw-semibold">Datos del bien</div>
         <div class="card-body row g-3">
+            <div class="col-12">
+                <label class="form-label small fw-semibold mb-1" for="codigoAutomatico">Código <i class="bi bi-lock-fill text-muted" aria-hidden="true"></i></label>
+                <input type="text" id="codigoAutomatico" class="form-control fw-bold" value="{{ bien.codigo if bien else etiqueta.codigo if etiqueta else 'Automático' }}" disabled aria-describedby="ayudaCodigo">
+                <div class="form-text" id="ayudaCodigo">{{ 'Es único y no se puede cambiar.' if bien or etiqueta else 'Lo crea el sistema al guardar. Es único y no se puede cambiar.' }}</div>
+            </div>
             <div class="col-12{% if not bien %} col-md-8{% endif %}">{{ texto('nombre', 'Nombre', 120, 'Ej: Laptop, Silla giratoria, Camioneta', True) }}</div>
             {% if etiqueta %}
             <div class="col-12 col-md-4">
@@ -61,7 +66,7 @@
                 <label class="form-label small fw-semibold mb-1" for="categoria_id">Categoría <span class="text-danger">*</span></label>
                 <select name="categoria_id" id="categoria_id" class="form-select" required>
                     <option value="">Elige una</option>
-                    {% for c in categorias %}<option value="{{ c.id }}"{% if valores.get('categoria_id') == c.id|string %} selected{% endif %}>{{ c.nombre }} ({{ c.prefijo }})</option>{% endfor %}
+                    {% for c in categorias %}<option value="{{ c.id }}" data-prefijo="{{ c.prefijo }}"{% if valores.get('categoria_id') == c.id|string %} selected{% endif %}>{{ c.nombre }} ({{ c.prefijo }})</option>{% endfor %}
                 </select>
             </div>
             {% endif %}
@@ -120,7 +125,8 @@
                 <input type="date" name="fecha_uso" id="fecha_uso" class="form-control" min="1950-01-01" max="{{ hoy }}" value="{{ valores.get('fecha_uso', '') }}">
                 <div class="form-text">Solo si empezó a usarse después de la compra.</div>
             </div>
-            <div class="col-12 col-md-4" data-solo-uno>{{ texto('codigo_anterior', 'Código anterior', 50, 'Si ya tenía una etiqueta') }}</div>
+            {# Solo para corregir el que vino de un Excel: en un bien nuevo se confundía con el código del sistema #}
+            {% if bien and (bien.codigo_anterior or valores.get('codigo_anterior')) %}<div class="col-12 col-md-4" data-solo-uno>{{ texto('codigo_anterior', 'Código del inventario anterior', 50) }}</div>{% endif %}
             <div class="col-12">
                 <label class="form-label small fw-semibold mb-1" for="observaciones">Observaciones</label>
                 <textarea name="observaciones" id="observaciones" class="form-control" rows="2" maxlength="1000" placeholder="Color, características, accesorios">{{ valores.get('observaciones', '') }}</textarea>
@@ -206,6 +212,16 @@
                 campo.dispatchEvent(new Event('input'));
             }));
         });
+    }
+    // Muestra cómo empezará el código; el número lo asigna el servidor al guardar
+    const categoria = form.elements.categoria_id;
+    if (categoria) {
+        const mostrarCodigo = () => {
+            const prefijo = categoria.selectedOptions[0]?.dataset.prefijo;
+            document.getElementById('codigoAutomatico').value = prefijo ? `PAT-${prefijo}-… (automático)` : 'Automático';
+        };
+        categoria.addEventListener('change', mostrarCodigo);
+        window.addEventListener('pageshow', mostrarCodigo);
     }
     // Varios bienes iguales: una lista de series en lugar de una sola
     const cantidad = form.elements.cantidad;

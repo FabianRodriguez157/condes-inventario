@@ -168,7 +168,7 @@ def registrar_red():
             errores.append(f'{d.nombre}: la serie {serie} está dos veces en esta lista.')
         series.append(serie)
     repetidos = [] if errores else _series_repetidas(series)
-    errores += [f'La serie {b.serie} ya es de {b.codigo} ({b.nombre}). Si es el mismo equipo, usa «Vincular».'
+    errores += [f'La serie {b.serie} ya es de {b.codigo} ({b.nombre}). Si es el mismo equipo, usa «Ya está registrado».'
                 for b in repetidos]
     if errores:
         db.session.rollback()

@@ -4,7 +4,7 @@ Todas las tablas llevan el prefijo pat_. El plan por etapas está en docs/plan_i
 """
 from datetime import date, datetime, timedelta
 
-from sqlalchemy import event
+from sqlalchemy import event, inspect
 
 from models.insumo import db
 
@@ -606,6 +606,15 @@ class PatEtiqueta(db.Model):
 
     categoria = db.relationship('PatCategoria')
     bien = db.relationship('PatBien')
+
+
+@event.listens_for(PatBien, 'before_update')
+@event.listens_for(PatEtiqueta, 'before_update')
+def _identidad_inmutable(mapper, conexion, objeto):
+    """El código y el id se asignan al crear y no cambian nunca: están en etiquetas, actas e historial."""
+    for campo in ('id', 'codigo'):
+        if inspect(objeto).attrs[campo].history.has_changes():
+            raise ValueError(f'El {campo} de {type(objeto).__name__} no se puede cambiar.')
 
 
 def _codigo(categoria, numero):

@@ -115,13 +115,14 @@
                     {% if t.ip %}<a href="{{ 'https' if 443 in (t.puertos or []) and 80 not in t.puertos else 'http' }}://{{ t.ip }}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-secondary" title="Abre la página del propio equipo, si tiene. Sirve para saber qué es."><i class="bi bi-box-arrow-up-right me-1"></i>Abrir</a>{% endif %}
                     {% if vista == 'pendientes' %}
                     <a href="{{ url_for('patrimonio.nuevo_bien', detectado=d.id) }}" class="btn btn-sm btn-outline-dark">Registrar</a>
-                    <button type="button" class="btn btn-sm btn-outline-dark" data-bs-toggle="collapse" data-bs-target="#v{{ d.id }}" aria-expanded="false" aria-controls="v{{ d.id }}">Vincular</button>
+                    <button type="button" class="btn btn-sm btn-outline-dark" data-bs-toggle="collapse" data-bs-target="#v{{ d.id }}" aria-expanded="false" aria-controls="v{{ d.id }}">Ya está registrado</button>
                     <form method="POST" action="{{ url_for('patrimonio.vincular_ocs', id=d.id) }}" class="collapse w-100" id="v{{ d.id }}">
                         {{ ocultos() }}
                         <div class="input-group input-group-sm">
                             <input type="text" name="codigo" class="form-control" placeholder="Ej: PAT-RED-0001" aria-label="Código del bien ya registrado" required>
                             <button type="submit" class="btn btn-dark">Vincular</button>
                         </div>
+                        <div class="form-text" style="max-width: 20rem;">Solo si este equipo ya está en «Bienes». Si es nuevo, usa «Registrar»: el código se crea solo.</div>
                     </form>
                     {% elif vista == 'vinculados' %}
                     <form method="POST" action="{{ url_for('patrimonio.desvincular_ocs', id=d.id) }}" data-confirmar="¿Separar «{{ d.nombre }}» de {{ d.bien.codigo }}? Volverá a «Por registrar».">

@@ -191,6 +191,31 @@ class PatrimonioTest(unittest.TestCase):
         with app.app_context():
             return [b.codigo for b in PatBien.query.order_by(PatBien.id)]
 
+    def test_codigo_automatico_e_inmutable(self):
+        c = self.cliente('logistica')
+        html = c.get('/patrimonio/bienes/nuevo').get_data(as_text=True)
+        self.assertIn('Lo crea el sistema al guardar', html)
+        self.assertNotIn('name="codigo', html)  # ni el código ni el anterior
+        self.bien(codigo='PAT-COM-9999', id='77')  # aunque se envíe a la fuerza
+        self.assertEqual(self.codigos(), ['PAT-COM-0001'])
+        with app.app_context():
+            bid = PatBien.query.one().id
+        html = c.get(f'/patrimonio/bienes/{bid}/editar').get_data(as_text=True)
+        self.assertNotIn('name="codigo', html)
+        version = re.search(r'name="version" value="(\d*)"', html).group(1)
+        self.enviar(f'/bienes/{bid}/editar', 'logistica', version=version, nombre='Otra', ubicacion_id=self.sede, condicion='Bueno',
+                    codigo='PAT-COM-9999', id='77')
+        with app.app_context():
+            b = PatBien.query.one()
+            self.assertEqual((b.id, b.codigo, b.nombre), (bid, 'PAT-COM-0001', 'Otra'))
+            for campo, valor in (('codigo', 'PAT-COM-9999'), ('id', 9999)):
+                b = PatBien.query.one()
+                setattr(b, campo, valor)
+                with self.assertRaises(ValueError):
+                    db.session.commit()
+                db.session.rollback()
+        self.assertEqual(self.codigos(), ['PAT-COM-0001'])
+
     def test_codigo_por_categoria(self):
         self.bien(); self.bien(); self.bien(categoria_id=self.mob, nombre='Silla')
         self.assertEqual(self.codigos(), ['PAT-COM-0001', 'PAT-COM-0002', 'PAT-MOB-0001'])

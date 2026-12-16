@@ -79,12 +79,16 @@
                 <div class="d-flex flex-wrap align-items-start gap-2 flex-shrink-0">
                     {% if vista == 'pendientes' %}
                     <a href="{{ url_for('patrimonio.nuevo_bien', detectado=d.id) }}" class="btn btn-sm btn-dark"><i class="bi bi-plus-lg me-1"></i>Registrar</a>
-                    <form method="POST" action="{{ url_for('patrimonio.vincular_ocs', id=d.id) }}" class="d-flex gap-1">
-                        <input type="text" name="codigo" class="form-control form-control-sm" style="width: 9.5rem;" placeholder="PAT-COM-0001" aria-label="Código del bien ya registrado" required>
-                        <button type="submit" class="btn btn-sm btn-outline-dark text-nowrap">Vincular</button>
-                    </form>
+                    <button type="button" class="btn btn-sm btn-outline-dark" data-bs-toggle="collapse" data-bs-target="#v{{ d.id }}" aria-expanded="false" aria-controls="v{{ d.id }}">Ya está registrado</button>
                     <form method="POST" action="{{ url_for('patrimonio.descartar_ocs', id=d.id) }}">
                         <button type="submit" class="btn btn-sm btn-outline-secondary" title="Máquinas virtuales, duplicados o equipos que no son de la empresa">Descartar</button>
+                    </form>
+                    <form method="POST" action="{{ url_for('patrimonio.vincular_ocs', id=d.id) }}" class="collapse w-100" id="v{{ d.id }}">
+                        <div class="input-group input-group-sm">
+                            <input type="text" name="codigo" class="form-control" placeholder="Ej: PAT-COM-0001" aria-label="Código del bien ya registrado" required>
+                            <button type="submit" class="btn btn-dark">Vincular</button>
+                        </div>
+                        <div class="form-text" style="max-width: 20rem;">Solo si este equipo ya está en «Bienes». Si es nuevo, usa «Registrar»: el código se crea solo.</div>
                     </form>
                     {% elif vista == 'vinculados' %}
                     <form method="POST" action="{{ url_for('patrimonio.desvincular_ocs', id=d.id) }}" data-confirmar="¿Separar «{{ d.nombre }}» de {{ d.bien.codigo }}? Volverá a «Por registrar».">

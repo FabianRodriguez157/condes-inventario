@@ -7,7 +7,7 @@
 <a href="{{ url_for('patrimonio.bandeja_red', **filtros_activos) }}" class="small text-decoration-none"><i class="bi bi-arrow-left me-1"></i>Descubiertos en la red</a>
 <div class="mt-2 mb-3">
     <h2 class="fw-bold mb-0"><i class="bi bi-plus-square text-acento me-2"></i>Registrar dispositivos (<span id="cuantos">{{ equipos|length }}</span>)</h2>
-    <p class="text-muted mb-0">Los nombres y marcas son sugerencias: corrígelos. La red no entrega el modelo ni la serie; cópialos de la etiqueta del equipo.</p>
+    <p class="text-muted mb-0">Los nombres y marcas son sugerencias: corrígelos. La red no entrega el modelo ni la serie; cópialos de la etiqueta del equipo. El código de cada bien se crea solo.</p>
 </div>
 
 {% if not ubicaciones or not categorias %}
