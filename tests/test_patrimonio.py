@@ -1130,16 +1130,46 @@ class MovimientoTest(EntregaTest):
         self.assertEqual(tipo, 'devolucion')
         self.assertIn('Motivo: Renuncia', detalle)
         self.assertEqual([c['campo'] for c in cambios], ['Responsable', 'Situación', 'Ubicación', 'Condición'])
-        conformidad, (entrega, recibe) = self.texto_pdf(2)
+        conformidad, firmas = self.texto_pdf(2)
         self.assertIn('devuelvo el bien detallado', conformidad)
         self.assertIn('declara haberlo revisado', conformidad)
         self.assertIn('deja de estar a mi cargo', conformidad)
-        self.assertEqual((entrega[0], recibe[0]), ('Juan Pérez Quispe', 'logistica'))
+        self.assertEqual([f[1:] for f in firmas], [('Juan Pérez Quispe', '45678912', 'Asistente'), (None, None, None)])
         # El bien devuelto se puede entregar otra vez, y el acta de la primera entrega conserva su condición
         self.assertIn('a cargo de Ana Torres', self.entregar(self.ana, [a]))
         with app.app_context():
             primera = PatActa.query.filter_by(numero=1).one()
             self.assertEqual({d.condicion for d in primera.detalle}, {'Bueno'})
+
+    def test_formato_de_logistica(self):
+        """Quien autoriza, documento, valor y ubicación quedan como estaban al emitir el acta."""
+        from routes import acta_pdf
+        jefa = self.trabajador('Rosa Jefa', dni='99887766')
+        juan = self.trabajador()
+        bid = self.crear(serie='PF1', costo='2500.50', marca='Lenovo', modelo='LOQ')
+        self.assertIn('hasta 80 caracteres', self.entregar(juan, [bid], documento='x' * 81))
+        self.assertIn('autoriza no existe', self.entregar(juan, [bid], autoriza=99999))
+        html = self.entregar(juan, [bid], autoriza=jefa, documento='Memo 015-2026')
+        self.assertIn('Memo 015-2026', html)
+        self.assertIn('Rosa Jefa', html)
+        with app.app_context():
+            PatTrabajador.query.filter_by(id=jefa).update({'cargo': 'Otro cargo'})
+            PatBien.query.filter_by(id=bid).update({'costo': 1})
+            db.session.commit()
+            acta = PatActa.query.one()
+            self.assertEqual(acta_pdf._firmantes(acta)[1][1:], ('Rosa Jefa', '99887766', 'Asistente'))
+            datos = dict(x for fila in acta_pdf._identificacion(acta)[0] for x in (fila[:2], fila[2:]))
+            self.assertEqual((datos['Valor referencial'], datos['Ubicación'], datos['Serie / placa'], datos['Marca / modelo']),
+                             ('S/ 2,500.50', 'Sede Base — TI', 'PF1', 'Lenovo LOQ'))
+            self.assertEqual((datos['Tipo de operación'], datos['Documento relacionado']), ('ENTREGA', 'Memo 015-2026'))
+
+    def test_acta_anterior_al_formato(self):
+        """Las actas emitidas antes no guardaban ubicación, valor ni quien autoriza: se siguen imprimiendo."""
+        self.entregar(self.trabajador(), [self.crear(), self.crear()])
+        with app.app_context():
+            PatActaBien.query.update({'ubicacion': None, 'valor': None})
+            db.session.commit()
+        self.assertIn('declaro recibir los 2 bienes', self.texto_pdf(1)[0])
 
     def test_devuelve_todo_y_queda_inactivo(self):
         ids = self.preparar()
@@ -1153,9 +1183,9 @@ class MovimientoTest(EntregaTest):
         html = self.mover('traslado', [a, b], trabajador=self.ana)
         self.assertIn('acta de traslado N° 000002 con 2 bien(es)', html)
         self.assertEqual(self.estado(a), ('asignado', self.ana, self.sede, 'Bueno'))
-        conformidad, (entrega, recibe) = self.texto_pdf(2)
+        conformidad, firmas = self.texto_pdf(2)
         self.assertIn('recibir de <b>Juan Pérez Quispe</b>', conformidad)
-        self.assertEqual((entrega, recibe), (('Juan Pérez Quispe', '45678912'), ('Ana Torres', '11223344')))
+        self.assertEqual([f[1] for f in firmas], ['Juan Pérez Quispe', 'Ana Torres', None])  # el anterior también firma
         c = self.cliente('logistica')
         for persona in (self.juan, self.ana):  # el acta aparece en la ficha de ambos
             self.assertIn('000002', c.get(f'/patrimonio/trabajadores/{persona}').get_data(as_text=True))

@@ -65,6 +65,15 @@ def _ensure_schema_columns():
             'origen_id': 'INTEGER REFERENCES pat_trabajadores(id)',
             'origen_nombre': 'VARCHAR(120)',
             'origen_dni': 'VARCHAR(12)',
+            'origen_cargo': 'VARCHAR(80)',
+            'autoriza_nombre': 'VARCHAR(120)',
+            'autoriza_dni': 'VARCHAR(12)',
+            'autoriza_cargo': 'VARCHAR(80)',
+            'documento_relacionado': 'VARCHAR(80)',
+        },
+        'pat_acta_bienes': {
+            'ubicacion': 'VARCHAR(220)',
+            'valor': 'NUMERIC(12, 2)',
         },
         'pat_eventos': {
             'documento_id': 'INTEGER REFERENCES pat_documentos(id)',

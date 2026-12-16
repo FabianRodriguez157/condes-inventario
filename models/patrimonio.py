@@ -342,6 +342,11 @@ class PatActa(db.Model):
     origen_id = db.Column(db.Integer, db.ForeignKey('pat_trabajadores.id'), nullable=True)
     origen_nombre = db.Column(db.String(120), nullable=True)
     origen_dni = db.Column(db.String(12), nullable=True)
+    origen_cargo = db.Column(db.String(80), nullable=True)
+    autoriza_nombre = db.Column(db.String(120), nullable=True)  # vacío: se llena a mano al firmar
+    autoriza_dni = db.Column(db.String(12), nullable=True)
+    autoriza_cargo = db.Column(db.String(80), nullable=True)
+    documento_relacionado = db.Column(db.String(80), nullable=True)
     firmada_id = db.Column(db.Integer, db.ForeignKey('pat_documentos.id'), nullable=True)  # foto o PDF del acta ya firmada
     creado_por_id = db.Column(db.Integer, db.ForeignKey('usuarios.id'), nullable=True)
     creado_por_nombre = db.Column(db.String(120), nullable=True)
@@ -364,13 +369,15 @@ class PatActa(db.Model):
 
 
 class PatActaBien(db.Model):
-    """Bien incluido en un acta, con su condición en ese momento."""
+    """Bien incluido en un acta, con su condición, ubicación y costo en ese momento."""
     __tablename__ = 'pat_acta_bienes'
 
     acta_id = db.Column(db.Integer, db.ForeignKey('pat_actas.id'), primary_key=True)
     bien_id = db.Column(db.Integer, db.ForeignKey('pat_bienes.id'), primary_key=True, index=True)
     orden = db.Column(db.Integer, nullable=False, default=0)
     condicion = db.Column(db.String(20), nullable=False)
+    ubicacion = db.Column(db.String(220), nullable=True)
+    valor = db.Column(db.Numeric(12, 2), nullable=True)
 
     acta = db.relationship('PatActa', back_populates='detalle')
     bien = db.relationship('PatBien')

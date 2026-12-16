@@ -22,7 +22,7 @@
         </div>
         <details class="mt-2"><summary class="small text-muted mb-2">Subir otra, si el archivo no es el correcto</summary>
         {% else %}
-        <p class="mb-2">Imprime el acta, hazla firmar por ambas partes y sube aquí la foto o el PDF.</p>
+        <p class="mb-2">Imprime el acta, hazla firmar y sube aquí la foto o el PDF.</p>
         {% endif %}
         <form method="POST" action="{{ url_for('patrimonio.subir_acta_firmada', id=a.id) }}" enctype="multipart/form-data" class="row g-2">
             <div class="col-12 col-md">
@@ -48,6 +48,8 @@
                     <dt class="col-5 fw-normal text-muted">Ubicación</dt><dd class="col-7 text-break">{{ a.ubicacion.etiqueta if a.ubicacion else 'La de cada bien' }}</dd>
                     {% if a.origen_nombre %}<dt class="col-5 fw-normal text-muted">Lo tenía</dt><dd class="col-7 text-break"><a href="{{ url_for('patrimonio.ver_trabajador', id=a.origen_id) }}">{{ a.origen_nombre }}</a></dd>{% endif %}
                     {% if a.motivo %}<dt class="col-5 fw-normal text-muted">Motivo</dt><dd class="col-7 text-break">{{ a.motivo }}</dd>{% endif %}
+                    <dt class="col-5 fw-normal text-muted">Autoriza</dt><dd class="col-7 text-break">{{ a.autoriza_nombre or 'A mano, en el acta' }}</dd>
+                    {% if a.documento_relacionado %}<dt class="col-5 fw-normal text-muted">Documento</dt><dd class="col-7 text-break">{{ a.documento_relacionado }}</dd>{% endif %}
                     <dt class="col-5 fw-normal text-muted">Registró</dt><dd class="col-7 text-break">{{ a.creado_por_nombre or '—' }}</dd>
                     <dt class="col-5 fw-normal text-muted">Registrada</dt><dd class="col-7">{{ a.fecha_creacion.strftime('%d/%m/%Y %H:%M') }}</dd>
                 </dl>

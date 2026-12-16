@@ -65,7 +65,8 @@
                     <input type="text" name="motivo" id="motivo" class="form-control" maxlength="200"{% if tipo == 'traslado' %} required{% endif %} value="{{ valores.get('motivo', '') }}" placeholder="{{ 'Ej: término de contrato' if tipo == 'devolucion' else 'Ej: cambio de puesto' }}">
                 </div>
                 {% if responsable %}
-                <div class="col-12" id="campoObservaciones">
+                {% include 'patrimonio/_acta_autoriza.html' %}
+                <div class="col-12" data-solo-acta>
                     <label class="form-label small fw-semibold mb-1" for="observaciones">Observaciones para el acta</label>
                     <textarea name="observaciones" id="observaciones" class="form-control" rows="2" maxlength="1000" placeholder="Accesorios, daños, faltantes">{{ valores.get('observaciones', '') }}</textarea>
                 </div>
@@ -89,10 +90,10 @@
         casillas.forEach(c => { c.checked = marcar; });
         todos.textContent = marcar ? 'Quitar todos' : 'Marcar todos';
     });
-    // En un traslado solo hay acta (y observaciones) si cambia la persona
+    // En un traslado solo hay acta, con quien autoriza y observaciones, si cambia la persona
     const persona = document.getElementById('trabajador');
     if (persona) {
-        const ajustar = () => document.getElementById('campoObservaciones').classList.toggle('d-none', !persona.value);
+        const ajustar = () => form.querySelectorAll('[data-solo-acta]').forEach(x => x.classList.toggle('d-none', !persona.value));
         persona.addEventListener('change', ajustar);
         ajustar();
     }

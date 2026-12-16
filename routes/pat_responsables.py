@@ -154,10 +154,29 @@ def _ubicaciones():
     return PatUbicacion.query.filter_by(activa=True).order_by(PatUbicacion.nombre, PatUbicacion.area).all()
 
 
+def _autorizan():
+    return PatTrabajador.query.filter_by(activo=True).order_by(PatTrabajador.nombre).all()
+
+
+def _leer_autorizacion(errores):
+    """Quién autoriza y el documento relacionado, opcionales. Devuelve los datos para el acta."""
+    datos = {'documento_relacionado': _texto('documento', 80)}
+    if datos['documento_relacionado'] is None:
+        errores.append('El documento relacionado admite hasta 80 caracteres.')
+    datos['documento_relacionado'] = datos['documento_relacionado'] or None
+    if request.form.get('autoriza'):
+        persona = db.session.get(PatTrabajador, request.form.get('autoriza', 0, type=int))
+        if persona is None or not persona.activo:
+            errores.append('La persona que autoriza no existe o está inactiva.')
+        else:
+            datos.update(autoriza_nombre=persona.nombre, autoriza_dni=persona.dni, autoriza_cargo=persona.cargo)
+    return datos
+
+
 def _mostrar_entrega(valores, bienes):
     return render_template(
         'patrimonio/entrega_form.html', valores=valores, bienes=[_resumen_bien(b) for b in bienes],
-        trabajadores=PatTrabajador.query.filter_by(activo=True).order_by(PatTrabajador.nombre).all(),
+        trabajadores=_autorizan(), autorizan=_autorizan(),
         ubicaciones=_ubicaciones(), hoy=date.today().isoformat(), max_bienes=MAX_BIENES_POR_ACTA,
         minimo=(date.today() - timedelta(days=DIAS_ATRAS_PERMITIDOS)).isoformat(),
     )
@@ -205,6 +224,7 @@ def nueva_entrega():
         errores.append(f'Un acta admite hasta {MAX_BIENES_POR_ACTA} bienes.')
         ids = ids[:MAX_BIENES_POR_ACTA]
     ubicacion, fecha, observaciones = _leer_comunes(errores)
+    autorizacion = _leer_autorizacion(errores)
 
     # Bloqueados hasta el commit: dos personas no entregan el mismo bien a la vez
     bienes = {b.id: b for b in PatBien.query.filter(PatBien.id.in_(ids)).with_for_update(of=PatBien).all()} if ids else {}
@@ -222,10 +242,11 @@ def nueva_entrega():
     acta = PatActa(numero=_siguiente_numero(), tipo='entrega', trabajador=trabajador, ubicacion=ubicacion,
                    fecha=fecha, observaciones=observaciones or None, trabajador_nombre=trabajador.nombre,
                    trabajador_dni=trabajador.dni, trabajador_cargo=trabajador.cargo, trabajador_area=trabajador.area,
-                   creado_por_id=g.usuario.id, creado_por_nombre=g.usuario.nombre_completo)
+                   creado_por_id=g.usuario.id, creado_por_nombre=g.usuario.nombre_completo, **autorizacion)
     db.session.add(acta)
     for orden, bien in enumerate(ordenados, 1):
-        acta.detalle.append(PatActaBien(bien=bien, orden=orden, condicion=bien.condicion))
+        acta.detalle.append(PatActaBien(bien=bien, orden=orden, condicion=bien.condicion, valor=bien.costo,
+                                        ubicacion=(ubicacion or bien.ubicacion).etiqueta))
         cambios = [{'campo': 'Responsable', 'antes': '', 'despues': trabajador.nombre},
                    {'campo': 'Situación', 'antes': bien.situacion_etiqueta, 'despues': 'Asignado'}]
         if ubicacion and ubicacion.id != bien.ubicacion_id:
@@ -263,7 +284,7 @@ def _mostrar_movimiento(tipo, bienes, marcados, valores):
             PatTrabajador.activo, PatTrabajador.id != responsable.id).order_by(PatTrabajador.nombre).all()
     return render_template(
         'patrimonio/movimiento_form.html', tipo=tipo, bienes=bienes, marcados=marcados, valores=valores,
-        responsable=responsable, trabajadores=trabajadores, condiciones=CONDICIONES, ubicaciones=_ubicaciones(),
+        responsable=responsable, trabajadores=trabajadores, autorizan=_autorizan(), condiciones=CONDICIONES, ubicaciones=_ubicaciones(),
         hoy=date.today().isoformat(), minimo=(date.today() - timedelta(days=DIAS_ATRAS_PERMITIDOS)).isoformat(),
     )
 
@@ -312,6 +333,7 @@ def movimiento(tipo):
     elif len(ids) > MAX_BIENES_POR_ACTA:
         errores.append(f'Un acta admite hasta {MAX_BIENES_POR_ACTA} bienes.')
     ubicacion, fecha, observaciones = _leer_comunes(errores)
+    autorizacion = _leer_autorizacion(errores)
     motivo = _texto('motivo', 200)
     if motivo is None:
         errores.append('El motivo admite hasta 200 caracteres.')
@@ -361,9 +383,10 @@ def movimiento(tipo):
         acta = PatActa(numero=_siguiente_numero(), tipo=tipo, trabajador=firmante, ubicacion=ubicacion, fecha=fecha,
                        motivo=motivo or None, observaciones=observaciones or None, trabajador_nombre=firmante.nombre,
                        trabajador_dni=firmante.dni, trabajador_cargo=firmante.cargo, trabajador_area=firmante.area,
-                       creado_por_id=g.usuario.id, creado_por_nombre=g.usuario.nombre_completo)
+                       creado_por_id=g.usuario.id, creado_por_nombre=g.usuario.nombre_completo, **autorizacion)
         if nuevo:
             acta.origen, acta.origen_nombre, acta.origen_dni = origen, origen.nombre, origen.dni
+            acta.origen_cargo = origen.cargo
         db.session.add(acta)
         detalle = f'Acta de {acta.tipo_etiqueta.lower()} N° {acta.numero_texto} del {fecha.strftime("%d/%m/%Y")}.'
     else:
@@ -374,7 +397,8 @@ def movimiento(tipo):
     for orden, bien in enumerate(bienes, 1):
         condicion, cambios = condiciones[bien.id], []
         if acta:
-            acta.detalle.append(PatActaBien(bien=bien, orden=orden, condicion=condicion))
+            acta.detalle.append(PatActaBien(bien=bien, orden=orden, condicion=condicion, valor=bien.costo,
+                                            ubicacion=(ubicacion or bien.ubicacion).etiqueta))
             cambios.append({'campo': 'Responsable', 'antes': origen.nombre, 'despues': nuevo.nombre if nuevo else ''})
             bien.responsable = nuevo
         if tipo == 'devolucion':

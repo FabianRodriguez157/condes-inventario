@@ -33,6 +33,7 @@
                         {% for u in ubicaciones %}<option value="{{ u.id }}"{% if valores.get('ubicacion')|string == u.id|string %} selected{% endif %}>{{ u.etiqueta }}</option>{% endfor %}
                     </select>
                 </div>
+                {% include 'patrimonio/_acta_autoriza.html' %}
                 <div class="col-12">
                     <label class="form-label small fw-semibold mb-1" for="observaciones">Observaciones</label>
                     <textarea name="observaciones" id="observaciones" class="form-control" rows="2" maxlength="1000" placeholder="Accesorios entregados, estado, etc. Saldrá en el acta.">{{ valores.get('observaciones', '') }}</textarea>

@@ -1,0 +1,12 @@
+{# Datos del formato de Logística que completan el acta: quién autoriza y documento relacionado #}
+<div class="col-12" data-solo-acta>
+    <label class="form-label small fw-semibold mb-1" for="autoriza">Autoriza</label>
+    <select name="autoriza" id="autoriza" class="form-select">
+        <option value="">Se llena a mano al firmar</option>
+        {% for t in autorizan %}<option value="{{ t.id }}"{% if valores.get('autoriza')|string == t.id|string %} selected{% endif %}>{{ t.nombre }}{% if t.cargo %} — {{ t.cargo }}{% endif %}</option>{% endfor %}
+    </select>
+</div>
+<div class="col-12" data-solo-acta>
+    <label class="form-label small fw-semibold mb-1" for="documento">Documento relacionado</label>
+    <input type="text" name="documento" id="documento" class="form-control" maxlength="80" value="{{ valores.get('documento', '') }}" placeholder="Ej: guía, memorando o correo">
+</div>
