@@ -111,11 +111,22 @@ class PatrimonioTest(unittest.TestCase):
                 c = self.cliente(rol)
                 self.assertEqual(c.get('/patrimonio').status_code, 200 if rol in permitidos else 403)
                 configura = rol in {'superadmin', 'administrador'}
-                self.assertEqual(c.get('/patrimonio/configuracion').status_code, 200 if configura else 403)
-                if not configura:
-                    for ruta in ('/categorias', '/ubicaciones', '/categorias/1/editar', '/categorias/1/estado',
-                                 '/ubicaciones/1/editar', '/ubicaciones/1/estado'):
-                        self.assertEqual(self.enviar(ruta, rol)[0], 403)
+                self.assertEqual(c.get('/patrimonio/configuracion').status_code, 200 if rol in permitidos else 403)
+                prohibidas = [] if configura else ['/ubicaciones', '/ubicaciones/1/editar', '/ubicaciones/1/estado',
+                                                   '/catalogos/cargo', '/catalogos/1/editar', '/catalogos/1/estado']
+                if rol not in permitidos:
+                    prohibidas += ['/categorias', '/categorias/1/editar', '/categorias/1/estado', '/configuracion/depreciacion']
+                for ruta in prohibidas:
+                    self.assertEqual(self.enviar(ruta, rol)[0], 403, ruta)
+
+    def test_logistica_configura_categorias_y_depreciacion(self):
+        html = self.cliente('logistica').get('/patrimonio/configuracion').get_data(as_text=True)
+        for texto in ('id="categorias"', 'id="depreciacion"', 'modalCategoria'):
+            self.assertIn(texto, html)
+        for texto in ('ubicaciones"', 'id="personal"', 'modalUbicacion', 'modalCatalogo', 'Sede Base'):
+            self.assertNotIn(texto, html)
+        self.assertIn('id="ubicaciones"', self.cliente('administrador').get('/patrimonio/configuracion').get_data(as_text=True))
+        self.assertIn('Se actualizó', self.enviar(f'/categorias/{self.com}/editar', 'logistica', nombre='Equipos de Cómputo', prefijo='COM')[1])
 
     def test_requiere_sesion_y_token(self):
         self.assertEqual(app.test_client().get('/patrimonio').status_code, 302)
@@ -133,7 +144,7 @@ class PatrimonioTest(unittest.TestCase):
         self.assertNotIn('href="/kardex"', patrimonio)
         self.assertIn('href="/kardex"', obra)
         self.assertNotIn('/patrimonio/configuracion', obra)
-        self.assertNotIn('/patrimonio/configuracion', self.cliente('logistica').get('/patrimonio').get_data(as_text=True))
+        self.assertIn('/patrimonio/configuracion', self.cliente('logistica').get('/patrimonio').get_data(as_text=True))
 
     def test_obra_sigue_funcionando(self):
         c = self.cliente('administrador')
@@ -2099,7 +2110,8 @@ class DepreciacionTest(InventarioTest):
         self.assertEqual(mes_siguiente(date(2025, 11, 1)), date(2025, 12, 1))
 
     def test_configuracion(self):
-        self.assertEqual(self.configurar('logistica', minimo='1')[0], 403)
+        self.assertEqual(self.configurar('residente', minimo='1')[0], 403)
+        self.assertIn('Se guardó', self.configurar('logistica', minimo='1')[1])
         for malo in ({f'tasa_{self.com}': '101'}, {f'tasa_{self.com}': '-1'}, {f'tasa_{self.com}': 'x'},
                      {f'tasa_{self.com}': 'nan'}, {'minimo': '-5'}):
             self.assertIn('No se guardó', self.configurar(**malo)[1])

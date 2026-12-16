@@ -35,7 +35,7 @@
 {% block content %}
 <div class="mb-4">
     <h2 class="fw-bold mb-0"><i class="bi bi-sliders text-acento me-2"></i>Configuración de Patrimonio</h2>
-    <p class="text-muted mb-0">Categorías y ubicaciones para registrar los bienes. Es independiente de la Gestión de Obra.</p>
+    <p class="text-muted mb-0">{{ 'Categorías, ubicaciones, personal y depreciación' if g.usuario.puede_elegir_inventario else 'Categorías y depreciación' }} de los bienes. Es independiente de la Gestión de Obra.</p>
 </div>
 
 <section id="categorias" class="card shadow-sm mb-4">
@@ -76,6 +76,7 @@
     </div>
 </section>
 
+{% if g.usuario.puede_elegir_inventario %}
 <section id="ubicaciones" class="card shadow-sm mb-4">
     <div class="card-header bg-dark text-white fw-semibold"><i class="bi bi-geo-alt me-2"></i>Ubicaciones</div>
     <div class="card-body">
@@ -143,6 +144,8 @@
     </div></div>
 </section>
 
+{% endif %}
+
 <section id="depreciacion" class="card shadow-sm mb-4">
     <div class="card-header bg-dark text-white fw-semibold"><i class="bi bi-graph-down-arrow me-2"></i>Depreciación</div>
     <form method="POST" action="{{ url_for('patrimonio.guardar_depreciacion') }}" class="card-body">
@@ -192,6 +195,7 @@
     </form></div>
 </div>
 
+{% if g.usuario.puede_elegir_inventario %}
 <div class="modal fade" id="modalCatalogo" tabindex="-1" aria-labelledby="tituloCatalogo" aria-hidden="true">
     <div class="modal-dialog"><form method="POST" class="modal-content">
         <div class="modal-header"><h5 class="modal-title" id="tituloCatalogo">Cambiar nombre</h5>
@@ -215,6 +219,7 @@
             <button type="submit" class="btn btn-dark">Guardar</button></div>
     </form></div>
 </div>
+{% endif %}
 {% endblock %}
 
 {% block scripts %}
@@ -242,6 +247,7 @@
         document.getElementById('avisoPrefijo').classList.toggle('d-none', !d.enUso);
     });
 
+    {% if g.usuario.puede_elegir_inventario %}
     document.getElementById('modalCatalogo').addEventListener('show.bs.modal', ev => {
         const d = ev.relatedTarget.dataset, f = ev.target.querySelector('form');
         f.action = d.url;
@@ -265,6 +271,7 @@
         obra.value = d.tipo === 'obra' ? d.nombre : '';
         ajustarTipo(f.elements.tipo);
     });
+    {% endif %}
 })();
 </script>
 {% endblock %}

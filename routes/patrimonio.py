@@ -990,8 +990,8 @@ def editar_bien(id):
 
 
 @patrimonio_bp.route('/configuracion')
-@solo_roles(*ROLES_SELECTOR)
 def configuracion():
+    """Categorías y depreciación para todo Patrimonio; ubicaciones, cargos y áreas solo para administradores."""
     return render_template(
         'patrimonio/configuracion.html',
         categorias=PatCategoria.query.order_by(PatCategoria.activa.desc(), PatCategoria.nombre).all(),
@@ -1005,7 +1005,6 @@ def configuracion():
 
 
 @patrimonio_bp.route('/configuracion/depreciacion', methods=['POST'])
-@solo_roles(*ROLES_SELECTOR)
 def guardar_depreciacion():
     """Tasa anual de cada categoría y costo mínimo. Una tasa vacía deja a esa categoría sin cálculo."""
     def numero(campo, maximo):
@@ -1063,7 +1062,6 @@ def _datos_categoria(propia_id=None):
 
 
 @patrimonio_bp.route('/categorias', methods=['POST'])
-@solo_roles(*ROLES_SELECTOR)
 def crear_categoria():
     datos = _datos_categoria()
     if datos:
@@ -1073,7 +1071,6 @@ def crear_categoria():
 
 
 @patrimonio_bp.route('/categorias/<int:id>/editar', methods=['POST'])
-@solo_roles(*ROLES_SELECTOR)
 def editar_categoria(id):
     categoria = db.get_or_404(PatCategoria, id)
     datos = _datos_categoria(propia_id=id)
@@ -1087,7 +1084,6 @@ def editar_categoria(id):
 
 
 @patrimonio_bp.route('/categorias/<int:id>/estado', methods=['POST'])
-@solo_roles(*ROLES_SELECTOR)
 def estado_categoria(id):
     categoria = db.get_or_404(PatCategoria, id)
     categoria.activa = not categoria.activa
