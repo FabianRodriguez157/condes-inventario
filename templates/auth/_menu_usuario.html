@@ -1,8 +1,11 @@
 {% if usuario_actual %}
 <li class="nav-item dropdown ms-lg-2 mt-2 mt-lg-0">
-    <a class="nav-link dropdown-toggle d-flex align-items-center gap-1" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">
-        <i class="bi bi-person-circle"></i>
-        <span>{{ usuario_actual.username }}</span>
+    <a class="nav-link dropdown-toggle d-flex align-items-center gap-2" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+        <i class="bi bi-person-circle fs-5"></i>
+        <span class="nombre-usuario lh-sm">
+            <span class="d-block">{{ usuario_actual.nombre_completo }}</span>
+            <small class="d-block">{{ usuario_actual.username }}</small>
+        </span>
     </a>
     <ul class="dropdown-menu dropdown-menu-end shadow">
         <li><h6 class="dropdown-header">{{ usuario_actual.nombre_completo }}<br><small class="text-muted">{{ usuario_actual.rol_etiqueta }}</small></h6></li>
