@@ -107,6 +107,8 @@ def panel():
         actas_pendientes=PatActa.query.filter(PatActa.firmada_id.is_(None)).count(),
         en_mantenimiento=activos.filter(PatBien.situacion == 'mantenimiento').count(),
         por_vencer=vencimientos_por_avisar().count(),
+        en_red=PatDetectado.query.filter_by(bien_id=None, descartado=False, origen=red.ORIGEN).count(),
+        en_ocs=PatDetectado.query.filter_by(bien_id=None, descartado=False, origen='ocs').count(),
         campanas=PatCampana.query.filter_by(abierta=True).order_by(PatCampana.id).all(),
     )
 

@@ -32,9 +32,9 @@
         <div class="card-body">
             <input type="hidden" name="id" value="{{ d.id }}">
             <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
-                <div class="small text-break"><span class="fw-bold">{{ d.nombre }}</span> <span class="text-muted">{% if t.ip and t.ip != d.nombre %}{{ t.ip }} · {% endif %}{{ d.id_externo }}{% if d.fabricante %} · {{ d.fabricante }}{% endif %}</span></div>
+                <div class="small text-break"><span class="fw-bold">{{ d.nombre }}</span> <span class="text-muted">{% if t.ip and t.ip != d.nombre %}{{ t.ip }} · {% endif %}{{ d.id_externo if t.macs else 'sin MAC' }}{% if d.fabricante %} · {{ d.fabricante }}{% endif %}{% if t.titulo %} · «{{ t.titulo }}»{% endif %}</span></div>
                 <div class="d-flex gap-2 flex-shrink-0">
-                    {% if t.ip %}<a href="http://{{ t.ip }}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-secondary py-0">Abrir</a>{% endif %}
+                    {% if t.ip %}<a href="{{ 'https' if 443 in (t.puertos or []) and 80 not in t.puertos else 'http' }}://{{ t.ip }}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-secondary py-0">Abrir</a>{% endif %}
                     {% if equipos|length > 1 %}<button type="button" class="btn btn-sm btn-outline-secondary py-0" data-quitar>Quitar</button>{% endif %}
                 </div>
             </div>

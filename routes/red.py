@@ -1,11 +1,12 @@
-"""Dispositivos descubiertos por IpDiscover de OCS: impresoras, cámaras, equipos de red... sin agente.
+"""Dispositivos descubiertos en la red: impresoras, cámaras, equipos de red... sin agente.
 
-OCS solo entrega IP, MAC, nombre de red y la última vez visto. Cada uno se reconoce por su MAC (la IP cambia)
-y entra a la bandeja «Red» de Patrimonio. El tipo es solo una sugerencia según el nombre y el fabricante.
+Llegan de dos sitios a la misma bandeja: el explorador propio (explorador.py) e IpDiscover de OCS. Cada uno se
+reconoce por su MAC, porque la IP cambia. Los que están detrás de un router no la muestran: esos van por su IP.
+El tipo es solo una sugerencia según el nombre, el fabricante y los servicios que tiene abiertos.
 """
 import ipaddress
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from models.insumo import db
 from models.patrimonio import PatDetectado
@@ -67,6 +68,11 @@ POR_FABRICANTE = (
     # HP fabrica computadoras, impresoras y switches: solo se sugiere la marca
     ('hewlett packard', '', 'HP'), ('hp inc', '', 'HP'),
 )
+# Servicio abierto -> tipo. Los primeros son tan propios que pesan más que el fabricante
+POR_PUERTO = (((9100, 515, 631), 'Impresora'), ((4370,), 'Control de acceso'), ((554, 37777), 'Cámara IP'),
+              ((8291,), 'Equipo de red'))
+POR_PUERTO_DEBIL = (((5060,), 'Teléfono IP'), ((3389, 445, 135), 'Computadora'))
+SIN_MAC = 'IP '  # comienzo de id_externo cuando no se conoce la MAC
 MAC_VIRTUAL = ('00:15:5D', '00:50:56', '00:0C:29', '08:00:27', '52:54:00', '02:42')
 
 
@@ -82,24 +88,33 @@ def es_virtual(mac):
     return mac.startswith(MAC_VIRTUAL)
 
 
+def tiene_mac(id_externo):
+    return not id_externo.startswith(SIN_MAC)
+
+
 def es_privada(mac):
     """MAC inventada por el propio equipo: casi siempre un celular, que la cambia por privacidad."""
-    return bool(int(mac[1], 16) & 2) and not es_virtual(mac)
+    return tiene_mac(mac) and bool(int(mac[1], 16) & 2) and not es_virtual(mac)
 
 
-def clasificar(nombre, marca_mac, mac):
+def clasificar(nombre, marca_mac, mac, puertos=(), titulo=''):
     """(tipo sugerido o None, marca sugerida)."""
+    def por_puerto(lista):
+        return next((t for numeros, t in lista if any(n in puertos for n in numeros)), '')
+
     tipo, marca = '', ''
-    for texto, t, m in POR_FABRICANTE:
-        if texto in marca_mac.lower() + ' ':
-            tipo, marca = t, m
+    for origen in (marca_mac, titulo):  # el título de su página sirve si el fabricante no dice nada
+        hallado = next(((t, m) for texto, t, m in POR_FABRICANTE
+                        if re.search(r'\b' + re.escape(texto), origen.lower() + ' ')), None)
+        if hallado:
+            tipo, marca = hallado
             break
     if es_virtual(mac):
         return 'Máquina virtual', ''
     for patron, t in POR_NOMBRE:
         if nombre and re.search(patron, nombre.lower()):
             return t, marca
-    return tipo or None, marca
+    return por_puerto(POR_PUERTO) or tipo or por_puerto(POR_PUERTO_DEBIL) or None, marca
 
 
 def _ip(valor):
@@ -114,6 +129,11 @@ def _fecha(valor):
         return datetime.strptime(str(valor)[:19].replace('T', ' '), '%Y-%m-%d %H:%M:%S')
     except ValueError:
         return None
+
+
+def fecha_corta(valor):
+    fecha = _fecha(valor)
+    return fecha.strftime('%d/%m/%Y %H:%M') if fecha else ''
 
 
 def leer_red():
@@ -145,6 +165,43 @@ def leer_red():
 def sincronizar_red():
     """Actualiza la bandeja. Devuelve (encontrados, nuevos). El llamador maneja ErrorOCS."""
     encontrados = leer_red()
+    nuevos = _guardar(encontrados)
+    db.session.commit()
+    return len(encontrados), nuevos
+
+
+def guardar_explorados(resultado):
+    """Pasa a la bandeja lo que encontró el explorador propio. Devuelve cuántos son nuevos."""
+    visto = _fecha(resultado.get('fecha')) or datetime.now()
+    equipos = [(e, _ip(e.get('ip')), normalizar_mac(e.get('mac'))) for e in resultado.get('equipos') or [] if isinstance(e, dict)]
+    ahora_con_mac = {SIN_MAC + ip: mac for _, ip, mac in equipos if ip and mac}
+    por_ip = {}
+    existentes = PatDetectado.query.filter_by(origen=ORIGEN).all()
+    conocidas = {d.id_externo for d in existentes}
+    for d in existentes:
+        mac = ahora_con_mac.get(d.id_externo)
+        if mac:  # antes solo se conocía por su IP
+            if mac not in conocidas:
+                d.id_externo = mac
+                conocidas.add(mac)
+            elif not d.bien_id:
+                db.session.delete(d)
+        elif tiene_mac(d.id_externo) and (d.ultimo_reporte or datetime.min) >= visto - timedelta(days=2):
+            por_ip[(d.datos or {}).get('ip')] = d.id_externo  # OCS sí pudo ver la MAC de esa dirección
+    db.session.flush()
+    encontrados = {}
+    for e, ip, mac in equipos:
+        if ip or mac:
+            encontrados.setdefault(mac or por_ip.get(ip) or SIN_MAC + ip, {
+                'ip': ip, 'red': _ip(e.get('red')), 'visto': visto, 'nombre': ocs._texto(e.get('nombre'), 120),
+                'puertos': [p for p in e.get('puertos') or [] if isinstance(p, int)], 'titulo': ocs._texto(e.get('titulo'), 80)})
+    nuevos = _guardar(encontrados)
+    db.session.commit()
+    return nuevos
+
+
+def _guardar(encontrados):
+    """Crea o actualiza cada dispositivo. Devuelve cuántos son nuevos; no confirma."""
     existentes = {d.id_externo: d for d in PatDetectado.query.filter_by(origen=ORIGEN)}
     nuevos = 0
     for mac, x in encontrados.items():
@@ -153,21 +210,32 @@ def sincronizar_red():
             d = PatDetectado(origen=ORIGEN, id_externo=mac)
             db.session.add(d)
             nuevos += 1
-        nombre_red = x['nombre'] or (d.datos or {}).get('nombre_red', '')  # el nombre no siempre se puede leer
-        marca_mac = fabricante(mac)
-        d.nombre = nombre_red or x['ip'] or mac
+        antes = d.datos or {}
+        reciente = not d.ultimo_reporte or bool(x['visto'] and x['visto'] >= d.ultimo_reporte)
+        ubicado = x if reciente else {**x, **antes}  # OCS puede traer una IP más vieja que la del explorador
+        # El nombre, los servicios y el título no siempre se pueden leer: se conserva lo último que se supo
+        nombre_red = (reciente and x['nombre']) or antes.get('nombre_red') or x['nombre']
+        puertos, titulo = x.get('puertos') or antes.get('puertos') or [], x.get('titulo') or antes.get('titulo') or ''
+        marca_mac = fabricante(mac) if tiene_mac(mac) else ''
+        d.nombre = nombre_red or ubicado['ip'] or mac
         d.fabricante = marca_mac or None
-        d.tipo, marca = clasificar(nombre_red, marca_mac, mac)
-        d.datos = {'ip': x['ip'], 'red': x['red'], 'macs': [mac], 'nombre_red': nombre_red, 'marca': marca}
-        d.ultimo_reporte = x['visto'] or d.ultimo_reporte
+        d.tipo, marca = clasificar(nombre_red, marca_mac, mac, puertos, titulo)
+        d.datos = {'ip': ubicado['ip'], 'red': ubicado['red'], 'macs': [mac] if tiene_mac(mac) else [],
+                   'nombre_red': nombre_red, 'marca': marca, 'puertos': puertos, 'titulo': titulo}
+        if reciente:
+            d.ultimo_reporte = x['visto'] or d.ultimo_reporte
         d.ultima_lectura = datetime.now()
-    db.session.commit()
-    return len(encontrados), nuevos
+    return nuevos
 
 
 def macs_con_agente():
-    """{mac: nombre} de las computadoras que ya reporta el agente de OCS."""
-    return {mac: d.nombre for d in PatDetectado.query.filter_by(origen='ocs') for mac in (d.datos or {}).get('macs', [])}
+    """{mac o «IP x.x.x.x»: nombre} de las computadoras que ya reporta el agente de OCS."""
+    claves = {}
+    for d in PatDetectado.query.filter_by(origen='ocs'):
+        datos = d.datos or {}
+        for clave in (*datos.get('macs', []), *([SIN_MAC + datos['ip']] if datos.get('ip') else [])):
+            claves[clave] = d.nombre
+    return claves
 
 
 def sugerencia(detectado, categorias):
@@ -175,7 +243,8 @@ def sugerencia(detectado, categorias):
     datos = detectado.datos or {}
     prefijo, nombre = TIPOS.get(detectado.tipo, ('', ''))
     categoria = next((c for c in categorias if c.prefijo == prefijo), None)
-    detalle = ['Descubierto en la red', f'IP {datos["ip"]}' if datos.get('ip') else '', f'MAC {detectado.id_externo}',
+    detalle = ['Descubierto en la red', f'IP {datos["ip"]}' if datos.get('ip') else '', f'MAC {detectado.id_externo}' if tiene_mac(detectado.id_externo) else '',
+               f'página «{datos["titulo"]}»' if datos.get('titulo') else '',
                f'nombre {datos["nombre_red"]}' if datos.get('nombre_red') else '']
     return {'nombre': nombre, 'marca': datos.get('marca') or '', 'modelo': '', 'serie': '',
             'categoria_id': str(categoria.id) if categoria else '', 'condicion': 'Bueno',

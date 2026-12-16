@@ -5,6 +5,7 @@ import re
 import secrets
 import tempfile
 import threading
+import time
 import unittest
 from datetime import datetime
 from unittest import mock
@@ -15,15 +16,17 @@ from decimal import Decimal
 _carpeta = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
 os.environ['DATABASE_URL'] = 'sqlite:///' + os.path.join(_carpeta.name, 'pruebas.db').replace('\\', '/')
 os.environ['COMPROBANTES_DIR'] = os.path.join(_carpeta.name, 'comprobantes')
+os.environ['EXPLORADOR_DIR'] = os.path.join(_carpeta.name, 'explorador')
 
 from openpyxl import load_workbook  # noqa: E402
 from PIL import Image  # noqa: E402
 
+import explorador  # noqa: E402
 from app import app  # noqa: E402
 from models.depreciacion import acumulada_al_mes, mes_siguiente  # noqa: E402
 from models.insumo import Catalogo, db  # noqa: E402
 from models.patrimonio import (  # noqa: E402
-    PatBaja, PatCampana, PatCampanaBien, PatCatalogo, PatDepreciacion, PatActa, PatActaBien, PatBien, PatCategoria, PatDetectado, PatDocumento, PatEtiqueta, PatEvento, PatMantenimiento, PatTrabajador, PatVencimiento, PatUbicacion, migrar_cargos_y_areas, migrar_eventos_de_alta)
+    PatBaja, PatRed, PatCampana, PatCampanaBien, PatCatalogo, PatDepreciacion, PatActa, PatActaBien, PatBien, PatCategoria, PatDetectado, PatDocumento, PatEtiqueta, PatEvento, PatMantenimiento, PatTrabajador, PatVencimiento, PatUbicacion, migrar_cargos_y_areas, migrar_eventos_de_alta)
 from models.usuario import ROLES_USUARIO, Usuario  # noqa: E402
 from routes import fabricantes, ocs, red  # noqa: E402
 from routes.compresion import comprimir_comprobantes, estado_almacenamiento  # noqa: E402
@@ -940,7 +943,7 @@ class RedTest(OcsTest):
         self.assertIn('00:50:56:00:00:04', self.red(mostrar='virtual'))
         for filtros, si, no in (({'red': '192.168.2.0'}, '192.168.2.5', '192.168.1.50'), ({'tipo': 'Impresora'}, 'BRN3C', '44:19:B6'),
                                 ({'visto': '30'}, '192.168.1.50', '192.168.2.5'), ({'q': '1.50 hikvision'}, '00:00:01', '00:00:05')):
-            html = self.red(**filtros).split('list-group-flush')[1]
+            html = self.red(**filtros).split('id="lote"')[1]
             self.assertIn(si, html)
             self.assertNotIn(no, html)
         self.assertIn('0 nuevos', self.sincronizar().split('En la red')[1])
@@ -970,7 +973,7 @@ class RedTest(OcsTest):
             self.assertEqual(b.detectado.id_externo, '44:19:B6:00:00:01')
             self.assertIn('IP 192.168.1.50 · MAC 44:19:B6:00:00:01', b.observaciones)
             bid = b.id
-        self.assertIn('Datos de red (OCS)', self.cliente('logistica').get(f'/patrimonio/bienes/{bid}').get_data(as_text=True))
+        self.assertIn('Datos de red', self.cliente('logistica').get(f'/patrimonio/bienes/{bid}').get_data(as_text=True))
         self.assertIn('ya se registró', self.enviar('/ocs/red/registrar', **datos)[1])
         self.assertIn('PAT-COM-0001', self.red(vista='vinculados'))
         # Sincronizar otra vez no toca el bien ni lo devuelve a la bandeja
@@ -1010,6 +1013,132 @@ class RedTest(OcsTest):
         self.assertEqual(red.clasificar('NPI3A4B5C', 'HP Inc.', '3C:52:82:00:00:01'), ('Impresora', 'HP'))
         self.assertEqual(red.clasificar('', 'HP Inc.', '3C:52:82:00:00:01'), (None, 'HP'))
         self.assertEqual(red.clasificar('DESKTOP-AB12', '', '00:11:22:00:00:06')[0], 'Computadora')
+
+
+class ExploradorTest(PatrimonioTest):
+    """Redes propias, sin OCS. El explorador se simula escribiendo sus archivos."""
+    DIR = os.environ['EXPLORADOR_DIR']
+
+    def setUp(self):
+        super().setUp()
+        os.makedirs(self.DIR, exist_ok=True)
+        for nombre in os.listdir(self.DIR):
+            os.remove(os.path.join(self.DIR, nombre))
+        with app.app_context():
+            PatRed.query.delete()
+            db.session.commit()
+        self.latir()
+
+    def latir(self, **cambios):
+        explorador.guardar_json('estado.json', {'latido': time.time(), 'trabajando': False, 'pedido': None,
+                                                'directas': ['192.168.1.0/24'], **cambios}, self.DIR)
+
+    def encargo(self):
+        return explorador.leer_json('redes.json', self.DIR)
+
+    def terminar(self, *equipos, dias=0, directa=True):
+        self.latir(pedido=self.encargo().get('pedido'))
+        explorador.guardar_json(f'resultado-{time.time_ns()}.json', {
+            'fecha': (datetime.now() - timedelta(days=dias)).strftime('%Y-%m-%d %H:%M:%S'),
+            'redes': [{'cidr': '192.168.1.0/24', 'directa': directa, 'equipos': len(equipos), 'sin_mac': 0}],
+            'equipos': [{'ip': ip, 'mac': mac, 'nombre': n, 'puertos': p, 'titulo': t, 'red': '192.168.1.0'}
+                        for ip, mac, n, p, t in equipos]}, self.DIR)
+
+    def ver(self, **filtros):
+        return self.cliente('logistica').get('/patrimonio/ocs/red', query_string=filtros).get_data(as_text=True)
+
+    def agregar(self, cidr, nombre='Oficina', rol='administrador'):
+        return self.enviar('/ocs/red/redes', rol, cidr=cidr, nombre=nombre)
+
+    def test_agregar_y_quitar_redes(self):
+        for mala, aviso in (('8.8.8.0/24', 'Solo se exploran redes internas'), ('hola', 'no es válida'),
+                            ('10.0.0.0/8', 'El tamaño debe ir'), ('127.0.0.0/24', 'Solo se exploran')):
+            self.assertIn(aviso, self.agregar(mala)[1])
+        self.assertIn('Ponle un nombre', self.agregar('192.168.1.0/24', nombre=' ')[1])
+        self.assertEqual(self.cliente('logistica').post('/patrimonio/ocs/red/redes', data={'_csrf': 't', 'cidr': '192.168.1.0/24', 'nombre': 'x'}).status_code, 403)
+        self.assertEqual(self.encargo(), {})
+        html = self.agregar('192.168.1.23')[1]  # una IP suelta se toma como su red
+        self.assertIn('192.168.1.0/24', html)
+        self.assertIn('Explorando', html)
+        self.assertEqual(self.encargo()['redes'], [{'cidr': '192.168.1.0/24', 'nombre': 'Oficina'}])
+        self.assertEqual(self.encargo()['pedido_redes'], ['192.168.1.0/24'])
+        self.agregar('192.168.9.0/24', 'Z')  # en cola: no se pierde ninguna de las dos
+        self.assertEqual(self.encargo()['pedido_redes'], ['192.168.1.0/24', '192.168.9.0/24'])
+        with app.app_context():
+            PatRed.query.filter_by(nombre='Z').delete()
+            db.session.commit()
+        self.assertIn('ya está incluida', self.agregar('192.168.0.0/22', 'Otra')[1])
+        with app.app_context():
+            rid = PatRed.query.one().id
+        self.assertIn('quitada', self.enviar(f'/ocs/red/redes/{rid}/quitar', 'administrador')[1])
+        self.assertEqual(self.encargo()['redes'], [])
+
+    def test_explorar_y_recibir(self):
+        self.assertIn('Agrega primero', self.enviar('/ocs/red/explorar', 'logistica')[1])
+        self.agregar('192.168.1.0/24')
+        self.assertIn('Ya hay una exploración', self.enviar('/ocs/red/explorar', 'logistica')[1])
+        self.terminar(('192.168.1.9', '00:11:22:00:00:01', '', [80, 9100], 'Equipo <b>X</b>'),
+                      ('192.168.1.10', '00:11:22:00:00:02', 'PC-CONTA', [445], ''), ('192.168.1.11', '', '', [80], 'Remoto'),
+                      ('no es ip', 'x', '', [], ''))
+        e = self.cliente('logistica').get('/patrimonio/ocs/red/estado').get_json()
+        self.assertFalse(e['trabajando'])
+        html = self.ver()
+        for texto in ('Impresora', 'Computadora', 'PC-CONTA', 'sin MAC', '«Remoto»', '&lt;b&gt;X', 'Oficina · 192.168.1.0 (3)'):
+            self.assertIn(texto, html)
+        self.assertIn('descubiertos en la red, sin registrar', self.cliente('logistica').get('/patrimonio').get_data(as_text=True))
+        antes = self.encargo()['pedido']
+        self.enviar('/ocs/red/explorar', 'logistica')
+        self.assertNotEqual(self.encargo()['pedido'], antes)
+        self.latir(latido=time.time() - 600)
+        self.assertIn('no está en marcha', self.ver())
+
+    def test_sin_mac_y_despues_con_mac(self):
+        self.agregar('192.168.1.0/24')
+        self.terminar(('192.168.1.11', '', '', [80], 'Remoto'), ('192.168.1.12', '', '', [80], ''))
+        self.ver()
+        bid = self.crear()
+        with app.app_context():
+            d = PatDetectado.query.filter_by(id_externo='IP 192.168.1.11').one()
+            d.bien_id = bid
+            db.session.commit()
+        self.terminar(('192.168.1.11', '00:11:22:00:00:11', '', [], ''), ('192.168.1.12', '00:11:22:00:00:12', '', [], ''))
+        self.ver()
+        with app.app_context():
+            self.assertEqual({d.id_externo: d.bien_id for d in PatDetectado.query}, {'00:11:22:00:00:11': bid, '00:11:22:00:00:12': None})
+            d = PatDetectado.query.filter_by(bien_id=bid).one()
+            self.assertEqual(d.datos['titulo'], 'Remoto')  # se conserva lo que ya se sabía
+        # Si luego otra vez no se ve la MAC, se reconoce por la IP reciente y no se duplica
+        self.terminar(('192.168.1.11', '', '', [], ''))
+        self.ver()
+        with app.app_context():
+            self.assertEqual(PatDetectado.query.count(), 2)
+
+    def test_archivos_danados(self):
+        self.agregar('192.168.1.0/24')
+        for texto in ('{', '[]', '{"equipos": ["x"], "redes": null}'):
+            with open(os.path.join(self.DIR, 'resultado-5.json'), 'w') as f:
+                f.write(texto)
+            self.assertIn('Oficina', self.ver())
+            self.assertEqual(explorador.resultados(self.DIR), [])
+
+    def test_servicio_atiende_una_vez(self):
+        hechas = []
+        with mock.patch.object(explorador, 'CARPETA', self.DIR), \
+                mock.patch.object(explorador, 'HORA_DIARIA', 24), \
+                mock.patch.object(explorador, 'explorar_red', side_effect=lambda cidr, avisar: hechas.append(cidr) or ({'cidr': cidr, 'equipos': 0}, [])):
+            s = explorador.Servicio()
+            self.assertFalse(s.revisar())
+            self.agregar('192.168.1.0/24')
+            self.assertTrue(s.revisar())
+            self.assertFalse(s.revisar())
+            self.assertFalse(explorador.Servicio().revisar())  # al reiniciar no repite
+            with mock.patch.object(explorador, 'HORA_DIARIA', 0):
+                self.assertTrue(s.revisar())
+                self.assertFalse(s.revisar())  # una sola vez al día
+        self.assertEqual(hechas, ['192.168.1.0/24'] * 2)
+        self.assertEqual(len(explorador.resultados(self.DIR)), 2)
+        self.assertIn('0 equipos', self.ver())
+        self.assertEqual(explorador.resultados(self.DIR), [])
 
 
 class BoletaCompartidaTest(PatrimonioTest):
@@ -1989,8 +2118,9 @@ class DepreciacionTest(InventarioTest):
 for _nombre in [n for n in vars(PatrimonioTest) if n.startswith('test_')]:
     setattr(OcsTest, _nombre, None)
     setattr(BoletaCompartidaTest, _nombre, None)
+    setattr(ExploradorTest, _nombre, None)
     setattr(EntregaTest, _nombre, None)
-for _clase in (DepreciacionTest, InventarioTest, MantenimientoTest, ReporteTest, MovimientoTest, BajaTest):  # primero las que heredan de otra
+for _clase in (DepreciacionTest, InventarioTest, MantenimientoTest, ReporteTest, MovimientoTest, BajaTest, RedTest):  # primero las que heredan de otra
     for _nombre in [n for n in dir(_clase.__mro__[1]) if n.startswith('test_') and n not in vars(_clase)]:
         setattr(_clase, _nombre, None)
 

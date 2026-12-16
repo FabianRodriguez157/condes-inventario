@@ -36,8 +36,10 @@ services:
       OCS_API_URL: ${OCS_API_URL:-}
       OCS_USUARIO: ${OCS_USUARIO:-}
       OCS_CLAVE: ${OCS_CLAVE:-}
+      EXPLORADOR_DIR: /app/explorador_datos
     volumes:
       - comprobantes_data:/app/comprobantes
+      - explorador_data:/app/explorador_datos
 
   # Compresión automática de las fotos de conformidad: espera 10 min tras arrancar
   # y luego comprime cada COMPRESION_INTERVALO_HORAS (48 h = cada 2 días) las fotos
@@ -87,6 +89,22 @@ services:
       sleep "$${OCS_INTERVALO_HORAS}h";
       done'
 
+  # Busca equipos en las redes que se agregan en Patrimonio -> Red. Usa la red del servidor porque las MAC
+  # no se ven desde la red de Docker. No recibe las claves del .env ni llega a la base: solo comparte una carpeta.
+  explorador:
+    build: .
+    container_name: condes_explorador
+    restart: unless-stopped
+    network_mode: host
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      EXPLORADOR_DIR: /app/explorador_datos
+      EXPLORADOR_HORA: ${EXPLORADOR_HORA:-10}
+    volumes:
+      - explorador_data:/app/explorador_datos
+    command: python explorador.py
+
   cloudflared:
     image: cloudflare/cloudflared:latest
     container_name: condes_cloudflared
@@ -99,3 +117,4 @@ services:
 volumes:
   postgres_data:
   comprobantes_data:
+  explorador_data:

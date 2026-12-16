@@ -11,8 +11,8 @@ from werkzeug.datastructures import MultiDict
 
 from models.insumo import db
 from models.patrimonio import (
-    CONDICIONES, PatBien, PatCategoria, PatDetectado, PatUbicacion, registrar_evento, siguiente_codigo_bien)
-from routes import ocs, red
+    CONDICIONES, PatBien, PatCategoria, PatDetectado, PatRed, PatUbicacion, registrar_evento, siguiente_codigo_bien)
+from routes import explorador_web, ocs, red
 from routes.fabricantes import hay_lista
 from routes.patrimonio import VISTAS_OCS, _leer_bien, _series_repetidas, patrimonio_bp
 
@@ -30,7 +30,7 @@ DIAS_VISTO = ('7', '30', '90')
 
 
 def _grupo(d, con_agente):
-    if d.id_externo in con_agente:
+    if d.id_externo in con_agente:  # en los que no tienen MAC, la clave es «IP ...»
         return 'agente'
     if red.es_virtual(d.id_externo) or d.tipo == 'Máquina virtual':
         return 'virtual'
@@ -42,6 +42,15 @@ def _orden_ip(d):
         return int(ipaddress.IPv4Address((d.datos or {}).get('ip') or ''))
     except ValueError:
         return 2 ** 32
+
+
+def _nombre_red(direccion, redes):
+    """Nombre que le puso el usuario a la red que contiene esa dirección."""
+    try:
+        ip = ipaddress.IPv4Address(direccion)
+    except ValueError:
+        return ''
+    return next((r.nombre for r in redes if ip in ipaddress.IPv4Network(r.cidr)), '')
 
 
 def _volver_red():
@@ -57,6 +66,9 @@ def bandeja_red():
     f = {k: ' '.join(request.args.get(k, '').split())[:120] for k in FILTROS_RED}
     vista = f['vista'] if f['vista'] in VISTAS_OCS else 'pendientes'
     mostrar = f['mostrar'] if f['mostrar'] in MOSTRAR else 'utiles' if vista == 'pendientes' else 'todos'
+    explorando = explorador_web.estado()
+    explorador_web.importar_resultados()
+    redes = PatRed.query.order_by(PatRed.nombre).all()
     con_agente = red.macs_con_agente()
     por_vista = {v: [] for v in VISTAS_OCS}
     for d in PatDetectado.query.filter_by(origen=red.ORIGEN):
@@ -68,7 +80,7 @@ def bandeja_red():
     base = [d for d in por_vista[vista] if mostrar == 'todos' or grupos[d.id] == mostrar]
     # Cada lista desplegable cuenta sobre lo que se está mostrando
     opciones = {
-        'red': sorted(Counter((d.datos or {}).get('red') or '' for d in base).items()),
+        'red': [(v, n, _nombre_red(v, redes)) for v, n in sorted(Counter((d.datos or {}).get('red') or '' for d in base).items())],
         'fabricante': sorted(Counter(d.fabricante or '' for d in base).items(), key=lambda x: (x[0] == '', x[0].lower())),
         'tipo': sorted(Counter(d.tipo or red.SIN_TIPO for d in base).items()),
     }
@@ -85,7 +97,7 @@ def bandeja_red():
     for palabra in f['q'].lower().split():
         equipos = [d for d in equipos if palabra in ' '.join(
             (d.nombre, d.id_externo, d.fabricante or '', d.tipo or '', (d.datos or {}).get('ip') or '',
-             d.bien.codigo if d.bien else '')).lower()]
+             (d.datos or {}).get('titulo') or '', d.bien.codigo if d.bien else '')).lower()]
     equipos.sort(key=_orden_ip)
     paginas = max(1, -(-len(equipos) // POR_PAGINA))
     pagina = min(max(request.args.get('pagina', 1, type=int), 1), paginas)
@@ -96,6 +108,8 @@ def bandeja_red():
         hay_filtros=any(f[k] for k in ('red', 'fabricante', 'tipo', 'visto', 'q')),
         filtros_activos={**{k: v for k, v in f.items() if v}, 'pagina': pagina}, con_agente=con_agente,
         hay_lista=hay_lista(), configurada=ocs.configurada(), ultima=ocs.ultima_sincronizacion(), max_lote=MAX_LOTE,
+        redes=redes, explorador=explorando, ultimos=explorador_web.ultimos(),
+        sugeridas=[s for s in explorando['directas'] if s not in {r.cidr for r in redes}],
         sin_tipo=red.SIN_TIPO, dias_visto=DIAS_VISTO, limite=ocs.sin_reporte_desde())
 
 

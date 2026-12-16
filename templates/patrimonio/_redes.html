@@ -1,0 +1,68 @@
+{# Usa: redes, explorador, resultado, ultimos {cidr: resumen}, sugeridas #}
+{% set admin = g.usuario.puede_elegir_inventario %}
+<div class="card shadow-sm mb-3" id="redes">
+    <div class="card-header bg-dark text-white fw-semibold d-flex justify-content-between align-items-center gap-2">
+        <span><i class="bi bi-diagram-3 me-2"></i>Redes que explora el sistema</span>
+        {% if redes %}
+        <form method="POST" action="{{ url_for('patrimonio.explorar') }}">
+            <button type="submit" class="btn btn-sm btn-light" {{ 'disabled' if explorador.trabajando or not explorador.activo }}><i class="bi bi-radar me-1"></i>Explorar ahora</button>
+        </form>
+        {% endif %}
+    </div>
+    {% if explorador.trabajando %}
+    <div class="card-body py-2 border-bottom small" id="avance" role="status"><span class="spinner-border spinner-border-sm me-2"></span>Explorando<span id="detalle">{{ ': ' ~ explorador.detalle if explorador.detalle else '…' }}</span></div>
+    {% elif not explorador.activo %}
+    <div class="card-body py-2 border-bottom small text-danger"><i class="bi bi-exclamation-triangle me-1"></i>El explorador no está en marcha. En el servidor, revisa el contenedor <code>condes_explorador</code>.</div>
+    {% endif %}
+    {% if redes %}
+    <ul class="list-group list-group-flush">
+        {% for r in redes %}{% set u = ultimos.get(r.cidr) %}
+        <li class="list-group-item d-flex justify-content-between align-items-center gap-2">
+            <div class="small">
+                <span class="fw-bold">{{ r.nombre }}</span> <span class="text-muted">{{ r.cidr }}</span><br>
+                {% if not u %}<span class="text-muted">Sin explorar todavía</span>
+                {% elif u.error %}<span class="text-danger">{{ u.error }}</span>
+                {% else %}<span class="text-muted">{{ u.equipos }} {{ 'equipo' if u.equipos == 1 else 'equipos' }} · {{ u.fecha }}</span>
+                {% if not u.equipos and not u.directa %}<br><span class="text-danger">El servidor no llega a esta red. Falta una ruta o un permiso en el router o firewall.</span>
+                {% elif not u.directa %}<br><span class="text-muted">Está detrás de un router: {{ u.sin_mac }} sin MAC, se reconocen por su IP.</span>{% endif %}
+                {% endif %}
+            </div>
+            <div class="d-flex gap-2 flex-shrink-0">
+                <form method="POST" action="{{ url_for('patrimonio.explorar') }}">
+                    <input type="hidden" name="cidr" value="{{ r.cidr }}">
+                    <button type="submit" class="btn btn-sm btn-outline-dark" aria-label="Explorar {{ r.nombre }}" title="Explorar solo esta red" {{ 'disabled' if explorador.trabajando or not explorador.activo }}><i class="bi bi-arrow-repeat"></i></button>
+                </form>
+                {% if admin %}
+                <form method="POST" action="{{ url_for('patrimonio.quitar_red', id=r.id) }}" data-confirmar="¿Dejar de explorar «{{ r.nombre }}»? Lo que ya se encontró se conserva.">
+                    <button type="submit" class="btn btn-sm btn-outline-secondary" aria-label="Quitar {{ r.nombre }}" title="Quitar"><i class="bi bi-x-lg"></i></button>
+                </form>
+                {% endif %}
+            </div>
+        </li>
+        {% endfor %}
+    </ul>
+    {% endif %}
+    {% if admin %}
+    <div class="card-body{{ ' border-top' if redes }}">
+        <form method="POST" action="{{ url_for('patrimonio.agregar_red') }}" class="row g-2 align-items-end" id="nuevaRed">
+            <div class="col-12 col-md-5">
+                <label class="form-label small fw-semibold mb-1" for="redNombre">Nombre de la red</label>
+                <input type="text" name="nombre" id="redNombre" class="form-control form-control-sm" maxlength="80" placeholder="Ej: Oficina principal" autocomplete="off" required>
+            </div>
+            <div class="col-12 col-md-5">
+                <label class="form-label small fw-semibold mb-1" for="redCidr">Dirección</label>
+                <input type="text" name="cidr" id="redCidr" class="form-control form-control-sm" maxlength="18" placeholder="Ej: 192.168.1.0/24" autocomplete="off" required>
+            </div>
+            <div class="col-12 col-md-2"><button type="submit" class="btn btn-sm btn-dark w-100"><i class="bi bi-plus-lg me-1"></i>Agregar</button></div>
+        </form>
+        {% if sugeridas %}
+        <div class="small mt-2">El servidor está conectado a:
+            {% for s in sugeridas %}<button type="button" class="btn btn-sm btn-outline-dark py-0" data-cidr="{{ s }}">{{ s }}</button> {% endfor %}
+        </div>
+        {% endif %}
+        <div class="form-text">Para saber la de otra red, mira la IP de cualquier equipo de ahí: si es 192.168.5.23, escribe 192.168.5.0/24. Se explora sola una vez al día.</div>
+    </div>
+    {% elif not redes %}
+    <div class="card-body small text-muted">Todavía no hay redes. Las agrega un administrador.</div>
+    {% endif %}
+</div>

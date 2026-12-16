@@ -144,7 +144,16 @@ cd ~/condes-inventario && git pull && docker compose up -d --build
 | Uso de disco de Docker | `docker system df` |
 | Puertos ocupados en el host | `sudo ss -tlnp` |
 | Sincronizar OCS a mano | `docker compose exec web flask --app app sincronizar-ocs` |
+| Ver qué encontró el explorador de red | `docker logs --tail=20 condes_explorador` |
 | Ver la última sincronización con OCS | `docker logs --tail=20 condes_sincronizador` |
+
+### 3.3.1 Explorador de red
+
+El contenedor `condes_explorador` busca equipos en las redes que un administrador agrega en **Patrimonio → Red**. Lo hace al presionar «Explorar ahora» y una vez al día (`EXPLORADOR_HORA`, 10 por defecto). No necesita OCS ni abre puertos.
+
+- Usa la red del servidor (`network_mode: host`), porque las MAC solo se ven desde la misma red. No recibe las claves del `.env` ni tiene acceso a la base.
+- Solo lee y solo acepta redes internas. Envía ping y consultas de nombre, mira 16 puertos comunes y el título de la página del equipo. No prueba contraseñas. Un antivirus o firewall puede avisar de un «escaneo» desde la IP del servidor: es esto.
+- **Otra red o sede:** el servidor debe llegar a ella por el router o por VPN. Para comprobarlo: `ping <IP de un equipo de esa red>`. Los equipos detrás de un router suelen verse sin MAC y se reconocen por su IP.
 
 ### 3.4 Conectar Patrimonio con OCS Inventory
 

@@ -61,7 +61,7 @@ TIPOS_EVENTO = {
     'edicion': ('Datos modificados', 'bi-pencil'),
     'foto': ('Foto agregada', 'bi-camera'),
     'compra': ('Comprobante de compra agregado', 'bi-file-earmark-text'),
-    'ocs': ('Vinculado con OCS', 'bi-pc-display'),
+    'ocs': ('Vinculado con un equipo detectado', 'bi-pc-display'),
     'ocs_desvinculo': ('Desvinculado de OCS', 'bi-x-circle'),
     'hardware': ('Cambio de hardware detectado', 'bi-cpu'),
     'entrega': ('Entregado a un responsable', 'bi-person-check'),
@@ -300,6 +300,15 @@ class PatDetectado(db.Model):
 
 
 # Campo del trabajador -> (cómo se nombra uno, título de la lista)
+class PatRed(db.Model):
+    """Red interna que explora el propio sistema en busca de equipos."""
+    __tablename__ = 'pat_redes'
+
+    id = db.Column(db.Integer, primary_key=True)
+    nombre = db.Column(db.String(80), nullable=False)
+    cidr = db.Column(db.String(18), nullable=False, unique=True)  # 192.168.1.0/24
+
+
 TIPOS_CATALOGO = {'cargo': ('un cargo', 'Cargos'), 'area': ('un área', 'Áreas')}
 
 

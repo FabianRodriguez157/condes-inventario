@@ -29,6 +29,7 @@ import routes.pat_inventario  # noqa: E402,F401
 import routes.pat_mantenimiento  # noqa: E402,F401
 import routes.pat_reportes  # noqa: E402,F401
 import routes.pat_trabajadores  # noqa: E402,F401  (ídem)
+import routes.explorador_web  # noqa: E402,F401  (ídem)
 import routes.pat_red  # noqa: E402,F401  (ídem)
 import routes.pat_responsables  # noqa: E402,F401  (agrega sus rutas al blueprint de Patrimonio)
 from routes.reports import reports_bp

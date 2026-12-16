@@ -34,6 +34,9 @@ class Config:
     OCS_USUARIO = os.environ.get('OCS_USUARIO', '').strip()
     OCS_CLAVE = os.environ.get('OCS_CLAVE', '')
 
+    # Carpeta compartida con el explorador de red (explorador.py)
+    EXPLORADOR_DIR = os.environ.get('EXPLORADOR_DIR', '').strip()
+
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = 'Lax'
     # Activar en producción detrás de HTTPS (Cloudflare Tunnel)
