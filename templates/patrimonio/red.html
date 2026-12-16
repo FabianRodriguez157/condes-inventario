@@ -1,0 +1,175 @@
+{% extends "patrimonio/base.html" %}
+{% block title %}Descubiertos en la red | Sistema de Inventario{% endblock %}
+
+{% macro ocultos() %}{% for k, v in filtros_activos.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}{% endmacro %}
+{% macro enlace(n) %}{{ url_for('patrimonio.bandeja_red', **dict(filtros_activos, pagina=n)) }}{% endmacro %}
+
+{% block content %}
+<div class="cabecera-pagina d-flex justify-content-between align-items-center gap-2 mb-3">
+    <div>
+        <h2 class="fw-bold mb-0"><i class="bi bi-router text-acento me-2"></i>Descubiertos en la red</h2>
+        <p class="text-muted mb-0">Lo que encuentra IpDiscover de OCS: impresoras, cámaras, equipos de red y otros sin agente.</p>
+    </div>
+    {% if configurada %}
+    <form method="POST" action="{{ url_for('patrimonio.sincronizar_ocs') }}" class="acciones" id="formSincronizar">
+        <input type="hidden" name="desde" value="red">
+        <button type="submit" class="btn btn-dark"><i class="bi bi-arrow-repeat me-1"></i>Sincronizar ahora</button>
+    </form>
+    {% endif %}
+</div>
+{% set seccion = 'red' %}{% include "patrimonio/_ocs_tabs.html" %}
+
+{% if not configurada %}<div class="alert alert-warning shadow-sm">OCS todavía no está conectado. Mira los pasos en la pestaña «Computadoras».</div>
+{% elif ultima %}<div class="small text-muted mb-3">Última sincronización: {{ ultima.fecha }}.
+    {% if ultima.red_error %}<span class="text-danger">No se pudo leer la red: {{ ultima.red_error }}</span>{% elif ultima.error %}<span class="text-danger">{{ ultima.error }}</span>{% elif ultima.red_total is defined %}OCS conoce {{ ultima.red_total }} dispositivos en la red.{% endif %}</div>
+{% endif %}
+
+<ul class="nav nav-tabs mb-0">
+    {% for clave, nombre in vistas.items() %}
+    <li class="nav-item"><a class="nav-link {{ 'active fw-semibold' if vista == clave }}" href="{{ url_for('patrimonio.bandeja_red', vista=clave) }}">{{ nombre }} <span class="badge text-bg-secondary">{{ cuentas[clave] }}</span></a></li>
+    {% endfor %}
+</ul>
+<div class="card shadow-sm border-top-0 rounded-top-0">
+    <form method="GET" class="card-body border-bottom" id="filtros">
+        <input type="hidden" name="vista" value="{{ vista }}">
+        <div class="row g-2 align-items-end">
+            <div class="col-12 col-md-6 col-xl-3">
+                <label class="form-label small fw-semibold mb-1" for="mostrar">Mostrar</label>
+                <select name="mostrar" id="mostrar" class="form-select form-select-sm">
+                    {% for k, n in mostrar_opciones.items() %}<option value="{{ k }}"{% if k == mostrar %} selected{% endif %}>{{ n }} ({{ cuentas_mostrar[k] }})</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-6 col-md-3 col-xl-2">
+                <label class="form-label small fw-semibold mb-1" for="red">Red</label>
+                <select name="red" id="red" class="form-select form-select-sm"><option value="">Todas</option>
+                    {% for v, n in opciones.red if v %}<option value="{{ v }}"{% if v == f.red %} selected{% endif %}>{{ v }} ({{ n }})</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-6 col-md-3 col-xl-2">
+                <label class="form-label small fw-semibold mb-1" for="tipo">Tipo probable</label>
+                <select name="tipo" id="tipo" class="form-select form-select-sm"><option value="">Todos</option>
+                    {% for v, n in opciones.tipo %}<option value="{{ v }}"{% if v == f.tipo %} selected{% endif %}>{{ v }} ({{ n }})</option>{% endfor %}
+                </select>
+            </div>
+            {% if hay_lista %}
+            <div class="col-6 col-md-4 col-xl-2">
+                <label class="form-label small fw-semibold mb-1" for="fabricante">Fabricante</label>
+                <select name="fabricante" id="fabricante" class="form-select form-select-sm"><option value="">Todos</option>
+                    {% for v, n in opciones.fabricante %}<option value="{{ v or '-' }}"{% if (v or '-') == f.fabricante %} selected{% endif %}>{{ v or 'Desconocido' }} ({{ n }})</option>{% endfor %}
+                </select>
+            </div>
+            {% endif %}
+            <div class="col-6 col-md-4 col-xl-2">
+                <label class="form-label small fw-semibold mb-1" for="visto">Visto</label>
+                <select name="visto" id="visto" class="form-select form-select-sm"><option value="">Siempre</option>
+                    {% for n in dias_visto %}<option value="{{ n }}"{% if n == f.visto %} selected{% endif %}>{{ n }} días</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-12 col-md-4 col-xl-3">
+                <label class="form-label small fw-semibold mb-1" for="q">Buscar</label>
+                <div class="input-group input-group-sm">
+                    <input type="search" name="q" id="q" class="form-control" maxlength="120" value="{{ f.q }}" placeholder="IP, MAC o nombre">
+                    <button type="submit" class="btn btn-outline-dark" aria-label="Buscar"><i class="bi bi-search"></i></button>
+                </div>
+            </div>
+        </div>
+        {% if hay_filtros %}<a href="{{ url_for('patrimonio.bandeja_red', vista=vista, mostrar=mostrar) }}" class="small d-inline-block mt-2">Quitar filtros</a>{% endif %}
+    </form>
+
+    {% if not equipos %}
+    <div class="card-body text-muted text-center py-5">{{ 'Ningún dispositivo coincide con estos filtros.' if cuentas[vista] else 'No hay dispositivos aquí.' }}</div>
+    {% else %}
+    {% if vista != 'vinculados' %}
+    <form method="POST" action="{{ url_for('patrimonio.descartar_red') }}" id="lote" class="d-flex flex-wrap align-items-center gap-2 px-3 py-2 border-bottom">
+        {{ ocultos() }}
+        <div class="form-check mb-0 me-auto">
+            <input type="checkbox" class="form-check-input" id="todos">
+            <label class="form-check-label small" for="todos">Marcar los {{ equipos|length }} de esta página <span id="marcados" class="fw-semibold"></span></label>
+        </div>
+        {% if vista == 'pendientes' %}
+        <button type="submit" formaction="{{ url_for('patrimonio.registrar_red') }}" class="btn btn-sm btn-dark" data-lote disabled><i class="bi bi-plus-lg me-1"></i>Registrar marcados</button>
+        <button type="submit" class="btn btn-sm btn-outline-secondary" data-lote disabled>Descartar marcados</button>
+        {% else %}
+        <button type="submit" name="accion" value="restaurar" class="btn btn-sm btn-outline-dark" data-lote disabled>Volver a «Por registrar»</button>
+        {% endif %}
+    </form>
+    {% endif %}
+    <div class="list-group list-group-flush">
+        {% for d in equipos %}{% set t = d.datos or {} %}
+        <div class="list-group-item py-2 d-flex gap-2">
+            {% if vista != 'vinculados' %}<input type="checkbox" class="form-check-input flex-shrink-0 mt-1" form="lote" name="id" value="{{ d.id }}" aria-label="Marcar {{ d.nombre }}">{% endif %}
+            <div class="flex-grow-1 d-flex flex-column flex-lg-row justify-content-between gap-2" style="min-width: 0;">
+                <div class="text-break">
+                    <div><span class="fw-bold">{{ d.nombre }}</span>
+                        {% if d.tipo %}<span class="badge text-bg-light border ms-1">{{ d.tipo }}</span>{% endif %}
+                        {% if d.bien %}<a href="{{ url_for('patrimonio.ver_bien', id=d.bien_id) }}" class="badge text-bg-success text-decoration-none ms-1">{{ d.bien.codigo }}</a>{% endif %}
+                        {% if d.id_externo in con_agente %}<span class="badge text-bg-info ms-1">Con agente: {{ con_agente[d.id_externo] }}</span>{% endif %}
+                    </div>
+                    <div class="small text-muted">
+                        {% if t.ip and t.ip != d.nombre %}{{ t.ip }} · {% endif %}{{ d.id_externo }}{% if d.fabricante %} · {{ d.fabricante }}{% endif %}
+                        · <span class="{{ 'text-danger' if d.ultimo_reporte and d.ultimo_reporte < limite }}">visto {{ d.ultimo_reporte.strftime('%d/%m/%Y') if d.ultimo_reporte else '—' }}</span>
+                    </div>
+                </div>
+                <div class="d-flex flex-wrap align-items-start gap-2 flex-shrink-0">
+                    {% if t.ip %}<a href="http://{{ t.ip }}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-secondary" title="Abre la página del propio equipo, si tiene. Sirve para saber qué es."><i class="bi bi-box-arrow-up-right me-1"></i>Abrir</a>{% endif %}
+                    {% if vista == 'pendientes' %}
+                    <a href="{{ url_for('patrimonio.nuevo_bien', detectado=d.id) }}" class="btn btn-sm btn-outline-dark">Registrar</a>
+                    <button type="button" class="btn btn-sm btn-outline-dark" data-bs-toggle="collapse" data-bs-target="#v{{ d.id }}" aria-expanded="false" aria-controls="v{{ d.id }}">Vincular</button>
+                    <form method="POST" action="{{ url_for('patrimonio.vincular_ocs', id=d.id) }}" class="collapse w-100" id="v{{ d.id }}">
+                        {{ ocultos() }}
+                        <div class="input-group input-group-sm">
+                            <input type="text" name="codigo" class="form-control" placeholder="Ej: PAT-RED-0001" aria-label="Código del bien ya registrado" required>
+                            <button type="submit" class="btn btn-dark">Vincular</button>
+                        </div>
+                    </form>
+                    {% elif vista == 'vinculados' %}
+                    <form method="POST" action="{{ url_for('patrimonio.desvincular_ocs', id=d.id) }}" data-confirmar="¿Separar «{{ d.nombre }}» de {{ d.bien.codigo }}? Volverá a «Por registrar».">
+                        <button type="submit" class="btn btn-sm btn-outline-secondary">Desvincular</button>
+                    </form>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+    {% endif %}
+</div>
+
+{% if paginas > 1 %}
+<nav class="d-flex justify-content-center align-items-center gap-3 mt-3" aria-label="Páginas">
+    <a class="btn btn-outline-dark btn-sm{% if pagina == 1 %} disabled{% endif %}" href="{{ enlace(pagina - 1) }}"><i class="bi bi-chevron-left"></i> Anterior</a>
+    <span class="small text-muted">Página {{ pagina }} de {{ paginas }} · {{ total }} dispositivos</span>
+    <a class="btn btn-outline-dark btn-sm{% if pagina == paginas %} disabled{% endif %}" href="{{ enlace(pagina + 1) }}">Siguiente <i class="bi bi-chevron-right"></i></a>
+</nav>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+    document.querySelectorAll('form[data-confirmar]').forEach(f => f.addEventListener('submit', ev => {
+        if (!confirm(f.dataset.confirmar)) ev.preventDefault();
+    }));
+    document.querySelectorAll('#filtros select').forEach(s => s.addEventListener('change', () => s.form.submit()));
+    const sincronizar = document.getElementById('formSincronizar');
+    if (sincronizar) sincronizar.addEventListener('submit', () => {
+        const b = sincronizar.querySelector('button');
+        b.disabled = true;
+        b.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Leyendo OCS…';
+    });
+    const todos = document.getElementById('todos');
+    if (!todos) return;
+    const casillas = [...document.querySelectorAll('input[name=id][form=lote]')];
+    function contar() {
+        const n = casillas.filter(c => c.checked).length;
+        todos.checked = n === casillas.length;
+        todos.indeterminate = n > 0 && n < casillas.length;
+        document.getElementById('marcados').textContent = n ? `· ${n} marcados` : '';
+        document.querySelectorAll('[data-lote]').forEach(b => { b.disabled = !n; });
+    }
+    todos.addEventListener('change', () => { casillas.forEach(c => { c.checked = todos.checked; }); contar(); });
+    casillas.forEach(c => c.addEventListener('change', contar));
+    window.addEventListener('pageshow', contar);  // al volver atrás, el navegador conserva las marcas
+})();
+</script>
+{% endblock %}

@@ -44,6 +44,8 @@ def registrar_comandos(app):
         else:
             click.echo(f"[{r['fecha']}] OCS: {r['en_ocs']} equipos | leídos: {r['leidos']} | nuevos: {r['nuevos']} | "
                        f"vinculados: {r['vinculados']} | cambios de hardware: {r['cambios']} | errores: {r['errores']}")
+            click.echo(f"    Red: error: {r['red_error']}" if r['red_error'] else
+                       f"    Red: {r['red_total']} dispositivos | nuevos: {r['red_nuevos']}")
 
     @app.cli.command('crear-usuario')
     @click.argument('username')

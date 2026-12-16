@@ -14,6 +14,8 @@
     {% endif %}
 </div>
 
+{% set seccion = 'computadoras' %}{% include "patrimonio/_ocs_tabs.html" %}
+
 {% if not configurada %}
 <div class="alert alert-warning shadow-sm">
     <strong>OCS todavía no está conectado.</strong> En el <code>.env</code> del servidor falta <code>OCS_API_URL</code>,

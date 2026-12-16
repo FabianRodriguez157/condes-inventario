@@ -1,0 +1,94 @@
+{% extends "patrimonio/base.html" %}
+{% block title %}Registrar dispositivos | Sistema de Inventario{% endblock %}
+
+{% macro lista_ubicaciones(elegida='') %}{% for u in ubicaciones %}<option value="{{ u.id }}"{% if u.id|string == elegida|string %} selected{% endif %}>{{ u.etiqueta }}</option>{% endfor %}{% endmacro %}
+
+{% block content %}
+<a href="{{ url_for('patrimonio.bandeja_red', **filtros_activos) }}" class="small text-decoration-none"><i class="bi bi-arrow-left me-1"></i>Descubiertos en la red</a>
+<div class="mt-2 mb-3">
+    <h2 class="fw-bold mb-0"><i class="bi bi-plus-square text-acento me-2"></i>Registrar dispositivos (<span id="cuantos">{{ equipos|length }}</span>)</h2>
+    <p class="text-muted mb-0">Los nombres y marcas son sugerencias: corrígelos. La red no entrega el modelo ni la serie; cópialos de la etiqueta del equipo.</p>
+</div>
+
+{% if not ubicaciones or not categorias %}
+<div class="alert alert-warning shadow-sm">Antes hace falta al menos una categoría y una ubicación activas.</div>
+{% else %}
+<form method="POST" action="{{ url_for('patrimonio.registrar_red') }}" id="formLote">
+    <input type="hidden" name="accion" value="guardar">
+    {% for k, v in filtros_activos.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+
+    {% if equipos|length > 1 %}
+    <div class="card shadow-sm mb-3"><div class="card-body py-2">
+        <div class="row g-2 align-items-center">
+            <div class="col-12 col-lg-auto small fw-semibold">Poner lo mismo en todos:</div>
+            <div class="col-12 col-sm-6 col-lg-4"><select class="form-select form-select-sm" data-para-todos="ubicacion_id" aria-label="Ubicación para todos"><option value="">Ubicación…</option>{{ lista_ubicaciones() }}</select></div>
+            <div class="col-12 col-sm-6 col-lg-4"><select class="form-select form-select-sm" data-para-todos="categoria_id" aria-label="Categoría para todos"><option value="">Categoría…</option>{% for c in categorias %}<option value="{{ c.id }}">{{ c.nombre }}</option>{% endfor %}</select></div>
+        </div>
+    </div></div>
+    {% endif %}
+
+    {% for d in equipos %}{% set v = valores[d.id] %}{% set t = d.datos or {} %}
+    <div class="card shadow-sm mb-3" data-equipo>
+        <div class="card-body">
+            <input type="hidden" name="id" value="{{ d.id }}">
+            <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                <div class="small text-break"><span class="fw-bold">{{ d.nombre }}</span> <span class="text-muted">{% if t.ip and t.ip != d.nombre %}{{ t.ip }} · {% endif %}{{ d.id_externo }}{% if d.fabricante %} · {{ d.fabricante }}{% endif %}</span></div>
+                <div class="d-flex gap-2 flex-shrink-0">
+                    {% if t.ip %}<a href="http://{{ t.ip }}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-secondary py-0">Abrir</a>{% endif %}
+                    {% if equipos|length > 1 %}<button type="button" class="btn btn-sm btn-outline-secondary py-0" data-quitar>Quitar</button>{% endif %}
+                </div>
+            </div>
+            <div class="row g-2">
+                {% for campo, etiqueta, maximo, ancho in (('nombre', 'Nombre', 120, 'col-12 col-md-6 col-lg-3'), ('marca', 'Marca', 80, 'col-6 col-md-3 col-lg-2'), ('modelo', 'Modelo', 80, 'col-6 col-md-3 col-lg-2'), ('serie', 'Número de serie', 80, 'col-12 col-md-6 col-lg-3')) %}
+                <div class="{{ ancho }}">
+                    <label class="form-label small fw-semibold mb-1" for="{{ campo }}_{{ d.id }}">{{ etiqueta }}{% if campo == 'nombre' %} <span class="text-danger">*</span>{% endif %}</label>
+                    <input type="text" name="{{ campo }}_{{ d.id }}" id="{{ campo }}_{{ d.id }}" class="form-control form-control-sm" maxlength="{{ maximo }}" autocomplete="off" value="{{ v[campo] }}"{% if campo == 'nombre' %} required{% endif %}>
+                </div>
+                {% endfor %}
+                <div class="col-12 col-md-6 col-lg-2">
+                    <label class="form-label small fw-semibold mb-1" for="condicion_{{ d.id }}">Condición</label>
+                    <select name="condicion_{{ d.id }}" id="condicion_{{ d.id }}" class="form-select form-select-sm">{% for c in condiciones %}<option{% if c == v.condicion %} selected{% endif %}>{{ c }}</option>{% endfor %}</select>
+                </div>
+                <div class="col-12 col-md-6 col-lg-5">
+                    <label class="form-label small fw-semibold mb-1" for="categoria_id_{{ d.id }}">Categoría <span class="text-danger">*</span></label>
+                    <select name="categoria_id_{{ d.id }}" id="categoria_id_{{ d.id }}" class="form-select form-select-sm" required><option value="">Elige una categoría</option>{% for c in categorias %}<option value="{{ c.id }}"{% if c.id|string == v.categoria_id %} selected{% endif %}>{{ c.nombre }}</option>{% endfor %}</select>
+                </div>
+                <div class="col-12 col-md-6 col-lg-5">
+                    <label class="form-label small fw-semibold mb-1" for="ubicacion_id_{{ d.id }}">Ubicación <span class="text-danger">*</span></label>
+                    <select name="ubicacion_id_{{ d.id }}" id="ubicacion_id_{{ d.id }}" class="form-select form-select-sm" required><option value="">Elige una ubicación</option>{{ lista_ubicaciones(v.ubicacion_id) }}</select>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+
+    <div class="d-flex flex-column flex-md-row justify-content-end gap-2">
+        <a href="{{ url_for('patrimonio.bandeja_red', **filtros_activos) }}" class="btn btn-outline-secondary order-2 order-md-1">Cancelar</a>
+        <button type="submit" class="btn btn-dark order-1 order-md-2" id="guardar"><i class="bi bi-check-lg me-1"></i>Registrar como bienes</button>
+    </div>
+</form>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+    const form = document.getElementById('formLote');
+    if (!form) return;
+    document.querySelectorAll('[data-para-todos]').forEach(s => s.addEventListener('change', () => {
+        if (s.value) form.querySelectorAll(`select[name^="${s.dataset.paraTodos}_"]`).forEach(x => { x.value = s.value; });
+    }));
+    form.addEventListener('click', ev => {
+        const b = ev.target.closest('[data-quitar]');
+        if (!b) return;
+        b.closest('[data-equipo]').remove();
+        const quedan = form.querySelectorAll('[data-equipo]');
+        document.getElementById('cuantos').textContent = quedan.length;
+        if (quedan.length === 1) quedan[0].querySelector('[data-quitar]').remove();
+    });
+    let enviado = false;  // un doble clic no debe registrar dos veces
+    form.addEventListener('submit', ev => { if (enviado) ev.preventDefault(); enviado = true; });
+    window.addEventListener('pageshow', () => { enviado = false; });
+})();
+</script>
+{% endblock %}

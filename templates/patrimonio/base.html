@@ -26,7 +26,7 @@
     </a>
 </li>
 <li class="nav-item">
-    <a class="nav-link {% if request.endpoint == 'patrimonio.bandeja_ocs' %}active{% endif %}" href="{{ url_for('patrimonio.bandeja_ocs') }}">
+    <a class="nav-link {% if request.endpoint in ['patrimonio.bandeja_ocs', 'patrimonio.bandeja_red', 'patrimonio.registrar_red'] %}active{% endif %}" href="{{ url_for('patrimonio.bandeja_ocs') }}">
         <i class="bi bi-pc-display me-1"></i>OCS
     </a>
 </li>

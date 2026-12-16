@@ -154,7 +154,7 @@ def leer_equipo(respuesta, id_ocs):
             'ip': _texto(hardware.get('ipaddr'), 60),
             'usuario': _texto(hardware.get('userid'), 80),
             'macs': sorted({_texto(n.get('macaddr'), 20).upper() for n in _seccion(equipo, 'networks')
-                            if n.get('macaddr')})[:6],
+                            if n.get('macaddr')})[:20],
             'monitores': [' '.join(x for x in (_texto(m.get('manufacturer'), 40), _texto(m.get('caption'), 60),
                                                f"serie {_texto(m.get('serial'), 40)}" if m.get('serial') else '') if x)
                           for m in _seccion(equipo, 'monitors')][:4],
@@ -219,7 +219,7 @@ def sincronizar(origen='automática', limite_segundos=None):
     """
     resumen = {'fecha': datetime.now().strftime('%d/%m/%Y %H:%M'), 'origen': origen, 'en_ocs': 0, 'leidos': 0,
                'nuevos': 0, 'vinculados': 0, 'cambios': 0, 'faltan': 0, 'errores': 0, 'error': None,
-               'ocupado': False}
+               'red_total': 0, 'red_nuevos': 0, 'red_error': None, 'ocupado': False}
     if not configurada():
         resumen['error'] = 'OCS no está configurado (falta OCS_API_URL en el servidor).'
         return resumen
@@ -261,6 +261,13 @@ def sincronizar(origen='automática', limite_segundos=None):
                 resumen['vinculados'] += 1
             db.session.commit()
             resumen['leidos'] += 1
+        # Aparte: si IpDiscover falla, las computadoras ya quedaron actualizadas
+        from routes.red import sincronizar_red
+        try:
+            resumen['red_total'], resumen['red_nuevos'] = sincronizar_red()
+        except ErrorOCS as e:
+            db.session.rollback()
+            resumen['red_error'] = str(e)
     except ErrorOCS as e:
         db.session.rollback()
         resumen['error'] = str(e)

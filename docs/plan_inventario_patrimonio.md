@@ -270,7 +270,7 @@ Cada etapa es corta, se puede ver funcionando y se sube por separado.
 | 11 | Bajas | Solicitar y aprobar bajas con sustento | ✅ |
 | 12 | Panel y reportes | Cifras completas, PDF y Excel | ✅ |
 | | **E. Ampliaciones** | | |
-| 13 | Explorador de red | Prueba con OCS en una sede; luego cámaras y lo que falte | ⬜ |
+| 13 | Explorador de red | Dispositivos que descubre OCS (IpDiscover), con filtros y registro de varios. Pendiente: leer modelo y serie por SNMP u ONVIF | 🟡 |
 | 14 | Mantenimiento | Servicios, costos y avisos de vencimiento | ✅ |
 | 15 | Inventario físico | Campañas con escaneo y reporte de diferencias | ✅ |
 | 16 | Depreciación | Cálculo y reporte. Las tasas y el costo mínimo los define el contador en Configuración | ✅ |

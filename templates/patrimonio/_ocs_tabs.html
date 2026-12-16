@@ -1,0 +1,5 @@
+{# Usa: seccion ('computadoras' o 'red') #}
+<div class="d-flex flex-wrap gap-2 mb-3">
+    <a class="btn btn-sm {{ 'btn-dark' if seccion == 'computadoras' else 'btn-outline-dark' }}" href="{{ url_for('patrimonio.bandeja_ocs') }}"><i class="bi bi-pc-display me-1"></i>Computadoras</a>
+    <a class="btn btn-sm {{ 'btn-dark' if seccion == 'red' else 'btn-outline-dark' }}" href="{{ url_for('patrimonio.bandeja_red') }}"><i class="bi bi-router me-1"></i>Descubiertos en la red</a>
+</div>

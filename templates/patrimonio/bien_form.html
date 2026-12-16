@@ -16,7 +16,7 @@
     <h2 class="fw-bold mb-0"><i class="bi bi-plus-square text-acento me-2"></i>Registrar bien</h2>
     <p class="text-muted mb-0">Un registro por cada bien físico. El código se asigna solo al guardar.</p>
     {% if detectado %}
-    <div class="alert alert-info mt-3 mb-0"><i class="bi bi-pc-display me-1"></i>Datos tomados de OCS, equipo <strong>{{ detectado.nombre }}</strong>. Revísalos y completa ubicación, costo y lo que falte.</div>
+    <div class="alert alert-info mt-3 mb-0"><i class="bi bi-pc-display me-1"></i>{% if detectado.origen == 'red' %}Dispositivo descubierto en la red: <strong>{{ detectado.nombre }}</strong>. El nombre y la marca son sugerencias; el modelo y la serie están en la etiqueta del equipo.{% else %}Datos tomados de OCS, equipo <strong>{{ detectado.nombre }}</strong>. Revísalos y completa ubicación, costo y lo que falte.{% endif %}</div>
     {% endif %}
     {% if etiqueta %}
     <div class="alert alert-info mt-3 mb-0"><i class="bi bi-qr-code me-1"></i>Etiqueta en blanco <strong>{{ etiqueta.codigo }}</strong>: el bien se registrará con este código.</div>
@@ -155,7 +155,7 @@
 
     <div class="d-flex flex-column flex-md-row justify-content-end gap-2">
         <a href="{{ url_for('patrimonio.ver_bien', id=bien.id) if bien else url_for('patrimonio.bienes') }}" class="btn btn-outline-secondary order-3 order-md-1">Cancelar</a>
-        {% if not bien %}<button type="submit" name="accion" value="otro" class="btn btn-outline-dark order-2">{{ 'Guardar y volver a OCS' if detectado else 'Guardar y escanear otra' if etiqueta else 'Guardar y registrar otro' }}</button>{% endif %}
+        {% if not bien %}<button type="submit" name="accion" value="otro" class="btn btn-outline-dark order-2">{{ 'Guardar y volver a la lista' if detectado else 'Guardar y escanear otra' if etiqueta else 'Guardar y registrar otro' }}</button>{% endif %}
         <button type="submit" name="accion" value="guardar" class="btn btn-dark order-1 order-md-3"><i class="bi bi-check-lg me-1"></i>{{ 'Guardar cambios' if bien else 'Guardar' }}</button>
     </div>
 </form>

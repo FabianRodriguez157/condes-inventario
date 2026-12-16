@@ -43,7 +43,7 @@ from routes.auth import solo_roles
 from routes.comprobantes import MIMETYPES, carpeta_comprobantes, guardar_comprobante, ruta_comprobante
 from routes.etiquetas_pdf import FORMATO_INICIAL, FORMATOS, pdf_etiquetas
 from routes.importar_excel import MAX_FILAS, ErrorArchivo, leer_filas, normalizar, plantilla
-from routes import ocs
+from routes import ocs, red
 
 patrimonio_bp = Blueprint('patrimonio', __name__, url_prefix='/patrimonio')
 
@@ -427,7 +427,7 @@ def nuevo_bien():
         if detectado is None or detectado.bien_id or detectado.descartado:
             db.session.rollback()
             flash('Ese equipo de OCS ya se registró, se descartó o ya no existe.', 'warning')
-            return redirect(url_for('patrimonio.bandeja_ocs'))
+            return _volver_bandeja(detectado)
     if request.method == 'POST':
         datos, errores = _leer_bien(categoria=etiqueta.categoria if etiqueta else None)
         if etiqueta or detectado:
@@ -453,7 +453,8 @@ def nuevo_bien():
                     bien.etiqueta_impresa = etiqueta.fecha
                 if detectado:
                     detectado.bien = bien
-                    registrar_evento(bien, 'ocs', g.usuario, detalle=f'Registrado desde el equipo «{detectado.nombre}» de OCS.')
+                    registrar_evento(bien, 'ocs', g.usuario, detalle=f'Registrado desde «{detectado.nombre}», descubierto en la red.'
+                                     if detectado.origen == 'red' else f'Registrado desde el equipo «{detectado.nombre}» de OCS.')
                 registrar_evento(bien, 'alta', g.usuario)
                 _adjuntar(bien, documentos)
                 bienes_nuevos.append(bien)
@@ -467,7 +468,7 @@ def nuevo_bien():
             if aviso_boleta:
                 flash(aviso_boleta, 'info')
             if request.form.get('accion') == 'otro' and detectado:
-                return redirect(url_for('patrimonio.bandeja_ocs'))
+                return _volver_bandeja(detectado)
             if request.form.get('accion') == 'otro' and etiqueta:
                 return redirect(url_for('patrimonio.escanear'))
             if request.form.get('accion') == 'otro':
@@ -478,7 +479,8 @@ def nuevo_bien():
             return redirect(url_for('patrimonio.ver_bien', id=bien.id))
     valores = request.form if request.method == 'POST' else request.args
     if request.method == 'GET' and detectado:
-        valores = {**ocs.sugerencia_de_registro(detectado, PatCategoria.query.filter_by(activa=True).all()),
+        sugerir = red.sugerencia if detectado.origen == red.ORIGEN else ocs.sugerencia_de_registro
+        valores = {**sugerir(detectado, PatCategoria.query.filter_by(activa=True).all()),
                    **request.args}
     return _mostrar_formulario(valores, repetidos, series=series, etiqueta=etiqueta, detectado=detectado)
 
@@ -802,8 +804,21 @@ def sincronizar_ocs():
             texto += f" Faltan {r['faltan']}: vuelve a sincronizar para seguir."
         if r['errores']:
             texto += f" {r['errores']} no se pudieron leer."
-        flash(texto, 'warning' if r['errores'] else 'success')
-    return redirect(url_for('patrimonio.bandeja_ocs'))
+        if r['red_error']:
+            texto += f" No se pudo leer la red: {r['red_error']}"
+        else:
+            texto += f" En la red: {r['red_total']} dispositivos, {r['red_nuevos']} nuevos."
+        flash(texto, 'warning' if r['errores'] or r['red_error'] else 'success')
+    return redirect(url_for('patrimonio.bandeja_red' if request.form.get('desde') == 'red' else 'patrimonio.bandeja_ocs'))
+
+
+def _volver_bandeja(detectado, **opciones):
+    """A la bandeja de donde vino el equipo; en la de red se conservan los filtros."""
+    if detectado is None or detectado.origen != red.ORIGEN:
+        return redirect(url_for('patrimonio.bandeja_ocs', **opciones))
+    filtros = {k: request.form[k] for k in ('mostrar', 'red', 'fabricante', 'tipo', 'visto', 'q', 'pagina')
+               if request.form.get(k)} if request.endpoint == 'patrimonio.vincular_ocs' else {}
+    return redirect(url_for('patrimonio.bandeja_red', **filtros, **opciones))
 
 
 def _detectado_bloqueado(id):
@@ -830,9 +845,9 @@ def vincular_ocs(id):
         registrar_evento(bien, 'ocs', g.usuario, detalle=f'Vinculado con el equipo «{detectado.nombre}» de OCS.')
         db.session.commit()
         flash(f'«{detectado.nombre}» quedó vinculado con {bien.codigo}.', 'success')
-        return redirect(url_for('patrimonio.bandeja_ocs'))
+        return _volver_bandeja(detectado)
     db.session.rollback()
-    return redirect(url_for('patrimonio.bandeja_ocs'))
+    return _volver_bandeja(detectado)
 
 
 @patrimonio_bp.route('/ocs/<int:id>/desvincular', methods=['POST'])
@@ -847,7 +862,7 @@ def desvincular_ocs(id):
         flash(f'«{detectado.nombre}» ya no está vinculado con {codigo}; volvió a «Por registrar».', 'info')
     else:
         db.session.rollback()
-    return redirect(url_for('patrimonio.bandeja_ocs', vista='vinculados'))
+    return _volver_bandeja(detectado, vista='vinculados')
 
 
 @patrimonio_bp.route('/ocs/<int:id>/descartar', methods=['POST'])
@@ -860,7 +875,7 @@ def descartar_ocs(id):
                                           else 'volvió a «Por registrar».'), 'info')
     else:
         db.session.rollback()
-    return redirect(url_for('patrimonio.bandeja_ocs', vista='descartados' if not detectado.descartado else None))
+    return _volver_bandeja(detectado, vista='descartados' if not detectado.descartado else None)
 
 
 @patrimonio_bp.route('/documentos/<int:id>')

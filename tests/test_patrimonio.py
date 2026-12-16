@@ -25,7 +25,7 @@ from models.insumo import Catalogo, db  # noqa: E402
 from models.patrimonio import (  # noqa: E402
     PatBaja, PatCampana, PatCampanaBien, PatCatalogo, PatDepreciacion, PatActa, PatActaBien, PatBien, PatCategoria, PatDetectado, PatDocumento, PatEtiqueta, PatEvento, PatMantenimiento, PatTrabajador, PatVencimiento, PatUbicacion, migrar_cargos_y_areas, migrar_eventos_de_alta)
 from models.usuario import ROLES_USUARIO, Usuario  # noqa: E402
-from routes import ocs  # noqa: E402
+from routes import fabricantes, ocs, red  # noqa: E402
 from routes.compresion import comprimir_comprobantes, estado_almacenamiento  # noqa: E402
 
 
@@ -750,6 +750,7 @@ class OcsTest(PatrimonioTest):
         self.equipos = {'1': equipo_ocs('PC-CONTA-01', 'PF3ABC12'), '2': equipo_ocs('PC-LOG-02', 'PF9XYZ99'),
                         '3': equipo_ocs('ARMADA-01', 'To be filled by O.E.M.', tipo='Desktop')}
         self.caido = False
+        self.redes = {}
         app.config['OCS_API_URL'] = 'http://ocs-simulado/ocsapi/v1'
         parche = mock.patch.object(ocs, '_pedir', side_effect=self.responder)
         parche.start()
@@ -761,6 +762,10 @@ class OcsTest(PatrimonioTest):
             raise ocs.ErrorOCS('No se pudo conectar con OCS. Revisa que esté encendido y en la misma red.')
         if ruta == '/computers/listID':
             return [{'ID': i} for i in self.equipos]
+        if ruta == '/ipdiscover':
+            return [{'NETID': r} for r in self.redes]
+        if ruta.startswith('/ipdiscover/network/'):
+            return self.redes[ruta.rsplit('/', 1)[1]]
         return {ruta.rsplit('/', 1)[1]: self.equipos[ruta.rsplit('/', 1)[1]]}
 
     def sincronizar(self):
@@ -787,7 +792,7 @@ class OcsTest(PatrimonioTest):
         # Una segunda lectura no duplica
         self.assertIn('0 nuevos', self.sincronizar())
         with app.app_context():
-            self.assertEqual(PatDetectado.query.count(), 3)
+            self.assertEqual(PatDetectado.query.filter_by(origen='ocs').count(), 3)
             self.assertEqual(PatBien.query.count(), 0)  # nada se registra solo
 
     def test_ocs_caido(self):
@@ -876,7 +881,7 @@ class OcsTest(PatrimonioTest):
         self.assertEqual((r['leidos'], r['faltan']), (2, 1))
         self.sincronizar()  # la siguiente empieza por el que faltaba
         with app.app_context():
-            self.assertEqual(PatDetectado.query.count(), 3)
+            self.assertEqual(PatDetectado.query.filter_by(origen='ocs').count(), 3)
 
     def test_respuestas_raras(self):
         self.equipos['2'] = {'otra': 'cosa'}
@@ -890,6 +895,121 @@ class OcsTest(PatrimonioTest):
             esperado = 200 if rol in ('superadmin', 'administrador', 'logistica') else (302, 403)
             codigo = self.cliente(rol).get('/patrimonio/ocs').status_code
             self.assertIn(codigo, esperado if isinstance(esperado, tuple) else (esperado,), rol)
+
+
+class RedTest(OcsTest):
+    """Etapa 13: dispositivos descubiertos por IpDiscover."""
+
+    def setUp(self):
+        super().setUp()
+        parche = mock.patch.object(fabricantes, '_lista', return_value={
+            '4419B6': 'Hangzhou Hikvision Digital Technology Co.,Ltd.', '3C2AF4': 'Brother Industries, LTD.'})
+        parche.start()
+        self.addCleanup(parche.stop)
+        ahora = datetime.now()
+
+        def fila(ip, mac, nombre='-', dias=0):
+            return {'IP': ip, 'MAC': mac, 'NAME': nombre, 'MASK': '255.255.255.0', 'NETID': ip.rsplit('.', 1)[0] + '.0',
+                    'DATE': (ahora - timedelta(days=dias)).strftime('%Y-%m-%d %H:%M:%S'), 'TAG': None}
+        self.fila = fila
+        self.redes = {
+            '192.168.1.0': [fila('192.168.1.50', '44:19:b6:00:00:01'), fila('192.168.1.9', '3c:2a:f4:00:00:02', 'BRN3C2AF4000002'),
+                            fila('192.168.1.20', 'aa:bb:cc:dd:ee:ff'),  # la MAC de las computadoras con agente
+                            fila('192.168.1.77', 'da:a1:19:00:00:03', 'iphone-de-ana'),  # MAC privada
+                            fila('192.168.1.78', '00:50:56:00:00:04'), fila('192.168.1.255', 'ff:ff:ff:ff:ff:ff')],
+            '192.168.2.0': [fila('192.168.2.5', '44:19:B6:00:00:05', dias=60), fila('192.168.2.6', '00:11:22:00:00:06', '<b>raro</b>')],
+            'x/../y': [],
+        }
+
+    def red(self, **filtros):
+        return self.cliente('logistica').get('/patrimonio/ocs/red', query_string=filtros).get_data(as_text=True)
+
+    def por_mac(self, mac):
+        with app.app_context():
+            return PatDetectado.query.filter_by(origen='red', id_externo=mac).one()
+
+    def test_filtros_de_la_bandeja(self):
+        self.assertIn('En la red: 7 dispositivos, 7 nuevos', self.sincronizar())
+        html = self.red()
+        for texto in ('44:19:B6:00:00:01', 'Hikvision', 'Cámara IP', 'Impresora', '00:11:22:00:00:06', '&lt;b&gt;raro'):
+            self.assertIn(texto, html)
+        for oculto in ('AA:BB:CC:DD:EE:FF', 'DA:A1:19:00:00:03', '00:50:56:00:00:04'):
+            self.assertNotIn(oculto, html)
+        self.assertIn('Con agente:', self.red(mostrar='agente'))
+        self.assertIn('iphone-de-ana', self.red(mostrar='privada'))
+        self.assertIn('00:50:56:00:00:04', self.red(mostrar='virtual'))
+        for filtros, si, no in (({'red': '192.168.2.0'}, '192.168.2.5', '192.168.1.50'), ({'tipo': 'Impresora'}, 'BRN3C', '44:19:B6'),
+                                ({'visto': '30'}, '192.168.1.50', '192.168.2.5'), ({'q': '1.50 hikvision'}, '00:00:01', '00:00:05')):
+            html = self.red(**filtros).split('list-group-flush')[1]
+            self.assertIn(si, html)
+            self.assertNotIn(no, html)
+        self.assertIn('0 nuevos', self.sincronizar().split('En la red')[1])
+        self.redes = {}  # si OCS lo olvida, aquí se conserva
+        self.sincronizar()
+        self.assertIn('44:19:B6:00:00:01', self.red())
+
+    def test_registrar_varios(self):
+        self.sincronizar()
+        camara, impresora = self.por_mac('44:19:B6:00:00:01'), self.por_mac('3C:2A:F4:00:00:02')
+        ids = [camara.id, impresora.id]
+        html = self.enviar('/ocs/red/registrar', 'logistica', id=ids, red='192.168.1.0')[1]
+        self.assertIn('<span id="cuantos">2</span>', html)
+        self.assertIn('value="Hikvision"', html)
+        datos = {'id': ids, 'accion': 'guardar'}
+        for d, nombre, serie in ((camara, 'Cámara IP', 'ds1'), (impresora, 'Impresora', 'DS1')):
+            datos.update({f'nombre_{d.id}': nombre, f'categoria_id_{d.id}': self.com, f'ubicacion_id_{d.id}': self.sede,
+                          f'condicion_{d.id}': 'Bueno', f'serie_{d.id}': serie})
+        self.assertIn('está dos veces', self.enviar('/ocs/red/registrar', 'logistica', **datos)[1])
+        self.assertIn('Elige una ubicación', self.enviar('/ocs/red/registrar', **{**datos, f'ubicacion_id_{camara.id}': ''})[1])
+        with app.app_context():
+            self.assertEqual(PatBien.query.count(), 0)  # o todos o ninguno
+        datos[f'serie_{impresora.id}'] = ''
+        self.assertIn('Bienes registrados: 2 (PAT-COM-0001, PAT-COM-0002)', self.enviar('/ocs/red/registrar', 'logistica', **datos)[1])
+        with app.app_context():
+            b = PatBien.query.filter_by(serie='DS1').one()
+            self.assertEqual(b.detectado.id_externo, '44:19:B6:00:00:01')
+            self.assertIn('IP 192.168.1.50 · MAC 44:19:B6:00:00:01', b.observaciones)
+            bid = b.id
+        self.assertIn('Datos de red (OCS)', self.cliente('logistica').get(f'/patrimonio/bienes/{bid}').get_data(as_text=True))
+        self.assertIn('ya se registró', self.enviar('/ocs/red/registrar', **datos)[1])
+        self.assertIn('PAT-COM-0001', self.red(vista='vinculados'))
+        # Sincronizar otra vez no toca el bien ni lo devuelve a la bandeja
+        self.sincronizar()
+        self.assertNotIn('44:19:B6:00:00:01', self.red())
+
+    def test_registrar_uno_vincular_y_descartar_varios(self):
+        self.sincronizar()
+        camara, otra = self.por_mac('44:19:B6:00:00:01'), self.por_mac('44:19:B6:00:00:05')
+        html = self.cliente('logistica').get(f'/patrimonio/bienes/nuevo?detectado={camara.id}').get_data(as_text=True)
+        self.assertIn('Dispositivo descubierto en la red', html)
+        self.assertIn('value="Cámara IP"', html)
+        bid = self.crear()
+        with app.app_context():
+            codigo = db.session.get(PatBien, bid).codigo
+        html = self.enviar(f'/ocs/{camara.id}/vincular', codigo=codigo, red='192.168.1.0')[1]
+        self.assertIn('Descubiertos en la red', html)
+        self.assertIn('quedó vinculado', html)
+        self.assertIn('Marca al menos un dispositivo', self.enviar('/ocs/red/descartar')[1])
+        # El ya vinculado no se descarta
+        self.assertIn('registrarlos: 1.', self.enviar('/ocs/red/descartar', id=[camara.id, otra.id])[1])
+        self.assertIn('44:19:B6:00:00:05', self.red(vista='descartados'))
+        self.assertIn('«Por registrar»: 1.', self.enviar('/ocs/red/descartar', id=[otra.id], accion='restaurar')[1])
+
+    def test_red_caida_no_afecta_computadoras(self):
+        self.redes = {'192.168.1.0': {'error': 'x'}}
+        html = self.sincronizar()
+        self.assertIn('Se leyeron 3 de 3', html)
+        self.assertIn('No se pudo leer la red', html)
+
+    def test_clasificacion(self):
+        self.assertEqual(red.normalizar_mac('44-19-b6-00-00-01'), '44:19:B6:00:00:01')
+        for mala in ('', None, '00:00:00:00:00:00', '01:00:5E:00:00:01', '44:19'):
+            self.assertEqual(red.normalizar_mac(mala), '')
+        self.assertTrue(red.es_privada('DA:A1:19:00:00:03'))
+        self.assertFalse(red.es_privada('44:19:B6:00:00:01'))
+        self.assertEqual(red.clasificar('NPI3A4B5C', 'HP Inc.', '3C:52:82:00:00:01'), ('Impresora', 'HP'))
+        self.assertEqual(red.clasificar('', 'HP Inc.', '3C:52:82:00:00:01'), (None, 'HP'))
+        self.assertEqual(red.clasificar('DESKTOP-AB12', '', '00:11:22:00:00:06')[0], 'Computadora')
 
 
 class BoletaCompartidaTest(PatrimonioTest):
