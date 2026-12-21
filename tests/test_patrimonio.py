@@ -133,6 +133,18 @@ class PatrimonioTest(unittest.TestCase):
         r = self.cliente('administrador').post('/patrimonio/categorias', data={'nombre': 'X', 'prefijo': 'XX'})
         self.assertEqual(r.status_code, 400)
 
+    def test_estilos_guardados_en_el_navegador(self):
+        c = self.cliente('administrador')
+        for ruta, dura in (('/static/css/tema.css?v=1', 'max-age=31536000'), ('/static/img/favicon.png', 'max-age=86400')):
+            r = c.get(ruta)
+            self.assertIn(dura, r.headers['Cache-Control'])
+            self.assertIn('private', r.headers['Cache-Control'])
+            self.assertNotIn('Cookie', r.headers.get('Vary', ''))
+            self.assertNotIn('Set-Cookie', r.headers)
+            r.close()
+        self.assertNotIn('max-age', c.get('/static/css/no-existe.css?v=1').headers.get('Cache-Control', ''))
+        self.assertEqual(c.get('/patrimonio').headers['Cache-Control'], 'no-store')
+
     def test_cada_rol_llega_a_su_modulo(self):
         self.assertTrue(self.cliente('logistica').get('/').location.endswith('/patrimonio'))
         self.assertTrue(self.cliente('administrador').get('/').location.endswith('/portal'))

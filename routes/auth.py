@@ -97,6 +97,8 @@ def registrar_protecciones(app):
     @app.before_request
     def cargar_y_proteger():
         g.usuario = None
+        if request.endpoint == 'static':
+            return None  # estilos e imágenes: sin sesión ni base de datos, para que nunca dependan de ellas
         uid = session.get('uid')
         if uid is not None:
             usuario = db.session.get(Usuario, uid)
@@ -137,6 +139,11 @@ def registrar_protecciones(app):
         resp.headers.setdefault('Referrer-Policy', 'same-origin')
         if g.get('usuario') is not None:
             resp.headers['Cache-Control'] = 'no-store'
+        elif request.endpoint == 'static' and resp.status_code in (200, 304):
+            # Con ?v= la dirección cambia al cambiar el archivo: el navegador la guarda y no la pide en cada página.
+            # private: solo la guarda el navegador, no los servidores intermedios
+            resp.headers['Cache-Control'] = ('private, max-age=31536000, immutable' if request.args.get('v')
+                                             else 'private, max-age=86400')
         return resp
 
     @app.context_processor
