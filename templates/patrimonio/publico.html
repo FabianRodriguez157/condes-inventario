@@ -1,0 +1,43 @@
+{% extends 'auth/base_auth.html' %}
+{% block title %}{{ bien.codigo + ' · ' + bien.nombre if bien else 'Etiqueta ' + codigo }} | Sistema de Inventario{% endblock %}
+{% block cabeza %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+{% block estilos %}
+.foto-bien { width: 100%; max-height: 240px; object-fit: contain; background: #f1f4f2; border-radius: .75rem; }
+.dato { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; color: #6c757d; }
+{% endblock %}
+{% block content %}
+<div class="card shadow-lg mx-auto w-100" style="max-width: 420px;">
+    <div class="card-body p-4">
+        {% if bien %}
+        {% if bien.foto %}<img src="{{ url_for('patrimonio.foto_publica', codigo=bien.codigo) }}" alt="Foto de {{ bien.nombre }}" class="foto-bien mb-3">{% endif %}
+        <div class="d-flex justify-content-between align-items-center gap-2 mb-1">
+            <span class="fw-semibold text-muted">{{ bien.codigo }}</span>
+            <span class="badge bg-{{ bien.situacion_color }}">{{ bien.situacion_etiqueta }}</span>
+        </div>
+        <h1 class="h4 fw-bold mb-1 text-break" style="color: var(--condes-green-dark);">{{ bien.nombre }}</h1>
+        <p class="text-muted mb-3 text-break">{{ [bien.marca_modelo, bien.categoria.nombre]|select|join(' · ') }}</p>
+
+        <div class="border rounded-3 p-3 mb-3">
+            <div class="dato">Asignado a</div>
+            {% if bien.responsable and bien.situacion != 'baja' %}
+            <div class="fw-bold text-break">{{ bien.responsable.nombre }}</div>
+            {% if bien.responsable.cargo or bien.responsable.area %}<div class="small text-muted text-break">{{ [bien.responsable.cargo, bien.responsable.area]|select|join(' · ') }}</div>{% endif %}
+            {% else %}
+            <div class="text-muted">Nadie</div>
+            {% endif %}
+            <div class="dato mt-2">Ubicación</div>
+            <div class="text-break">{{ bien.ubicacion.etiqueta }}</div>
+        </div>
+        <p class="small text-muted mb-3">Bien de propiedad de {{ empresa_nombre }}. Si lo encontraste fuera de su lugar, avisa al área de Logística.</p>
+        {% else %}
+        <div class="text-center mb-3">
+            <i class="bi bi-qr-code text-muted" style="font-size: 3rem;"></i>
+            <h1 class="h5 fw-bold mt-2 mb-1">Etiqueta {{ codigo }}</h1>
+            <p class="text-muted mb-0">Esta etiqueta todavía no tiene un bien registrado.</p>
+        </div>
+        {% endif %}
+        <a href="{{ url_for('patrimonio.buscar', codigo=codigo) }}" class="btn btn-condes w-100 py-2"><i class="bi bi-box-arrow-in-right me-1"></i>{{ 'Ver la ficha completa' if bien else 'Abrir en el sistema' }}</a>
+        <div class="form-text text-center mt-2">Pide iniciar sesión. Solo para personal autorizado.</div>
+    </div>
+</div>
+{% endblock %}

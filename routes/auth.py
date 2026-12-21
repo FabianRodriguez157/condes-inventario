@@ -22,7 +22,8 @@ from models.usuario import ROLES_SELECTOR, ROLES_USUARIO, Usuario
 
 auth_bp = Blueprint('auth', __name__)
 
-ENDPOINTS_PUBLICOS = {'auth.login', 'static'}
+# La ficha breve del QR la ve cualquiera que escanee la etiqueta, sin cuenta
+ENDPOINTS_PUBLICOS = {'auth.login', 'static', 'patrimonio.abrir_codigo', 'patrimonio.foto_publica'}
 ENDPOINTS_CAMBIO_CLAVE = {'auth.cambiar_password', 'auth.logout', 'static'}
 
 # Módulos de inventario de obra y quién puede entrar

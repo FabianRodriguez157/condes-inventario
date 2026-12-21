@@ -567,8 +567,10 @@ class PatrimonioTest(unittest.TestCase):
     def test_escanear_solo_patrimonio(self):
         self.assertIn('Abrir cámara', self.cliente('logistica').get('/patrimonio/escanear').get_data(as_text=True))
         self.assertEqual(self.cliente('residente').get('/patrimonio/buscar?codigo=X').status_code, 403)
-        r = app.test_client().get('/patrimonio/b/PAT-COM-0001')
-        self.assertIn('/login', r.headers['Location'])
+        r = app.test_client().get('/patrimonio/b/pat-com-0001')
+        self.assertEqual(r.status_code, 404)  # sin cuenta: ficha breve, aquí de una etiqueta sin bien
+        self.assertIn('todavía no tiene un bien registrado', r.get_data(as_text=True))
+        self.assertIn('/login', app.test_client().get('/patrimonio/buscar?codigo=PAT-COM-0001').headers['Location'])
 
     def test_nuevo_con_serie_escaneada(self):
         html = self.cliente('logistica').get('/patrimonio/bienes/nuevo?serie=ABC').get_data(as_text=True)
@@ -1387,6 +1389,24 @@ class EntregaTest(PatrimonioTest):
     def entregar(self, trabajador, bienes, **extra):
         datos = {'trabajador': trabajador, 'fecha': date.today().isoformat(), 'bien': bienes, **extra}
         return self.enviar('/entregas/nueva', 'logistica', **datos)[1]
+
+    def test_ficha_publica_del_qr(self):
+        bid = self.crear(marca='Lenovo', modelo='E14', costo='3500', serie='SECRETO-1')
+        self.entregar(self.trabajador(correo='juan@empresa.pe', telefono='999888777'), [bid])
+        r = app.test_client().get('/patrimonio/b/PAT-COM-0001')
+        html = r.get_data(as_text=True)
+        self.assertEqual(r.status_code, 200)
+        for texto in ('PAT-COM-0001', 'Laptop', 'Lenovo E14 · Equipos de Cómputo', 'Juan Pérez Quispe',
+                      'Asistente · Contabilidad', 'Sede Base — TI', '/patrimonio/buscar?codigo=PAT-COM-0001'):
+            self.assertIn(texto, html)
+        for privado in ('45678912', 'juan@empresa.pe', '999888777', '3500', 'SECRETO-1', 'Cerrar sesión'):
+            self.assertNotIn(privado, html)
+        self.assertEqual(r.headers['Cache-Control'], 'no-store')
+        self.assertEqual(app.test_client().get('/patrimonio/b/PAT-COM-0001/foto').status_code, 404)  # no tiene foto
+        # Con cuenta de Patrimonio va directo a la ficha completa; con otra cuenta ve la breve
+        self.assertIn('/buscar?codigo=PAT-COM-0001', self.cliente('logistica').get('/patrimonio/b/PAT-COM-0001').headers['Location'])
+        self.assertEqual(self.cliente('residente').get('/patrimonio/b/PAT-COM-0001').status_code, 200)
+        self.assertEqual(self.cliente('residente').get(f'/patrimonio/bienes/{bid}').status_code, 403)
 
     def test_trabajadores(self):
         tid = self.trabajador()

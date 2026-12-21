@@ -39,7 +39,7 @@ from models.patrimonio import (
     vencimientos_por_avisar,
 )
 from models.usuario import ROLES_SELECTOR
-from routes.auth import solo_roles
+from routes.auth import ROLES_PATRIMONIO, solo_roles
 from routes.comprobantes import MIMETYPES, carpeta_comprobantes, guardar_comprobante, ruta_comprobante
 from routes.etiquetas_pdf import FORMATO_INICIAL, FORMATOS, pdf_etiquetas
 from routes.importar_excel import MAX_FILAS, ErrorArchivo, leer_filas, normalizar, plantilla
@@ -209,8 +209,28 @@ def buscar():
 
 @patrimonio_bp.route('/b/<codigo>')
 def abrir_codigo(codigo):
-    """Dirección corta que llevarán las etiquetas QR."""
-    return redirect(url_for('patrimonio.buscar', codigo=codigo))
+    """Dirección de las etiquetas QR. Quien no tiene cuenta ve una ficha breve; la ficha completa pide iniciar sesión."""
+    codigo = _codigo_leido(codigo)
+    if g.usuario is not None and g.usuario.rol in ROLES_PATRIMONIO:
+        return redirect(url_for('patrimonio.buscar', codigo=codigo))
+    bien = PatBien.query.filter_by(codigo=codigo).first()
+    respuesta = make_response(render_template('patrimonio/publico.html', codigo=codigo, bien=bien), 200 if bien else 404)
+    respuesta.headers['Cache-Control'] = 'no-store'  # el responsable cambia: siempre lo actual
+    respuesta.headers['X-Robots-Tag'] = 'noindex, nofollow'
+    return respuesta
+
+
+@patrimonio_bp.route('/b/<codigo>/foto')
+def foto_publica(codigo):
+    """Solo la foto del bien de esa etiqueta, para la ficha breve. Nunca comprobantes ni actas."""
+    bien = PatBien.query.filter_by(codigo=_codigo_leido(codigo)).first()
+    ruta = ruta_comprobante(bien.foto.archivo, CARPETA_PATRIMONIO) if bien and bien.foto else None
+    if not ruta:
+        abort(404)
+    ext = bien.foto.archivo.rsplit('.', 1)[-1].lower()
+    respuesta = send_file(ruta, mimetype=MIMETYPES.get(ext, 'application/octet-stream'))
+    respuesta.headers['Cache-Control'] = 'no-store'
+    return respuesta
 
 
 def _leer_bien(bien=None, categoria=None, form=None):
