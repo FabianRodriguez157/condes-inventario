@@ -20,7 +20,7 @@
         <div class="border rounded-3 p-3 mb-3">
             <div class="dato">Asignado a</div>
             {% if bien.responsable and bien.situacion != 'baja' %}
-            <div class="fw-bold text-break">{{ bien.responsable.nombre }}</div>
+            <div class="fw-bold text-break">{{ bien.responsable.nombre_corto }}</div>
             {% if bien.responsable.cargo or bien.responsable.area %}<div class="small text-muted text-break">{{ [bien.responsable.cargo, bien.responsable.area]|select|join(' · ') }}</div>{% endif %}
             {% else %}
             <div class="text-muted">Nadie</div>

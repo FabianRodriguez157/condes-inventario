@@ -1396,12 +1396,16 @@ class EntregaTest(PatrimonioTest):
         r = app.test_client().get('/patrimonio/b/PAT-COM-0001')
         html = r.get_data(as_text=True)
         self.assertEqual(r.status_code, 200)
-        for texto in ('PAT-COM-0001', 'Laptop', 'Lenovo E14 · Equipos de Cómputo', 'Juan Pérez Quispe',
+        for texto in ('PAT-COM-0001', 'Laptop', 'Lenovo E14 · Equipos de Cómputo', 'Juan P.',
                       'Asistente · Contabilidad', 'Sede Base — TI', '/patrimonio/buscar?codigo=PAT-COM-0001'):
             self.assertIn(texto, html)
-        for privado in ('45678912', 'juan@empresa.pe', '999888777', '3500', 'SECRETO-1', 'Cerrar sesión'):
+        for privado in ('Pérez', 'Quispe', '45678912', 'juan@empresa.pe', '999888777', '3500', 'SECRETO-1', 'Cerrar sesión'):
             self.assertNotIn(privado, html)
         self.assertEqual(r.headers['Cache-Control'], 'no-store')
+        T = PatTrabajador
+        self.assertEqual(T(nombre='x', nombres='María Fernanda', apellidos='quispe Huamán').nombre_corto, 'María Q.')
+        self.assertEqual(T(nombre='Rosa Elena Díaz').nombre_corto, 'Rosa E.')
+        self.assertEqual(T(nombre='Cher').nombre_corto, 'Cher')
         self.assertEqual(app.test_client().get('/patrimonio/b/PAT-COM-0001/foto').status_code, 404)  # no tiene foto
         # Con cuenta de Patrimonio va directo a la ficha completa; con otra cuenta ve la breve
         self.assertIn('/buscar?codigo=PAT-COM-0001', self.cliente('logistica').get('/patrimonio/b/PAT-COM-0001').headers['Location'])

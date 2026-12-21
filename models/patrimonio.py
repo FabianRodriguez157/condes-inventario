@@ -364,6 +364,16 @@ class PatTrabajador(db.Model):
     def descripcion(self):
         return ' · '.join(x for x in (self.cargo, self.area) if x)
 
+    @property
+    def nombre_corto(self):
+        """Primer nombre e inicial del primer apellido («María Q.»), para lo que ve gente sin cuenta."""
+        if self.nombres:
+            nombre, apellido = self.nombres.split()[:1], (self.apellidos or '').split()[:1]
+        else:  # registrado con un solo campo: se toma la primera palabra como nombre y la segunda como apellido
+            partes = self.nombre.split()
+            nombre, apellido = partes[:1], partes[1:2]
+        return ' '.join(nombre + [f'{a[0].upper()}.' for a in apellido])
+
 
 class PatActa(db.Model):
     """Acta de entrega, devolución o traslado de uno o varios bienes. Se imprime en PDF para firmar.
