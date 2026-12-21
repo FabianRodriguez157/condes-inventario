@@ -794,6 +794,25 @@ def equipo_ocs(nombre, serie, memoria=8192, dias=1, tipo='Notebook'):
             'monitors': [{'MANUFACTURER': 'Dell', 'CAPTION': 'P2422H', 'SERIAL': 'CN0ABC'}]}
 
 
+def con_perifericos(equipo, monitor_serie='CN0MON1'):
+    """Agrega lo que suele reportar Windows: pantalla propia de laptop, varios mouse repetidos e impresoras virtuales."""
+    return dict(equipo, monitors=[
+        {'MANUFACTURER': 'AU Optronics', 'CAPTION': 'Generic PnP Monitor', 'SERIAL': '0'},
+        {'MANUFACTURER': 'Samsung Electric Company', 'CAPTION': 'S24F350', 'SERIAL': monitor_serie},
+        {'MANUFACTURER': '(Standard monitor types)', 'CAPTION': 'Generic PnP Monitor', 'SERIAL': ''},
+    ], inputs=[
+        {'TYPE': 'Keyboard', 'CAPTION': 'Standard PS/2 Keyboard', 'INTERFACE': 'PS/2'},
+        {'TYPE': 'Keyboard', 'CAPTION': 'Dispositivo de teclado HID', 'INTERFACE': 'USB'},
+        {'TYPE': 'Pointing', 'CAPTION': 'HID-compliant mouse', 'INTERFACE': 'USB'},
+        {'TYPE': 'Pointing', 'CAPTION': 'Logitech M90', 'INTERFACE': 'USB'},
+        {'TYPE': 'Pointing', 'CAPTION': 'Synaptics TouchPad', 'INTERFACE': 'PS/2'},
+    ], printers=[
+        {'NAME': 'Microsoft Print to PDF', 'DRIVER': 'Microsoft Print To PDF', 'PORT': 'PORTPROMPT:'},
+        {'NAME': 'EPSON L3150', 'DRIVER': 'EPSON L3150 Series', 'PORT': 'USB001'},
+        {'NAME': 'HP Oficina', 'DRIVER': 'HP LaserJet M404', 'PORT': '192.168.1.50'},
+    ])
+
+
 class OcsTest(PatrimonioTest):
     """Bandeja de OCS con un OCS simulado: no se conecta a ningún servidor."""
 
@@ -947,6 +966,81 @@ class OcsTest(PatrimonioTest):
             esperado = 200 if rol in ('superadmin', 'administrador') else (302, 403)
             codigo = self.cliente(rol).get('/patrimonio/ocs').status_code
             self.assertIn(codigo, esperado if isinstance(esperado, tuple) else (esperado,), rol)
+
+
+class PerifericosTest(OcsTest):
+    """Monitores, teclado, mouse e impresoras USB que OCS ve conectados a cada computadora."""
+
+    def setUp(self):
+        super().setUp()
+        self.equipos['1'] = con_perifericos(self.equipos['1'])
+
+    def lista(self, **filtros):
+        return self.cliente('administrador').get('/patrimonio/ocs/perifericos', query_string=filtros).get_data(as_text=True)
+
+    def perifericos(self):
+        with app.app_context():
+            return {(d.tipo, d.nombre): d.id for d in PatDetectado.query.filter_by(origen='periferico')}
+
+    def test_lee_solo_lo_que_es_un_bien(self):
+        self.assertIn('Periféricos nuevos: 6', self.sincronizar())
+        self.assertEqual(set(self.perifericos()), {('Monitor', 'Dell P2422H'),  # el de las otras dos, con la misma serie
+            ('Monitor', 'Samsung Electric Company S24F350'), ('Monitor', 'Monitor'), ('Teclado', 'Teclado'),
+            ('Mouse', 'Logitech M90'), ('Impresora', 'EPSON L3150 Series')})
+        html = self.lista()
+        self.assertIn('Conectado a <strong>PC-CONTA-01</strong>', html)
+        self.assertNotIn('Print to PDF', html)
+        self.assertNotIn('TouchPad', html)
+        self.assertIn('Impresora (1)', html)
+        self.assertNotIn('Logitech', self.lista(tipo='Monitor'))
+        self.assertIn('Periféricos nuevos: 0', self.sincronizar())  # no se repiten
+
+    def test_registrar_en_la_ubicacion_de_su_computadora(self):
+        self.sincronizar()
+        pc = self.detectado('PC-CONTA-01').id
+        self.enviar('/bienes/nuevo', detectado=pc, nombre='Laptop', categoria_id=self.com, ubicacion_id=self.sede,
+                    condicion='Bueno', serie='PF3ABC12')
+        monitor = self.perifericos()[('Monitor', 'Samsung Electric Company S24F350')]
+        html = self.cliente('administrador').get(f'/patrimonio/bienes/nuevo?detectado={monitor}').get_data(as_text=True)
+        self.assertIn(f'<option value="{self.sede}" selected', html)
+        self.assertIn('value="CN0MON1"', html)
+        self.assertEqual(self.cliente('logistica').get(f'/patrimonio/bienes/nuevo?detectado={monitor}').status_code, 403)
+
+        ids = list(self.perifericos().values())
+        datos = {'_csrf': 't', 'accion': 'guardar', 'origen': 'periferico', 'id': ids}
+        for i in ids:
+            datos.update({f'nombre_{i}': 'Periférico', f'categoria_id_{i}': self.com, f'ubicacion_id_{i}': self.sede,
+                          f'condicion_{i}': 'Bueno', f'serie_{i}': 'CN0MON1' if i == monitor else ''})
+        r = self.cliente('administrador').post('/patrimonio/ocs/red/registrar', data=datos, follow_redirects=True)
+        self.assertIn('Bienes registrados: 6', r.get_data(as_text=True))
+        self.assertTrue(r.request.path.endswith('/ocs/perifericos'))
+        with app.app_context():
+            bien = PatBien.query.filter_by(serie='CN0MON1').one()
+            self.assertTrue(any('conectado a «PC-CONTA-01»' in (e.detalle or '') for e in bien.eventos))
+        self.assertIn('Conectado a', self.cliente('administrador').get(f'/patrimonio/bienes/{bien.id}').get_data(as_text=True))
+
+    def test_desconectado_y_monitor_que_cambia_de_computadora(self):
+        self.sincronizar()
+        descartado = self.perifericos()[('Teclado', 'Teclado')]
+        self.enviar('/ocs/red/descartar', origen='periferico', id=descartado)
+        # El monitor pasa a otra computadora y la primera deja de reportar el resto
+        self.equipos['1'] = equipo_ocs('PC-CONTA-01', 'PF3ABC12')
+        self.equipos['2'] = con_perifericos(self.equipos['2'])
+        self.sincronizar()
+        with app.app_context():
+            monitor = PatDetectado.query.filter_by(origen='periferico', id_externo='M:CN0MON1').one()
+            self.assertEqual(monitor.datos['pc'], 'PC-LOG-02')
+            self.assertTrue(db.session.get(PatDetectado, descartado).descartado)  # lo descartado se recuerda
+            self.assertEqual(PatDetectado.query.filter(PatDetectado.origen == 'periferico',
+                                                       PatDetectado.id_externo.like('%:1%')).count(), 1)
+
+    def test_vincula_por_serie_un_monitor_ya_registrado(self):
+        self.enviar('/bienes/nuevo', nombre='Monitor', categoria_id=self.com, ubicacion_id=self.sede,
+                    condicion='Bueno', serie='CN0MON1', cantidad='1')
+        self.sincronizar()
+        with app.app_context():
+            self.assertIsNotNone(PatDetectado.query.filter_by(id_externo='M:CN0MON1').one().bien_id)
+        self.assertIn('Vinculados <span class="badge text-bg-secondary">1', self.lista())
 
 
 class RedTest(OcsTest):
@@ -2192,7 +2286,7 @@ for _nombre in [n for n in vars(PatrimonioTest) if n.startswith('test_')]:
     setattr(BoletaCompartidaTest, _nombre, None)
     setattr(ExploradorTest, _nombre, None)
     setattr(EntregaTest, _nombre, None)
-for _clase in (DepreciacionTest, InventarioTest, MantenimientoTest, ReporteTest, MovimientoTest, BajaTest, RedTest):  # primero las que heredan de otra
+for _clase in (DepreciacionTest, InventarioTest, MantenimientoTest, ReporteTest, MovimientoTest, BajaTest, RedTest, PerifericosTest):  # primero las que heredan de otra
     for _nombre in [n for n in dir(_clase.__mro__[1]) if n.startswith('test_') and n not in vars(_clase)]:
         setattr(_clase, _nombre, None)
 

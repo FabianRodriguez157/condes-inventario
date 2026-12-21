@@ -53,8 +53,21 @@ def _nombre_red(direccion, redes):
     return next((r.nombre for r in redes if ip in ipaddress.IPv4Network(r.cidr)), '')
 
 
+def _origen():
+    """Las acciones de varios a la vez sirven para lo descubierto en la red y para los periféricos de OCS."""
+    return ocs.ORIGEN_PERIFERICO if request.form.get('origen') == ocs.ORIGEN_PERIFERICO else red.ORIGEN
+
+
+def _bandeja(origen):
+    return 'patrimonio.bandeja_perifericos' if origen == ocs.ORIGEN_PERIFERICO else 'patrimonio.bandeja_red'
+
+
 def _volver_red():
-    return redirect(url_for('patrimonio.bandeja_red', **{k: request.form[k] for k in FILTROS_RED if request.form.get(k)}))
+    return redirect(url_for(_bandeja(_origen()), **{k: request.form[k] for k in FILTROS_RED if request.form.get(k)}))
+
+
+def _orden(d):
+    return ((d.datos or {}).get('pc') or '', d.tipo or '', d.nombre) if d.origen == ocs.ORIGEN_PERIFERICO else _orden_ip(d)
 
 
 def _elegidos():
@@ -118,7 +131,7 @@ def descartar_red():
     """Descarta los marcados, o los devuelve a «Por registrar»."""
     descartar = request.form.get('accion') != 'restaurar'
     n = PatDetectado.query.filter(
-        PatDetectado.id.in_(_elegidos()), PatDetectado.origen == red.ORIGEN, PatDetectado.bien_id.is_(None),
+        PatDetectado.id.in_(_elegidos()), PatDetectado.origen == _origen(), PatDetectado.bien_id.is_(None),
         PatDetectado.descartado.is_(not descartar)).update({'descartado': descartar})
     db.session.commit()
     if not n:
@@ -141,11 +154,12 @@ def registrar_red():
         flash(f'Se registran hasta {MAX_LOTE} dispositivos a la vez. Marca menos.', 'warning')
         return _volver_red()
     consulta = PatDetectado.query.filter(
-        PatDetectado.id.in_(ids), PatDetectado.origen == red.ORIGEN, PatDetectado.bien_id.is_(None),
+        PatDetectado.id.in_(ids), PatDetectado.origen == _origen(), PatDetectado.bien_id.is_(None),
         PatDetectado.descartado.is_(False)).order_by(PatDetectado.id)
     if guardar:
         consulta = consulta.with_for_update(of=PatDetectado)
-    equipos = sorted(consulta.all(), key=_orden_ip)
+    equipos = sorted(consulta.all(), key=_orden)
+    sugerencia = ocs.sugerencia_periferico if _origen() == ocs.ORIGEN_PERIFERICO else red.sugerencia
     if len(equipos) != len(ids):
         db.session.rollback()
         flash('Alguno de esos dispositivos ya se registró o se descartó. Vuelve a marcarlos.', 'warning')
@@ -153,14 +167,14 @@ def registrar_red():
 
     categorias = PatCategoria.query.filter_by(activa=True).order_by(PatCategoria.nombre).all()
     if not guardar:
-        valores = {d.id: red.sugerencia(d, categorias) for d in equipos}
+        valores = {d.id: sugerencia(d, categorias) for d in equipos}
         return _mostrar_lote(equipos, valores, categorias)
 
     valores, leidos, errores, series = {}, {}, [], []
     for d in equipos:
         valores[d.id] = v = {campo: request.form.get(f'{campo}_{d.id}', '') for campo in (
             'nombre', 'categoria_id', 'ubicacion_id', 'marca', 'modelo', 'serie', 'condicion')}
-        v['observaciones'] = red.sugerencia(d, categorias)['observaciones']
+        v['observaciones'] = sugerencia(d, categorias)['observaciones']
         leidos[d.id], propios = _leer_bien(form=MultiDict(v))
         errores += [f'{d.nombre}: {e}' for e in propios]
         serie = leidos[d.id]['serie']
@@ -184,7 +198,7 @@ def registrar_red():
         bien = PatBien(codigo=siguiente_codigo_bien(datos['categoria']), creado_por_id=g.usuario.id, **datos)
         db.session.add(bien)
         d.bien = bien
-        registrar_evento(bien, 'ocs', g.usuario, detalle=f'Registrado desde «{d.nombre}», descubierto en la red.')
+        registrar_evento(bien, 'ocs', g.usuario, detalle=texto_registro(d))
         registrar_evento(bien, 'alta', g.usuario)
         codigos.append(bien.codigo)
     db.session.commit()
@@ -197,4 +211,42 @@ def _mostrar_lote(equipos, valores, categorias):
     return render_template(
         'patrimonio/red_registrar.html', equipos=equipos, valores=valores, categorias=categorias, condiciones=CONDICIONES,
         ubicaciones=PatUbicacion.query.filter_by(activa=True).order_by(PatUbicacion.nombre, PatUbicacion.area).all(),
-        filtros_activos={k: request.form[k] for k in FILTROS_RED if request.form.get(k)})
+        filtros_activos={k: request.form[k] for k in FILTROS_RED if request.form.get(k)},
+        origen=_origen(), bandeja=_bandeja(_origen()))
+
+
+def texto_registro(d):
+    """Lo que queda en el historial del bien al registrarlo desde un equipo detectado."""
+    if d.origen == red.ORIGEN:
+        return f'Registrado desde «{d.nombre}», descubierto en la red.'
+    if d.origen == ocs.ORIGEN_PERIFERICO:
+        return f'Registrado desde el {(d.tipo or "periférico").lower()} «{d.nombre}» conectado a «{(d.datos or {}).get("pc")}», según OCS.'
+    return f'Registrado desde el equipo «{d.nombre}» de OCS.'
+
+
+TIPOS_PERIFERICO = ('Monitor', 'Teclado', 'Mouse', 'Impresora')
+
+
+@patrimonio_bp.route('/ocs/perifericos')
+def bandeja_perifericos():
+    f = {k: ' '.join(request.args.get(k, '').split())[:120] for k in ('vista', 'tipo', 'q')}
+    vista = f['vista'] if f['vista'] in VISTAS_OCS else 'pendientes'
+    por_vista = {v: [] for v in VISTAS_OCS}
+    for d in PatDetectado.query.filter_by(origen=ocs.ORIGEN_PERIFERICO):
+        por_vista['vinculados' if d.bien_id else 'descartados' if d.descartado else 'pendientes'].append(d)
+    tipos = Counter(d.tipo for d in por_vista[vista])
+    equipos = [d for d in por_vista[vista] if not f['tipo'] or d.tipo == f['tipo']]
+    for palabra in f['q'].lower().split():
+        equipos = [d for d in equipos if palabra in ' '.join(
+            (d.nombre, d.serie or '', (d.datos or {}).get('pc') or '', d.bien.codigo if d.bien else '')).lower()]
+    equipos.sort(key=_orden)
+    paginas = max(1, -(-len(equipos) // POR_PAGINA))
+    pagina = min(max(request.args.get('pagina', 1, type=int), 1), paginas)
+    computadoras = {d.id_externo: d for d in PatDetectado.query.filter_by(origen='ocs')}
+    return render_template(
+        'patrimonio/perifericos.html', vista=vista, vistas=VISTAS_OCS, cuentas={v: len(x) for v, x in por_vista.items()},
+        f=f, tipos=[(t, tipos[t]) for t in TIPOS_PERIFERICO if tipos[t]], total=len(equipos),
+        equipos=equipos[(pagina - 1) * POR_PAGINA:pagina * POR_PAGINA], pagina=pagina, paginas=paginas,
+        filtros_activos={**{k: v for k, v in f.items() if v}, 'pagina': pagina}, computadoras=computadoras,
+        configurada=ocs.configurada(), ultima=ocs.ultima_sincronizacion(), max_lote=MAX_LOTE,
+        limite=ocs.sin_reporte_desde())

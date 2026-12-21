@@ -140,13 +140,14 @@
         {% if b.detectado %}
         {% set d = b.detectado %}{% set t = d.datos or {} %}
         <div class="card shadow-sm mb-3">
-            <div class="card-header bg-dark text-white fw-semibold"><i class="bi bi-{{ 'router' if d.origen == 'red' else 'pc-display' }} me-2"></i>{{ 'Datos de red' if d.origen == 'red' else 'Datos técnicos (OCS)' }}</div>
+            <div class="card-header bg-dark text-white fw-semibold"><i class="bi bi-{{ {'red': 'router', 'periferico': 'display'}.get(d.origen, 'pc-display') }} me-2"></i>{{ 'Datos de red' if d.origen == 'red' else 'Datos técnicos (OCS)' }}</div>
             <div class="card-body small">
                 {% if d.ultimo_reporte and d.ultimo_reporte < sin_reporte_desde and b.situacion != 'baja' %}
                 <div class="alert alert-warning py-2">{{ 'No se ve en la red' if d.origen == 'red' else 'No reporta a OCS' }} desde el {{ d.ultimo_reporte.strftime('%d/%m/%Y') }}. Verifica que siga en uso.</div>
                 {% endif %}
                 <dl class="row mb-0">
-                    <dt class="col-5 fw-normal text-muted">Equipo</dt><dd class="col-7 text-break">{{ d.nombre }}</dd>
+                    {% if d.origen == 'periferico' %}<dt class="col-5 fw-normal text-muted">Conectado a</dt><dd class="col-7 text-break">{{ t.pc }}{% if t.detalle %} ({{ t.detalle }}){% endif %}</dd>
+                    {% else %}<dt class="col-5 fw-normal text-muted">Equipo</dt><dd class="col-7 text-break">{{ d.nombre }}</dd>{% endif %}
                     {% if t.so %}<dt class="col-5 fw-normal text-muted">Sistema</dt><dd class="col-7 text-break">{{ t.so }}</dd>{% endif %}
                     {% if t.cpu %}<dt class="col-5 fw-normal text-muted">Procesador</dt><dd class="col-7 text-break">{{ t.cpu }}</dd>{% endif %}
                     {% if t.ram_mb %}<dt class="col-5 fw-normal text-muted">Memoria</dt><dd class="col-7">{{ formato_hardware('ram_mb', t.ram_mb) }}</dd>{% endif %}

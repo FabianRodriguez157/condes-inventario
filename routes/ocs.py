@@ -5,6 +5,7 @@ registra solo: una persona registra, vincula o descarta cada equipo. En los ya v
 actualizan los datos técnicos y, si cambió el hardware, queda en el historial del bien.
 """
 import base64
+import hashlib
 import json
 import os
 import time
@@ -32,6 +33,19 @@ SERIES_INVALIDAS = {
     'not specified', 'not applicable', 'invalid', 'serial', 'xxxxxxxx', 'oem',
 }
 # Datos técnicos que, si cambian en un equipo vinculado, se anotan en el historial
+ORIGEN_PERIFERICO = 'periferico'
+# Pantallas internas de laptop: las fabrica una de estas marcas y no son un bien aparte
+PANELES_INTERNOS = ('au optronics', 'auo', 'boe', 'lg display', 'lgd', 'innolux', 'chimei', 'chi mei', 'cmn',
+                    'sharp', 'samsung display', 'sdc', 'infovision', 'ivo', 'csot', 'china star', 'panda')
+# Nombres que pone Windows cuando no sabe el modelo
+GENERICOS = ('generic', 'genéric', 'generico', 'pnp', 'standard', 'estándar', 'estandar', 'hid', 'compatible',
+             'default', 'predeterminad', '(')
+# Teclados y mouse que vienen dentro de una laptop o son del escritorio remoto
+INTEGRADOS = ('touchpad', 'trackpad', 'synaptics', 'elan', 'i2c', 'precision', 'alps', 'terminal server',
+              'remote desktop', 'escritorio remoto', 'virtual')
+# Impresoras que no son un aparato: PDF, OneNote, fax...
+IMPRESORAS_VIRTUALES = ('pdf', 'xps', 'onenote', 'fax', 'anydesk', 'send to', 'enviar a', 'microsoft print', 'snagit')
+PUERTOS_LOCALES = ('usb', 'lpt', 'dot4', 'com')
 HARDWARE = (('cpu', 'Procesador'), ('ram_mb', 'Memoria'), ('disco_gb', 'Disco'), ('serie', 'Serie según OCS'))
 
 
@@ -115,6 +129,65 @@ def ids_de_ocs():
     return ids
 
 
+def _generico(texto):
+    return not texto or any(x in texto.lower() for x in GENERICOS)
+
+
+def _clave(*partes):
+    return hashlib.sha1('|'.join(partes).lower().encode()).hexdigest()[:12]
+
+
+def leer_perifericos(equipo, id_ocs, portatil):
+    """Monitores, teclado, mouse e impresoras locales que OCS ve conectados a la computadora."""
+    lista, claves = [], set()
+
+    def agregar(clave, tipo, fabricante='', modelo='', serie='', detalle=''):
+        if clave in claves:
+            return
+        claves.add(clave)
+        nombre = ' '.join(x for x in (fabricante, modelo) if x) or tipo
+        lista.append({'id': clave[:40], 'tipo': tipo, 'fabricante': fabricante, 'modelo': modelo,
+                      'serie': serie, 'nombre': nombre[:120], 'detalle': detalle})
+
+    for n, m in enumerate(_seccion(equipo, 'monitors')):
+        fabricante, modelo = _texto(m.get('manufacturer'), 80), _texto(m.get('caption'), 80)
+        if any(fabricante.lower().startswith(p) for p in PANELES_INTERNOS):
+            continue
+        serie = _texto(m.get('serial'), 80).upper()
+        serie = serie if serie_valida(serie) and serie.strip('0') else ''
+        fabricante = '' if _generico(fabricante) else fabricante
+        modelo = '' if _generico(modelo) else modelo
+        agregar(f'M:{serie}' if serie else f'M:{id_ocs}:{_clave(fabricante, modelo, str(n))}',
+                'Monitor', fabricante, modelo, serie)
+
+    # Windows lista varias veces el mismo teclado o mouse (uno por cada controlador): uno de cada uno por computadora
+    for tipo, letra, palabras in (('Teclado', 'T', ('keyboard', 'teclado')), ('Mouse', 'R', ('point', 'mouse', 'raton', 'ratón'))):
+        elegido = None
+        for i in _seccion(equipo, 'inputs'):
+            texto = ' '.join(_texto(i.get(k)) for k in ('type', 'caption', 'description', 'interface')).lower()
+            if not any(p in texto for p in palabras) or any(x in texto for x in INTEGRADOS):
+                continue
+            if portatil and 'ps/2' in texto:
+                continue  # el teclado de la propia laptop
+            modelo = _texto(i.get('caption'), 80)
+            if elegido is None or (_generico(elegido) and not _generico(modelo)):
+                elegido = modelo
+        if elegido is not None:
+            agregar(f'{letra}:{id_ocs}', tipo, modelo='' if _generico(elegido) else elegido)
+
+    for p in _seccion(equipo, 'printers'):
+        nombre, puerto = _texto(p.get('name'), 80), _texto(p.get('port'), 40)
+        driver = _texto(p.get('driver'), 80)
+        texto = f'{nombre} {driver}'.lower()
+        if not puerto.lower().startswith(PUERTOS_LOCALES) or any(x in texto for x in IMPRESORAS_VIRTUALES):
+            continue  # las de red se ven en «Descubiertos en la red»
+        modelo = driver or nombre
+        fabricante, _, resto = modelo.partition(' ')
+        agregar(f'I:{id_ocs}:{_clave(nombre)}', 'Impresora', fabricante if resto else '', resto or modelo,
+                detalle=f'puerto {puerto}')
+    return lista
+
+
 def leer_equipo(respuesta, id_ocs):
     """Convierte la ficha de un equipo de OCS en los datos que usa Patrimonio."""
     equipo = respuesta
@@ -146,6 +219,8 @@ def leer_equipo(respuesta, id_ocs):
         'modelo': _texto(bios.get('smodel'), 80),
         'tipo': _texto(bios.get('type'), 40),
         'ultimo_reporte': ultimo,
+        'perifericos': leer_perifericos(equipo, id_ocs, any(x in _texto(bios.get('type')).lower()
+                                                             for x in ('notebook', 'laptop', 'portable'))),
         'datos': {
             'so': ' '.join(x for x in (_texto(hardware.get('osname')), _texto(hardware.get('osversion'), 40)) if x),
             'cpu': cpu,
@@ -212,13 +287,35 @@ def _cambios_hardware(detectado, nuevos):
             and antes.get(campo) != despues.get(campo)]
 
 
+def _sincronizar_perifericos(id_ocs, equipo):
+    """Actualiza los periféricos de una computadora. Devuelve cuántos son nuevos."""
+    nuevos, vistos = 0, set()
+    for p in equipo['perifericos']:
+        d = PatDetectado.query.filter_by(origen=ORIGEN_PERIFERICO, id_externo=p['id']).first()
+        if d is None:
+            d = PatDetectado(origen=ORIGEN_PERIFERICO, id_externo=p['id'])
+            db.session.add(d)
+            nuevos += 1
+        d.nombre, d.tipo, d.fabricante, d.modelo = p['nombre'], p['tipo'], p['fabricante'], p['modelo']
+        d.serie = p['serie'] or None
+        d.datos = {'pc': equipo['nombre'], 'pc_id': id_ocs, 'detalle': p['detalle']}
+        d.ultimo_reporte, d.ultima_lectura = equipo['ultimo_reporte'], datetime.now()
+        _vincular_por_serie(d)
+        vistos.add(p['id'])
+    # Los que ya no están conectados y nadie registró ni descartó, se quitan de la lista
+    for d in PatDetectado.query.filter_by(origen=ORIGEN_PERIFERICO, bien_id=None, descartado=False):
+        if (d.datos or {}).get('pc_id') == id_ocs and d.id_externo not in vistos:
+            db.session.delete(d)
+    return nuevos
+
+
 def sincronizar(origen='automática', limite_segundos=None):
     """Lee OCS y actualiza la bandeja. Con límite de tiempo, deja el resto para la próxima vez.
 
     Devuelve un resumen (dict) que también queda guardado para mostrarlo en pantalla.
     """
     resumen = {'fecha': datetime.now().strftime('%d/%m/%Y %H:%M'), 'origen': origen, 'en_ocs': 0, 'leidos': 0,
-               'nuevos': 0, 'vinculados': 0, 'cambios': 0, 'faltan': 0, 'errores': 0, 'error': None,
+               'nuevos': 0, 'perifericos_nuevos': 0, 'vinculados': 0, 'cambios': 0, 'faltan': 0, 'errores': 0, 'error': None,
                'red_total': 0, 'red_nuevos': 0, 'red_error': None, 'ocupado': False}
     if not configurada():
         resumen['error'] = 'OCS no está configurado (falta OCS_API_URL en el servidor).'
@@ -259,6 +356,7 @@ def sincronizar(origen='automática', limite_segundos=None):
             detectado.ultima_lectura = datetime.now()
             if _vincular_por_serie(detectado):
                 resumen['vinculados'] += 1
+            resumen['perifericos_nuevos'] += _sincronizar_perifericos(id_ocs, nuevos)
             db.session.commit()
             resumen['leidos'] += 1
         # Aparte: si IpDiscover falla, las computadoras ya quedaron actualizadas
@@ -323,4 +421,19 @@ def sugerencia_de_registro(detectado, categorias):
         'nombre': nombre, 'marca': detectado.fabricante or '', 'modelo': modelo,
         'serie': detectado.serie or '', 'categoria_id': str(computo.id) if computo else '',
         'observaciones': ' · '.join(x for x in detalle if x)[:1000], 'condicion': 'Bueno',
+    }
+
+
+def sugerencia_periferico(detectado, categorias):
+    """Valores iniciales para registrar un periférico. Si su computadora ya es un bien, va a la misma ubicación."""
+    datos = detectado.datos or {}
+    pc = PatDetectado.query.filter_by(origen='ocs', id_externo=datos.get('pc_id')).first()
+    computo = next((c for c in categorias if c.prefijo == 'COM'), None)
+    detalle = [f"Conectado a {datos.get('pc') or 'una computadora'}" + (f' ({pc.bien.codigo})' if pc and pc.bien else ''),
+               datos.get('detalle') or '', 'detectado por OCS']
+    return {
+        'nombre': detectado.tipo or 'Periférico', 'marca': detectado.fabricante or '', 'modelo': detectado.modelo or '',
+        'serie': detectado.serie or '', 'categoria_id': str(computo.id) if computo else '',
+        'ubicacion_id': str(pc.bien.ubicacion_id) if pc and pc.bien and pc.bien.ubicacion_id else '',
+        'observaciones': ', '.join(x for x in detalle if x)[:1000], 'condicion': 'Bueno',
     }

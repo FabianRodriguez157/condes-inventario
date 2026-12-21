@@ -1,0 +1,150 @@
+{% extends "patrimonio/base.html" %}
+{% block title %}Monitores y periféricos | Sistema de Inventario{% endblock %}
+
+{% macro ocultos() %}<input type="hidden" name="origen" value="periferico">{% for k, v in filtros_activos.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}{% endmacro %}
+{% macro enlace(n) %}{{ url_for('patrimonio.bandeja_perifericos', **dict(filtros_activos, pagina=n)) }}{% endmacro %}
+
+{% block content %}
+<div class="cabecera-pagina d-flex justify-content-between align-items-center gap-2 mb-3">
+    <div>
+        <h2 class="fw-bold mb-0"><i class="bi bi-display text-acento me-2"></i>Monitores y periféricos</h2>
+        <p class="text-muted mb-0">Lo que OCS ve conectado a cada computadora: monitores, teclado, mouse e impresoras USB. Nada se registra solo.</p>
+    </div>
+    {% if configurada %}
+    <form method="POST" action="{{ url_for('patrimonio.sincronizar_ocs') }}" class="acciones" id="formSincronizar">
+        <input type="hidden" name="desde" value="perifericos">
+        <button type="submit" class="btn btn-outline-dark"><i class="bi bi-arrow-repeat me-1"></i>Traer de OCS</button>
+    </form>
+    {% endif %}
+</div>
+
+{% set seccion = 'perifericos' %}{% include "patrimonio/_ocs_tabs.html" %}
+
+{% if ultima %}
+<div class="small text-muted mb-3">Última lectura de OCS: {{ ultima.fecha }} ({{ ultima.origen }}). Las impresoras de red están en «Descubiertos en la red». Las pantallas, teclados y touchpads propios de las laptops no se listan.</div>
+{% endif %}
+
+<ul class="nav nav-tabs mb-0">
+    {% for clave, nombre in vistas.items() %}
+    <li class="nav-item">
+        <a class="nav-link {{ 'active fw-semibold' if vista == clave }}" href="{{ url_for('patrimonio.bandeja_perifericos', vista=clave) }}">{{ nombre }} <span class="badge text-bg-{{ 'warning' if clave == 'pendientes' and cuentas[clave] else 'secondary' }}">{{ cuentas[clave] }}</span></a>
+    </li>
+    {% endfor %}
+</ul>
+
+<div class="card shadow-sm border-top-0 rounded-top-0">
+    <form method="GET" id="filtros" class="card-body border-bottom py-2">
+        <input type="hidden" name="vista" value="{{ vista }}">
+        <div class="row g-2 align-items-end">
+            <div class="col-12 col-md-4">
+                <label class="form-label small fw-semibold mb-1" for="tipo">Tipo</label>
+                <select name="tipo" id="tipo" class="form-select form-select-sm"><option value="">Todos</option>
+                    {% for t, n in tipos %}<option value="{{ t }}"{% if t == f.tipo %} selected{% endif %}>{{ t }} ({{ n }})</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-12 col-md-8">
+                <label class="form-label small fw-semibold mb-1" for="q">Buscar</label>
+                <div class="input-group input-group-sm">
+                    <input type="search" name="q" id="q" class="form-control" maxlength="120" value="{{ f.q }}" placeholder="Computadora, marca, modelo o serie">
+                    <button type="submit" class="btn btn-outline-dark" aria-label="Buscar"><i class="bi bi-search"></i></button>
+                </div>
+            </div>
+        </div>
+        {% if f.tipo or f.q %}<a href="{{ url_for('patrimonio.bandeja_perifericos', vista=vista) }}" class="small d-inline-block mt-2">Quitar filtros</a>{% endif %}
+    </form>
+
+    {% if not equipos %}
+    <div class="card-body text-muted text-center py-5">{% if cuentas[vista] %}Ninguno coincide con estos filtros.{% elif vista == 'pendientes' %}No hay periféricos por registrar.{% if configurada %} Se leen al traer los datos de OCS.{% endif %}{% else %}No hay periféricos aquí.{% endif %}</div>
+    {% else %}
+    {% if vista != 'vinculados' %}
+    <form method="POST" action="{{ url_for('patrimonio.descartar_red') }}" id="lote" class="d-flex flex-wrap align-items-center gap-2 px-3 py-2 border-bottom">
+        {{ ocultos() }}
+        <div class="form-check mb-0 me-auto">
+            <input type="checkbox" class="form-check-input" id="todos">
+            <label class="form-check-label small" for="todos">Marcar los {{ equipos|length }} de esta página <span id="marcados" class="fw-semibold"></span></label>
+        </div>
+        {% if vista == 'pendientes' %}
+        <button type="submit" formaction="{{ url_for('patrimonio.registrar_red') }}" class="btn btn-sm btn-dark" data-lote disabled title="Hasta {{ max_lote }} a la vez"><i class="bi bi-plus-lg me-1"></i>Registrar marcados</button>
+        <button type="submit" class="btn btn-sm btn-outline-secondary" data-lote disabled>Descartar marcados</button>
+        {% else %}
+        <button type="submit" name="accion" value="restaurar" class="btn btn-sm btn-outline-dark" data-lote disabled>Volver a «Por registrar»</button>
+        {% endif %}
+    </form>
+    {% endif %}
+    <div class="list-group list-group-flush">
+        {% for d in equipos %}{% set t = d.datos or {} %}{% set pc = computadoras.get(t.pc_id) %}
+        <div class="list-group-item py-2 d-flex gap-2">
+            {% if vista != 'vinculados' %}<input type="checkbox" class="form-check-input flex-shrink-0 mt-1" form="lote" name="id" value="{{ d.id }}" aria-label="Marcar {{ d.nombre }} de {{ t.pc }}">{% endif %}
+            <div class="flex-grow-1 d-flex flex-column flex-lg-row justify-content-between gap-2" style="min-width: 0;">
+                <div class="text-break">
+                    <div><span class="badge text-bg-light border me-1">{{ d.tipo }}</span><span class="fw-bold">{{ d.nombre if d.nombre != d.tipo else 'Modelo desconocido' }}</span>
+                        {% if d.bien %}<a href="{{ url_for('patrimonio.ver_bien', id=d.bien_id) }}" class="badge text-bg-success text-decoration-none ms-1">{{ d.bien.codigo }}</a>{% endif %}
+                    </div>
+                    <div class="small text-muted">
+                        Conectado a {% if pc and pc.bien %}<a href="{{ url_for('patrimonio.ver_bien', id=pc.bien_id) }}">{{ t.pc }} ({{ pc.bien.codigo }})</a>{% else %}<strong>{{ t.pc }}</strong>{% endif %}
+                        · {% if d.serie %}serie {{ d.serie }}{% else %}sin serie{% endif %}{% if t.detalle %} · {{ t.detalle }}{% endif %}
+                        · <span class="{{ 'text-danger' if d.ultimo_reporte and d.ultimo_reporte < limite }}">último reporte {{ d.ultimo_reporte.strftime('%d/%m/%Y') if d.ultimo_reporte else '—' }}</span>
+                    </div>
+                </div>
+                <div class="d-flex flex-wrap align-items-start gap-2 flex-shrink-0">
+                    {% if vista == 'pendientes' %}
+                    <a href="{{ url_for('patrimonio.nuevo_bien', detectado=d.id) }}" class="btn btn-sm btn-outline-dark">Registrar</a>
+                    <button type="button" class="btn btn-sm btn-outline-dark" data-bs-toggle="collapse" data-bs-target="#v{{ d.id }}" aria-expanded="false" aria-controls="v{{ d.id }}">Ya está registrado</button>
+                    <form method="POST" action="{{ url_for('patrimonio.vincular_ocs', id=d.id) }}" class="collapse w-100" id="v{{ d.id }}">
+                        <div class="input-group input-group-sm">
+                            <input type="text" name="codigo" class="form-control" placeholder="Ej: PAT-COM-0001" aria-label="Código del bien ya registrado" required>
+                            <button type="submit" class="btn btn-dark">Vincular</button>
+                        </div>
+                        <div class="form-text" style="max-width: 20rem;">Solo si este aparato ya está en «Bienes». Si es nuevo, usa «Registrar»: el código se crea solo.</div>
+                    </form>
+                    {% elif vista == 'vinculados' %}
+                    <form method="POST" action="{{ url_for('patrimonio.desvincular_ocs', id=d.id) }}" data-confirmar="¿Separar «{{ d.nombre }}» de {{ d.bien.codigo }}? Volverá a «Por registrar».">
+                        <button type="submit" class="btn btn-sm btn-outline-secondary">Desvincular</button>
+                    </form>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+    {% endif %}
+</div>
+
+{% if paginas > 1 %}
+<nav class="d-flex justify-content-center align-items-center gap-3 mt-3" aria-label="Páginas">
+    <a class="btn btn-outline-dark btn-sm{% if pagina == 1 %} disabled{% endif %}" href="{{ enlace(pagina - 1) }}"><i class="bi bi-chevron-left"></i> Anterior</a>
+    <span class="small text-muted">Página {{ pagina }} de {{ paginas }} · {{ total }} periféricos</span>
+    <a class="btn btn-outline-dark btn-sm{% if pagina == paginas %} disabled{% endif %}" href="{{ enlace(pagina + 1) }}">Siguiente <i class="bi bi-chevron-right"></i></a>
+</nav>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+    document.querySelectorAll('form[data-confirmar]').forEach(f => f.addEventListener('submit', ev => {
+        if (!confirm(f.dataset.confirmar)) ev.preventDefault();
+    }));
+    document.querySelectorAll('#filtros select').forEach(s => s.addEventListener('change', () => s.form.submit()));
+    const sincronizar = document.getElementById('formSincronizar');
+    if (sincronizar) sincronizar.addEventListener('submit', () => {
+        const b = sincronizar.querySelector('button');
+        b.disabled = true;
+        b.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Leyendo OCS…';
+    });
+    const todos = document.getElementById('todos');
+    if (!todos) return;
+    const casillas = [...document.querySelectorAll('input[name=id][form=lote]')];
+    function contar() {
+        const n = casillas.filter(c => c.checked).length;
+        todos.checked = n === casillas.length;
+        todos.indeterminate = n > 0 && n < casillas.length;
+        document.getElementById('marcados').textContent = n ? `· ${n} marcados` : '';
+        document.querySelectorAll('[data-lote]').forEach(b => { b.disabled = !n; });
+    }
+    todos.addEventListener('change', () => { casillas.forEach(c => { c.checked = todos.checked; }); contar(); });
+    casillas.forEach(c => c.addEventListener('change', contar));
+    window.addEventListener('pageshow', contar);  // al volver atrás, el navegador conserva las marcas
+})();
+</script>
+{% endblock %}

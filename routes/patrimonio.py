@@ -119,6 +119,7 @@ def panel():
         por_vencer=vencimientos_por_avisar().count(),
         en_red=PatDetectado.query.filter_by(bien_id=None, descartado=False, origen=red.ORIGEN).count(),
         en_ocs=PatDetectado.query.filter_by(bien_id=None, descartado=False, origen='ocs').count(),
+        en_perifericos=PatDetectado.query.filter_by(bien_id=None, descartado=False, origen=ocs.ORIGEN_PERIFERICO).count(),
         campanas=PatCampana.query.filter_by(abierta=True).order_by(PatCampana.id).all(),
     )
 
@@ -465,8 +466,8 @@ def nuevo_bien():
                     bien.etiqueta_impresa = etiqueta.fecha
                 if detectado:
                     detectado.bien = bien
-                    registrar_evento(bien, 'ocs', g.usuario, detalle=f'Registrado desde «{detectado.nombre}», descubierto en la red.'
-                                     if detectado.origen == 'red' else f'Registrado desde el equipo «{detectado.nombre}» de OCS.')
+                    from routes.pat_red import texto_registro
+                    registrar_evento(bien, 'ocs', g.usuario, detalle=texto_registro(detectado))
                 registrar_evento(bien, 'alta', g.usuario)
                 _adjuntar(bien, documentos)
                 bienes_nuevos.append(bien)
@@ -491,7 +492,8 @@ def nuevo_bien():
             return redirect(url_for('patrimonio.ver_bien', id=bien.id))
     valores = request.form if request.method == 'POST' else request.args
     if request.method == 'GET' and detectado:
-        sugerir = red.sugerencia if detectado.origen == red.ORIGEN else ocs.sugerencia_de_registro
+        sugerir = {red.ORIGEN: red.sugerencia, ocs.ORIGEN_PERIFERICO: ocs.sugerencia_periferico}.get(
+            detectado.origen, ocs.sugerencia_de_registro)
         valores = {**sugerir(detectado, PatCategoria.query.filter_by(activa=True).all()),
                    **request.args}
     return _mostrar_formulario(valores, repetidos, series=series, etiqueta=etiqueta, detectado=detectado)
@@ -811,7 +813,8 @@ def sincronizar_ocs():
         flash(r['error'], 'danger')
     else:
         texto = (f"Se leyeron {r['leidos']} de {r['en_ocs']} equipos de OCS: {r['nuevos']} nuevos, "
-                 f"{r['vinculados']} vinculados por serie y {r['cambios']} con cambios de hardware.")
+                 f"{r['vinculados']} vinculados por serie y {r['cambios']} con cambios de hardware. "
+                 f"Periféricos nuevos: {r.get('perifericos_nuevos', 0)}.")
         if r['faltan']:
             texto += f" Faltan {r['faltan']}: vuelve a sincronizar para seguir."
         if r['errores']:
@@ -821,11 +824,14 @@ def sincronizar_ocs():
         else:
             texto += f" En la red: {r['red_total']} dispositivos, {r['red_nuevos']} nuevos."
         flash(texto, 'warning' if r['errores'] or r['red_error'] else 'success')
-    return redirect(url_for('patrimonio.bandeja_red' if request.form.get('desde') == 'red' else 'patrimonio.bandeja_ocs'))
+    destino = {'red': 'patrimonio.bandeja_red', 'perifericos': 'patrimonio.bandeja_perifericos'}
+    return redirect(url_for(destino.get(request.form.get('desde'), 'patrimonio.bandeja_ocs')))
 
 
 def _volver_bandeja(detectado, **opciones):
     """A la bandeja de donde vino el equipo; en la de red se conservan los filtros."""
+    if detectado is not None and detectado.origen == ocs.ORIGEN_PERIFERICO:
+        return redirect(url_for('patrimonio.bandeja_perifericos', **opciones))
     if detectado is None or detectado.origen != red.ORIGEN:
         return redirect(url_for('patrimonio.bandeja_ocs', **opciones))
     filtros = {k: request.form[k] for k in ('mostrar', 'red', 'fabricante', 'tipo', 'visto', 'q', 'pagina')

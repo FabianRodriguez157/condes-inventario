@@ -27,7 +27,7 @@
 </li>
 {% if g.usuario.puede_elegir_inventario %}
 <li class="nav-item">
-    <a class="nav-link {% if request.endpoint in ['patrimonio.bandeja_ocs', 'patrimonio.bandeja_red', 'patrimonio.registrar_red'] %}active{% endif %}" href="{{ url_for('patrimonio.bandeja_red') }}">
+    <a class="nav-link {% if request.endpoint in ['patrimonio.bandeja_ocs', 'patrimonio.bandeja_red', 'patrimonio.bandeja_perifericos', 'patrimonio.registrar_red'] %}active{% endif %}" href="{{ url_for('patrimonio.bandeja_red') }}">
         <i class="bi bi-router me-1"></i>Red
     </a>
 </li>
