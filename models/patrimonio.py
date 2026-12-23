@@ -68,6 +68,7 @@ TIPOS_EVENTO = {
     'devolucion': ('Devuelto', 'bi-box-arrow-in-left'),
     'traslado': ('Trasladado', 'bi-arrow-left-right'),
     'acta_firmada': ('Acta firmada agregada', 'bi-pen'),
+    'acta_corregida': ('Acta corregida antes de firmar', 'bi-arrow-counterclockwise'),
     'servicio': ('Servicio de mantenimiento', 'bi-tools'),
     'servicio_editado': ('Datos del servicio corregidos', 'bi-tools'),
     'mantenimiento_envio': ('Enviado a mantenimiento', 'bi-wrench'),
@@ -434,6 +435,8 @@ class PatActaBien(db.Model):
     condicion = db.Column(db.String(20), nullable=False)
     ubicacion = db.Column(db.String(220), nullable=True)
     valor = db.Column(db.Numeric(12, 2), nullable=True)
+    # Cómo estaba el bien antes del acta, para deshacerla si se corrige antes de firmar. Vacío en actas antiguas
+    antes = db.Column(db.JSON, nullable=True)
 
     acta = db.relationship('PatActa', back_populates='detalle')
     bien = db.relationship('PatBien')

@@ -10,8 +10,8 @@ from sqlalchemy.exc import IntegrityError
 
 from models.insumo import db
 from models.patrimonio import (
-    CARPETA_PATRIMONIO, CONDICIONES, PatActa, PatActaBien, PatBien, PatDocumento, PatTrabajador, PatUbicacion,
-    registrar_evento)
+    CARPETA_PATRIMONIO, CONDICIONES, SITUACIONES, PatActa, PatActaBien, PatBien, PatDocumento, PatEvento, PatTrabajador,
+    PatUbicacion, registrar_evento)
 from routes.acta_pdf import pdf_acta
 from routes.comprobantes import guardar_comprobante
 from routes.patrimonio import _borrar_archivos, _codigo_leido, _texto, patrimonio_bp
@@ -55,6 +55,34 @@ def bien_para_entrega():
     if bien is None:
         return jsonify(error=f'No hay ningún bien con el código o la serie «{codigo}».'), 404
     return jsonify(_resumen_bien(bien))
+
+
+def _estado(bien):
+    return {'responsable_id': bien.responsable_id, 'ubicacion_id': bien.ubicacion_id,
+            'situacion': bien.situacion, 'condicion': bien.condicion}
+
+
+def _buscar_bienes(consulta, texto, limite=8):
+    """Bienes de la consulta cuyo código, nombre, marca, modelo o serie contienen todas las palabras."""
+    for palabra in texto.split()[:5]:
+        patron = f'%{palabra}%'
+        consulta = consulta.filter(or_(*(c.ilike(patron) for c in (
+            PatBien.codigo, PatBien.nombre, PatBien.marca, PatBien.modelo, PatBien.serie, PatBien.codigo_anterior))))
+    return [_resumen_bien(b) for b in consulta.order_by(PatBien.codigo).limit(limite)]
+
+
+def _texto_busqueda():
+    return ' '.join((request.args.get('q') or '').split())[:80]
+
+
+@patrimonio_bp.route('/entregas/buscar')
+def buscar_para_entrega():
+    """Sugerencias mientras se escribe: solo bienes que se pueden entregar."""
+    texto = _texto_busqueda()
+    if len(texto) < 2:
+        return jsonify([])
+    return jsonify(_buscar_bienes(PatBien.query.filter(
+        PatBien.responsable_id.is_(None), PatBien.situacion == 'disponible'), texto))
 
 
 def _ubicaciones():
@@ -153,7 +181,7 @@ def nueva_entrega():
     db.session.add(acta)
     for orden, bien in enumerate(ordenados, 1):
         acta.detalle.append(PatActaBien(bien=bien, orden=orden, condicion=bien.condicion, valor=bien.costo,
-                                        ubicacion=(ubicacion or bien.ubicacion).etiqueta))
+                                        ubicacion=(ubicacion or bien.ubicacion).etiqueta, antes=_estado(bien)))
         cambios = [{'campo': 'Responsable', 'antes': '', 'despues': trabajador.nombre},
                    {'campo': 'Situación', 'antes': bien.situacion_etiqueta, 'despues': 'Asignado'}]
         if ubicacion and ubicacion.id != bien.ubicacion_id:
@@ -305,7 +333,7 @@ def movimiento(tipo):
         condicion, cambios = condiciones[bien.id], []
         if acta:
             acta.detalle.append(PatActaBien(bien=bien, orden=orden, condicion=condicion, valor=bien.costo,
-                                            ubicacion=(ubicacion or bien.ubicacion).etiqueta))
+                                            ubicacion=(ubicacion or bien.ubicacion).etiqueta, antes=_estado(bien)))
             cambios.append({'campo': 'Responsable', 'antes': origen.nombre, 'despues': nuevo.nombre if nuevo else ''})
             bien.responsable = nuevo
         if tipo == 'devolucion':
@@ -402,3 +430,233 @@ def ultima_acta_bien(id):
     if detalle is None:
         abort(404)
     return redirect(url_for('patrimonio.ver_acta', id=detalle.acta_id))
+
+
+# ---------- Corregir o eliminar un acta antes de firmarla ----------
+
+def _despues(acta):
+    """(responsable, situación) en que el acta dejó a sus bienes."""
+    return (None, 'disponible') if acta.tipo == 'devolucion' else (acta.trabajador_id, 'asignado')
+
+
+def _antes(acta, d):
+    """Cómo estaba el bien antes del acta. En actas antiguas se deduce de su historial."""
+    if d.antes:
+        return d.antes
+    evento = (PatEvento.query.filter(PatEvento.bien_id == d.bien_id, PatEvento.tipo == acta.tipo,
+                                     PatEvento.detalle.like(f'%N° {acta.numero_texto} %'))
+              .order_by(PatEvento.id.desc()).first())
+    cambios = {c['campo']: c['antes'] for c in (evento.cambios or [])} if evento else {}
+    situacion = next((k for k, (etiqueta, _) in SITUACIONES.items() if etiqueta == cambios.get('Situación')),
+                     {'entrega': 'disponible', 'devolucion': 'asignado'}.get(acta.tipo, d.bien.situacion))
+    ubicacion = next((u.id for u in PatUbicacion.query.all() if u.etiqueta == cambios.get('Ubicación')),
+                     d.bien.ubicacion_id)
+    return {'responsable_id': {'entrega': None, 'devolucion': acta.trabajador_id}.get(acta.tipo, acta.origen_id),
+            'ubicacion_id': ubicacion, 'situacion': situacion, 'condicion': cambios.get('Condición', d.bien.condicion)}
+
+
+def _no_se_puede_quitar(acta, d):
+    """Motivo por el que el bien no puede volver a como estaba, o None."""
+    posterior = (db.session.query(PatActa.numero).join(PatActaBien, PatActaBien.acta_id == PatActa.id)
+                 .filter(PatActaBien.bien_id == d.bien_id, PatActa.numero > acta.numero).first())
+    if posterior:
+        return f'{d.bien.codigo} ya está en el acta N° {posterior[0]:06d}, posterior a esta.'
+    if (d.bien.responsable_id, d.bien.situacion) != _despues(acta):
+        return f'{d.bien.codigo} cambió después del acta (ahora: {d.bien.situacion_etiqueta.lower()}).'
+    return None
+
+
+def _nombre_trabajador(tid):
+    persona = db.session.get(PatTrabajador, tid) if tid else None
+    return persona.nombre if persona else ''
+
+
+def _deshacer(acta, d, detalle):
+    """Devuelve el bien a como estaba antes del acta y lo anota en su historial."""
+    bien, antes, cambios = d.bien, _antes(acta, d), []
+    if bien.responsable_id != antes['responsable_id']:
+        cambios.append({'campo': 'Responsable', 'antes': bien.responsable.nombre if bien.responsable else '',
+                        'despues': _nombre_trabajador(antes['responsable_id'])})
+        bien.responsable = db.session.get(PatTrabajador, antes['responsable_id']) if antes['responsable_id'] else None
+    if bien.situacion != antes['situacion']:
+        cambios.append({'campo': 'Situación', 'antes': bien.situacion_etiqueta,
+                        'despues': SITUACIONES.get(antes['situacion'], (antes['situacion'],))[0]})
+        bien.situacion = antes['situacion']
+    # Ubicación y condición vuelven solo si el acta las cambió y nadie las tocó después
+    ubicacion = db.session.get(PatUbicacion, antes['ubicacion_id']) if antes['ubicacion_id'] else None
+    if acta.ubicacion_id and bien.ubicacion_id == acta.ubicacion_id and ubicacion and ubicacion.id != bien.ubicacion_id:
+        cambios.append({'campo': 'Ubicación', 'antes': bien.ubicacion.etiqueta, 'despues': ubicacion.etiqueta})
+        bien.ubicacion = ubicacion
+    if bien.condicion == d.condicion and antes['condicion'] in CONDICIONES and antes['condicion'] != bien.condicion:
+        cambios.append({'campo': 'Condición', 'antes': bien.condicion, 'despues': antes['condicion']})
+        bien.condicion = antes['condicion']
+    registrar_evento(bien, 'acta_corregida', g.usuario, cambios=cambios or None, detalle=detalle)
+
+
+def _no_se_puede_agregar(acta, bien):
+    if acta.tipo == 'entrega':
+        return _resumen_bien(bien)['error']
+    tenia = acta.trabajador_id if acta.tipo == 'devolucion' else acta.origen_id
+    if bien.situacion != 'asignado' or bien.responsable_id != tenia:
+        nombre = acta.trabajador_nombre if acta.tipo == 'devolucion' else acta.origen_nombre
+        return f'{bien.codigo} no está a cargo de {nombre}.'
+    return None
+
+
+def _agregar(acta, bien, orden):
+    """Aplica el acta a un bien nuevo en ella, igual que al registrarla."""
+    acta.detalle.append(PatActaBien(bien=bien, orden=orden, condicion=bien.condicion, valor=bien.costo,
+                                    ubicacion=(acta.ubicacion or bien.ubicacion).etiqueta, antes=_estado(bien)))
+    responsable_id, situacion = _despues(acta)
+    cambios = [{'campo': 'Responsable', 'antes': bien.responsable.nombre if bien.responsable else '',
+                'despues': _nombre_trabajador(responsable_id)}]
+    if bien.situacion != situacion:
+        cambios.append({'campo': 'Situación', 'antes': bien.situacion_etiqueta, 'despues': SITUACIONES[situacion][0]})
+    if acta.ubicacion and acta.ubicacion_id != bien.ubicacion_id:
+        cambios.append({'campo': 'Ubicación', 'antes': bien.ubicacion.etiqueta, 'despues': acta.ubicacion.etiqueta})
+        bien.ubicacion = acta.ubicacion
+    bien.responsable = db.session.get(PatTrabajador, responsable_id) if responsable_id else None
+    bien.situacion = situacion
+    registrar_evento(bien, acta.tipo, g.usuario, cambios=cambios,
+                     detalle=f'Agregado al acta de {acta.tipo_etiqueta.lower()} N° {acta.numero_texto} antes de firmarla.')
+
+
+def _acta_sin_firmar(id):
+    acta = PatActa.query.filter_by(id=id).with_for_update(of=PatActa).first_or_404()
+    if acta.firmada_id:
+        db.session.rollback()
+        flash('Esta acta ya está firmada: no se puede cambiar. Si hubo un error, registra una devolución o un traslado.',
+              'warning')
+        return None
+    return acta
+
+
+def _candidatos(acta):
+    """Bienes que se pueden sumar al acta: los disponibles en una entrega; los de la persona en las demás."""
+    if acta.tipo == 'entrega':
+        return PatBien.query.filter(PatBien.responsable_id.is_(None), PatBien.situacion == 'disponible')
+    tenia = acta.trabajador_id if acta.tipo == 'devolucion' else acta.origen_id
+    return PatBien.query.filter(PatBien.responsable_id == tenia, PatBien.situacion == 'asignado')
+
+
+@patrimonio_bp.route('/actas/<int:id>/buscar')
+def buscar_para_acta(id):
+    acta = db.get_or_404(PatActa, id)
+    texto = _texto_busqueda()
+    if len(texto) < 2 and acta.tipo == 'entrega':
+        return jsonify([])
+    return jsonify(_buscar_bienes(_candidatos(acta), texto, limite=8 if texto else MAX_BIENES_POR_ACTA))
+
+
+def _mostrar_edicion(acta, valores, bienes):
+    elegidos = {b.id for b in bienes}
+    otros = [] if acta.tipo == 'entrega' else [  # en devoluciones y traslados: los demás bienes de esa persona
+        _resumen_bien(b) | {'error': None} for b in _candidatos(acta).order_by(PatBien.codigo) if b.id not in elegidos]
+    return render_template(
+        'patrimonio/acta_editar.html', a=acta, valores=valores, autorizan=_autorizan(), otros=otros,
+        bienes=[dict(_resumen_bien(b), error=None) for b in bienes], max_bienes=MAX_BIENES_POR_ACTA,
+        hoy=date.today().isoformat(), minimo=(date.today() - timedelta(days=DIAS_ATRAS_PERMITIDOS)).isoformat())
+
+
+@patrimonio_bp.route('/actas/<int:id>/editar', methods=['GET', 'POST'])
+def editar_acta(id):
+    """Antes de la firma: corregir datos, quitar bienes (vuelven a como estaban) y agregar otros."""
+    if request.method == 'GET':
+        acta = db.get_or_404(PatActa, id)
+        if acta.firmada_id:
+            flash('Esta acta ya está firmada: no se puede cambiar.', 'warning')
+            return redirect(url_for('patrimonio.ver_acta', id=id))
+        autoriza = next((t.id for t in _autorizan() if t.nombre == acta.autoriza_nombre), '')
+        valores = {'fecha': acta.fecha.isoformat(), 'observaciones': acta.observaciones or '', 'motivo': acta.motivo or '',
+                   'documento': acta.documento_relacionado or '', 'autoriza': autoriza}
+        return _mostrar_edicion(acta, valores, [d.bien for d in acta.detalle])
+
+    acta = _acta_sin_firmar(id)
+    if acta is None:
+        return redirect(url_for('patrimonio.ver_acta', id=id))
+    errores = []
+    ids = list(dict.fromkeys(request.form.getlist('bien', type=int)))
+    if not ids:
+        errores.append('Deja al menos un bien. Si no va ninguno, usa «Eliminar acta».')
+    elif len(ids) > MAX_BIENES_POR_ACTA:
+        errores.append(f'Un acta admite hasta {MAX_BIENES_POR_ACTA} bienes.')
+    _, fecha, observaciones = _leer_comunes(errores)
+    autorizacion = _leer_autorizacion(errores)
+    motivo = acta.motivo
+    if acta.tipo != 'entrega':
+        motivo = _texto('motivo', 200)
+        if motivo is None:
+            errores.append('El motivo admite hasta 200 caracteres.')
+        elif acta.tipo == 'traslado' and not motivo:
+            errores.append('Escribe el motivo del traslado.')
+
+    actuales = {d.bien_id: d for d in acta.detalle}
+    todos = set(ids) | set(actuales)
+    bienes = {b.id: b for b in PatBien.query.filter(PatBien.id.in_(todos)).order_by(PatBien.id)
+              .with_for_update(of=PatBien).all()} if todos else {}
+    quitar = [d for bid, d in actuales.items() if bid not in ids]
+    nuevos = [bienes[i] for i in ids if i not in actuales and i in bienes]
+    if len(nuevos) < len([i for i in ids if i not in actuales]):
+        errores.append('Uno de los bienes ya no existe. Revisa la lista.')
+    errores += [e for e in map(lambda d: _no_se_puede_quitar(acta, d), quitar) if e]
+    errores += [e for e in map(lambda b: _no_se_puede_agregar(acta, b), nuevos) if e]
+    if fecha and ids:
+        ultima = (db.session.query(func.max(PatActa.fecha)).join(PatActaBien, PatActaBien.acta_id == PatActa.id)
+                  .filter(PatActaBien.bien_id.in_(ids), PatActa.numero < acta.numero).scalar())
+        if ultima and fecha < ultima:
+            errores.append(f'La fecha no puede ser anterior a la última acta de estos bienes ({ultima.strftime("%d/%m/%Y")}).')
+    if errores:
+        db.session.rollback()
+        for e in errores:
+            flash(e, 'danger')
+        acta = db.session.get(PatActa, id)
+        return _mostrar_edicion(acta, request.form, [b for i in ids if (b := db.session.get(PatBien, i))])
+
+    texto = f'Quitado del acta de {acta.tipo_etiqueta.lower()} N° {acta.numero_texto} antes de firmarla.'
+    for d in quitar:
+        _deshacer(acta, d, texto)
+        acta.detalle.remove(d)
+    for orden, i in enumerate(ids, 1):
+        if i in actuales:
+            actuales[i].orden = orden
+        else:
+            _agregar(acta, bienes[i], orden)
+    acta.fecha, acta.observaciones, acta.motivo = fecha, observaciones or None, motivo or None
+    acta.autoriza_nombre = acta.autoriza_dni = acta.autoriza_cargo = None
+    for campo, valor in autorizacion.items():
+        setattr(acta, campo, valor)
+    # Aún no se firma: el acta toma los datos actuales de las personas (p. ej. un DNI corregido)
+    t = acta.trabajador
+    acta.trabajador_nombre, acta.trabajador_dni, acta.trabajador_cargo, acta.trabajador_area = t.nombre, t.dni, t.cargo, t.area
+    if acta.origen:
+        acta.origen_nombre, acta.origen_dni, acta.origen_cargo = acta.origen.nombre, acta.origen.dni, acta.origen.cargo
+    db.session.commit()
+    flash(f'Se actualizó el acta N° {acta.numero_texto}'
+          + (f': {len(nuevos)} bien(es) agregado(s)' if nuevos else '')
+          + (f'{" y" if nuevos else ":"} {len(quitar)} quitado(s), que volvieron a como estaban' if quitar else '')
+          + '. Vuelve a imprimirla.', 'success')
+    return redirect(url_for('patrimonio.ver_acta', id=acta.id))
+
+
+@patrimonio_bp.route('/actas/<int:id>/eliminar', methods=['POST'])
+def eliminar_acta(id):
+    """Anula un acta sin firmar: todos sus bienes vuelven a como estaban antes de ella."""
+    acta = _acta_sin_firmar(id)
+    if acta is None:
+        return redirect(url_for('patrimonio.ver_acta', id=id))
+    PatBien.query.filter(PatBien.id.in_([d.bien_id for d in acta.detalle])).order_by(PatBien.id).with_for_update(of=PatBien).all()
+    errores = [e for e in (_no_se_puede_quitar(acta, d) for d in acta.detalle) if e]
+    if errores:
+        db.session.rollback()
+        for e in errores:
+            flash(e, 'danger')
+        flash('No se eliminó el acta: primero deshaz lo que pasó después con esos bienes.', 'warning')
+        return redirect(url_for('patrimonio.ver_acta', id=id))
+    numero, persona = acta.numero_texto, acta.trabajador_id
+    texto = f'Se eliminó el acta de {acta.tipo_etiqueta.lower()} N° {numero} antes de firmarla.'
+    for d in list(acta.detalle):
+        _deshacer(acta, d, texto)
+    db.session.delete(acta)
+    db.session.commit()
+    flash(f'Se eliminó el acta N° {numero}. Sus bienes volvieron a como estaban antes de ella.', 'info')
+    return redirect(url_for('patrimonio.ver_trabajador', id=persona))

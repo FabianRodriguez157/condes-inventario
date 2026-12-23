@@ -1663,6 +1663,83 @@ class MovimientoTest(EntregaTest):
             self.assertTrue(acta_pdf.pdf_acta(acta).startswith(b'%PDF'))
             return acta_pdf._conformidad(acta), acta_pdf._firmantes(acta)
 
+    def acta(self, numero):
+        with app.app_context():
+            a = PatActa.query.filter_by(numero=numero).one()
+            return a.id, [d.bien_id for d in a.detalle]
+
+    def corregir(self, numero, bienes, **extra):
+        aid = self.acta(numero)[0]
+        datos = {'fecha': date.today().isoformat(), 'bien': bienes, 'motivo': 'Cambio de puesto', **extra}
+        return self.enviar(f'/actas/{aid}/editar', 'logistica', **datos)[1]
+
+    def test_corregir_entrega_antes_de_firmar(self):
+        a, b = self.preparar()
+        c = self.crear(nombre='Monitor Samsung', marca='Samsung')
+        sugeridos = self.cliente('logistica').get('/patrimonio/entregas/buscar?q=samsung').get_json()
+        self.assertEqual([s['id'] for s in sugeridos], [c])  # a y b ya están entregados
+        aid = self.acta(1)[0]
+        self.assertEqual([s['id'] for s in self.cliente('logistica').get(f'/patrimonio/actas/{aid}/buscar?q=monitor').get_json()], [c])
+        self.assertIn('Corregir acta de entrega', self.cliente('logistica').get(f'/patrimonio/actas/{aid}/editar').get_data(as_text=True))
+
+        html = self.corregir(1, [a, c], observaciones='Con cargador')
+        self.assertIn('1 bien(es) agregado(s) y 1 quitado(s)', html)
+        self.assertEqual(self.acta(1)[1], [a, c])
+        self.assertEqual(self.estado(b)[:2], ('disponible', None))
+        self.assertEqual(self.estado(c)[:2], ('asignado', self.juan))
+        self.assertEqual(self.historial(b)[-1][0], 'acta_corregida')
+        with app.app_context():
+            self.assertEqual(PatActa.query.filter_by(numero=1).one().observaciones, 'Con cargador')
+        self.assertIn('Deja al menos un bien', self.corregir(1, []))
+        self.assertIn('ya está a cargo de', self.corregir(1, [a, c, self.crear_entregado()]))
+
+    def crear_entregado(self):
+        d = self.crear(nombre='Silla')
+        self.entregar(self.ana, [d])
+        return d
+
+    def test_eliminar_acta_deshace_en_orden(self):
+        a, b = self.preparar()
+        self.mover('devolucion', [a])
+        self.assertIn('posterior a esta', self.enviar(f'/actas/{self.acta(1)[0]}/eliminar', 'logistica')[1])
+        self.assertIn('posterior a esta', self.corregir(1, [b]))
+        self.assertIn('Se eliminó el acta N° 000002', self.enviar(f'/actas/{self.acta(2)[0]}/eliminar', 'logistica')[1])
+        self.assertEqual(self.estado(a)[:2], ('asignado', self.juan))
+        # Un acta de antes de esta función no guardaba el estado anterior: se deduce del historial
+        with app.app_context():
+            PatActaBien.query.update({'antes': None})
+            db.session.commit()
+        self.enviar(f'/actas/{self.acta(1)[0]}/eliminar', 'logistica')
+        self.assertEqual([self.estado(x)[:2] for x in (a, b)], [('disponible', None)] * 2)
+        with app.app_context():
+            self.assertEqual(PatActa.query.count(), 0)
+
+    def test_eliminar_devuelve_la_ubicacion_y_no_toca_firmadas(self):
+        a, b = self.preparar()
+        antes = self.estado(a)[2]
+        self.mover('traslado', [a, b], trabajador=self.ana, ubicacion=self.otra)
+        self.assertEqual(self.estado(a)[1:3], (self.ana, self.otra))
+        self.enviar(f'/actas/{self.acta(2)[0]}/eliminar', 'logistica')
+        self.assertEqual(self.estado(a)[1:3], (self.juan, antes))
+        with app.app_context():
+            acta = PatActa.query.filter_by(numero=1).one()
+            acta.firmada = PatDocumento(tipo='acta', archivo='x.pdf')
+            db.session.commit()
+            aid = acta.id
+        self.assertIn('ya está firmada', self.enviar(f'/actas/{aid}/eliminar', 'logistica')[1])
+        self.assertIn('ya está firmada', self.corregir(1, [a]))
+        self.assertEqual(self.estado(b)[:2], ('asignado', self.juan))
+        self.assertNotIn('Corregir', self.cliente('logistica').get(f'/patrimonio/actas/{aid}').get_data(as_text=True))
+
+    def test_corregir_devolucion_suma_otro_bien_de_la_persona(self):
+        a, b = self.preparar()
+        self.mover('devolucion', [a])
+        aid = self.acta(2)[0]
+        self.assertIn('Otros bienes de Juan', self.cliente('logistica').get(f'/patrimonio/actas/{aid}/editar').get_data(as_text=True))
+        self.corregir(2, [a, b], motivo='Renuncia')
+        self.assertEqual(self.estado(b)[:2], ('disponible', None))
+        self.assertIn('no está a cargo de', self.corregir(2, [a, b, self.crear_entregado()]))
+
     def test_devolucion(self):
         a, b = self.preparar()
         html = self.mover('devolucion', [a], ubicacion=self.otra, motivo='Renuncia', **{f'condicion_{a}': 'Malo'})

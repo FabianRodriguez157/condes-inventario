@@ -1,0 +1,180 @@
+{% extends "patrimonio/base.html" %}
+{% block title %}Corregir acta {{ a.numero_texto }} | Sistema de Inventario{% endblock %}
+
+{% block content %}
+<a href="{{ url_for('patrimonio.ver_acta', id=a.id) }}" class="small text-decoration-none"><i class="bi bi-arrow-left me-1"></i>Acta N° {{ a.numero_texto }}</a>
+<div class="cabecera-pagina mt-2 mb-3">
+    <h2 class="fw-bold mb-0"><i class="bi bi-pencil-square text-acento me-2"></i>Corregir acta de {{ a.tipo_etiqueta|lower }} N° {{ a.numero_texto }}</h2>
+    <p class="text-muted mb-0">Todavía no está firmada. Los bienes que quites vuelven a como estaban antes del acta; los que agregues quedan {{ 'disponibles' if a.tipo == 'devolucion' else 'a cargo de ' ~ a.trabajador_nombre }}.</p>
+</div>
+
+<form method="POST" action="{{ url_for('patrimonio.editar_acta', id=a.id) }}" id="formActa">
+<div class="row g-3">
+    <div class="col-12 col-lg-5">
+        <div class="card shadow-sm">
+            <div class="card-header bg-dark text-white fw-semibold">Datos del acta</div>
+            <div class="card-body row g-3">
+                <div class="col-12 small">
+                    <span class="text-muted">{{ 'Devuelve' if a.tipo == 'devolucion' else 'Recibe' }}:</span> <strong>{{ a.trabajador.nombre }}</strong>
+                    {% if a.origen_nombre %}<br><span class="text-muted">Lo tenía:</span> {{ a.origen.nombre if a.origen else a.origen_nombre }}{% endif %}
+                    <br><span class="text-muted">Ubicación:</span> {{ a.ubicacion.etiqueta if a.ubicacion else 'La de cada bien' }}
+                    <div class="form-text">Si la persona o la ubicación están mal, elimina el acta y regístrala de nuevo.</div>
+                </div>
+                <div class="col-12 col-sm-6 col-lg-12">
+                    <label class="form-label small fw-semibold mb-1" for="fecha">Fecha <span class="text-danger">*</span></label>
+                    <input type="date" name="fecha" id="fecha" class="form-control" required min="{{ minimo }}" max="{{ hoy }}" value="{{ valores.get('fecha', '') }}">
+                </div>
+                {% if a.tipo != 'entrega' %}
+                <div class="col-12">
+                    <label class="form-label small fw-semibold mb-1" for="motivo">Motivo{% if a.tipo == 'traslado' %} <span class="text-danger">*</span>{% endif %}</label>
+                    <input type="text" name="motivo" id="motivo" class="form-control" maxlength="200" value="{{ valores.get('motivo', '') }}"{% if a.tipo == 'traslado' %} required{% endif %}>
+                </div>
+                {% endif %}
+                {% include 'patrimonio/_acta_autoriza.html' %}
+                <div class="col-12">
+                    <label class="form-label small fw-semibold mb-1" for="observaciones">Observaciones</label>
+                    <textarea name="observaciones" id="observaciones" class="form-control" rows="2" maxlength="1000">{{ valores.get('observaciones', '') }}</textarea>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-12 col-lg-7">
+        <div class="card shadow-sm">
+            <div class="card-header bg-dark text-white fw-semibold d-flex justify-content-between">
+                <span>Bienes del acta</span><span id="contador" class="fw-normal">0</span>
+            </div>
+            {% if a.tipo == 'entrega' %}
+            <div class="card-body">
+                <label class="form-label small fw-semibold mb-1" for="codigo">Agregar por código, serie o nombre</label>
+                <div class="input-group">
+                    <button type="button" class="btn btn-outline-dark d-none" id="abrirCamara" title="Escanear con la cámara"><i class="bi bi-camera"></i><span class="visually-hidden">Escanear con la cámara</span></button>
+                    <input type="text" id="codigo" class="form-control" maxlength="300" autocomplete="off" spellcheck="false" placeholder="Ej: PAT-COM-0001 o laptop lenovo">
+                    <button type="button" class="btn btn-dark" id="agregar">Agregar</button>
+                </div>
+                <div class="form-text">Escribe parte del nombre y elige de la lista, o escanea el código.</div>
+                <div class="text-danger small mt-1 d-none" id="errorCodigo" role="alert"></div>
+            </div>
+            {% endif %}
+            <ul class="list-group list-group-flush" id="lista">
+                <li class="list-group-item text-muted text-center py-4" id="vacia">No queda ningún bien. Agrega uno, o elimina el acta.</li>
+            </ul>
+        </div>
+
+        {% if otros %}
+        <div class="card shadow-sm mt-3">
+            <div class="card-header fw-semibold">Otros bienes de {{ a.trabajador_nombre if a.tipo == 'devolucion' else a.origen_nombre }}</div>
+            <ul class="list-group list-group-flush" id="otros">
+                {% for b in otros %}
+                <li class="list-group-item d-flex justify-content-between align-items-center gap-2" data-otro="{{ loop.index0 }}">
+                    <div class="text-break"><strong>{{ b.codigo }}</strong> · {{ b.nombre }}<div class="small text-muted">{{ [b.detalle, ('Serie ' ~ b.serie) if b.serie else '', b.ubicacion]|select|join(' · ') }}</div></div>
+                    <button type="button" class="btn btn-sm btn-outline-dark flex-shrink-0">Agregar</button>
+                </li>
+                {% endfor %}
+            </ul>
+        </div>
+        {% endif %}
+
+        <div class="d-flex flex-column flex-md-row justify-content-end gap-2 mt-3">
+            <a href="{{ url_for('patrimonio.ver_acta', id=a.id) }}" class="btn btn-outline-secondary order-2 order-md-1">Cancelar</a>
+            <button type="submit" class="btn btn-dark order-1 order-md-2" id="guardar"><i class="bi bi-check-lg me-1"></i>Guardar cambios</button>
+        </div>
+    </div>
+</div>
+</form>
+
+<template id="filaBien">
+    <li class="list-group-item d-flex justify-content-between align-items-center gap-2">
+        <input type="hidden" name="bien">
+        <div class="text-break">
+            <div><strong data-codigo></strong> · <span data-nombre></span> <span class="badge text-bg-success d-none" data-nuevo>Nuevo</span></div>
+            <div class="small text-muted" data-detalle></div>
+        </div>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-quitar title="Quitar del acta"><i class="bi bi-x-lg"></i><span class="visually-hidden">Quitar</span></button>
+    </li>
+</template>
+{% endblock %}
+
+{% block scripts %}
+{% if a.tipo == 'entrega' %}
+<script src="{{ url_for('static', filename='js/escaner.js', v=version_escaner) }}"></script>
+<script src="{{ url_for('static', filename='js/buscador_bienes.js', v=version_buscador) }}"></script>
+{% endif %}
+<script>
+(function () {
+    const MAX = {{ max_bienes }}, iniciales = new Set({{ a.detalle|map(attribute='bien_id')|list|tojson }});
+    const lista = document.getElementById('lista'), vacia = document.getElementById('vacia');
+    const plantilla = document.getElementById('filaBien'), otros = {{ otros|tojson }};
+    const campo = document.getElementById('codigo'), error = document.getElementById('errorCodigo');
+
+    function mostrarError(texto) {
+        if (!error) return;
+        error.textContent = texto || '';
+        error.classList.toggle('d-none', !texto);
+    }
+
+    function actualizar() {
+        const n = lista.querySelectorAll('input[name=bien]').length;
+        document.getElementById('contador').textContent = n + (n === 1 ? ' bien' : ' bienes');
+        vacia.classList.toggle('d-none', n > 0);
+    }
+
+    function agregarFila(b, alQuitar) {
+        if (lista.querySelector(`input[name=bien][value="${b.id}"]`)) return mostrarError(`${b.codigo} ya está en el acta.`);
+        if (lista.querySelectorAll('input[name=bien]').length >= MAX) return mostrarError(`Un acta admite hasta ${MAX} bienes.`);
+        if (b.error) return mostrarError(b.error);
+        const fila = plantilla.content.firstElementChild.cloneNode(true);
+        fila.querySelector('input').value = b.id;
+        fila.querySelector('[data-codigo]').textContent = b.codigo;
+        fila.querySelector('[data-nombre]').textContent = b.nombre;
+        fila.querySelector('[data-nuevo]').classList.toggle('d-none', iniciales.has(b.id));
+        fila.querySelector('[data-detalle]').textContent =
+            [b.detalle, b.serie && ('Serie ' + b.serie), b.ubicacion].filter(Boolean).join(' · ');
+        fila.querySelector('[data-quitar]').addEventListener('click', () => { fila.remove(); actualizar(); if (alQuitar) alQuitar(); });
+        lista.appendChild(fila);
+        mostrarError('');
+        actualizar();
+    }
+
+    {{ bienes|tojson }}.forEach(b => agregarFila(b));
+
+    // Devoluciones y traslados: los otros bienes de la persona, con un clic
+    document.querySelectorAll('[data-otro]').forEach(li => {
+        li.querySelector('button').addEventListener('click', () => {
+            li.classList.add('d-none');
+            agregarFila(otros[li.dataset.otro], () => li.classList.remove('d-none'));
+        });
+    });
+
+    if (campo) {
+        async function buscar(texto) {
+            texto = (texto || '').trim();
+            if (!texto) return;
+            try {
+                const r = await fetch({{ url_for('patrimonio.bien_para_entrega')|tojson }} + '?codigo=' + encodeURIComponent(texto));
+                const b = await r.json();
+                if (!r.ok) return mostrarError(b.error);
+                // Los que ya estaban en esta acta figuran como «a cargo de» quien la recibe: eso no es un error aquí
+                if (iniciales.has(b.id)) b.error = null;
+                agregarFila(b);
+                campo.value = '';
+            } catch (e) { mostrarError('No se pudo buscar el bien. Revisa la conexión.'); }
+        }
+        BuscadorBienes.conectar(campo, {{ url_for('patrimonio.buscar_para_acta', id=a.id)|tojson }}, b => agregarFila(b));
+        document.getElementById('agregar').addEventListener('click', () => { buscar(campo.value); campo.focus(); });
+        campo.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); buscar(campo.value); } });
+        if (Escaner.disponible()) {
+            const camara = document.getElementById('abrirCamara');
+            camara.classList.remove('d-none');
+            camara.addEventListener('click', () => Escaner.abrir(buscar));
+        }
+    }
+
+    document.getElementById('formActa').addEventListener('submit', ev => {
+        if (!lista.querySelector('input[name=bien]')) { ev.preventDefault(); mostrarError('Deja al menos un bien.'); return; }
+        const boton = document.getElementById('guardar');
+        setTimeout(() => { boton.disabled = true; }, 0);
+    });
+})();
+</script>
+{% endblock %}

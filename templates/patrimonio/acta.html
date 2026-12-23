@@ -8,7 +8,13 @@
         <h2 class="fw-bold mb-1">Acta de {{ a.tipo_etiqueta|lower }} N° {{ a.numero_texto }}</h2>
         {% if a.firmada_id %}<span class="badge text-bg-success">Firmada</span>{% else %}<span class="badge text-bg-warning">Pendiente de firma</span>{% endif %}
     </div>
-    <div class="acciones">
+    <div class="acciones d-flex flex-column flex-md-row gap-2">
+        {% if not a.firmada_id %}
+        <a href="{{ url_for('patrimonio.editar_acta', id=a.id) }}" class="btn btn-outline-dark"><i class="bi bi-pencil me-1"></i>Corregir</a>
+        <form method="POST" action="{{ url_for('patrimonio.eliminar_acta', id=a.id) }}" data-confirmar="¿Eliminar el acta N° {{ a.numero_texto }}? Sus {{ a.detalle|length }} bien(es) volverán a como estaban antes de ella. No se puede deshacer.">
+            <button type="submit" class="btn btn-outline-danger w-100"><i class="bi bi-trash me-1"></i>Eliminar</button>
+        </form>
+        {% endif %}
         <a href="{{ url_for('patrimonio.acta_pdf', id=a.id) }}" target="_blank" class="btn btn-dark"><i class="bi bi-printer me-1"></i>Imprimir acta (PDF)</a>
     </div>
 </div>
@@ -78,4 +84,12 @@
         </div>
     </div>
 </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.querySelectorAll('form[data-confirmar]').forEach(f => f.addEventListener('submit', ev => {
+    if (!confirm(f.dataset.confirmar)) ev.preventDefault();
+}));
+</script>
 {% endblock %}

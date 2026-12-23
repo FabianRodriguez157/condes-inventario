@@ -83,6 +83,7 @@ def _ensure_schema_columns():
         'pat_acta_bienes': {
             'ubicacion': 'VARCHAR(220)',
             'valor': 'NUMERIC(12, 2)',
+            'antes': 'JSON',
         },
         'pat_eventos': {
             'documento_id': 'INTEGER REFERENCES pat_documentos(id)',
@@ -140,6 +141,7 @@ def create_app():
             # Versión de cada archivo según su fecha de modificación: los navegadores toman siempre la última
             'version_tema': version('css', 'tema.css'),
             'version_escaner': version('js', 'escaner.js'),
+            'version_buscador': version('js', 'buscador_bienes.js'),
             'empresa_nombre': app.config.get('EMPRESA_NOMBRE', 'CONDES CORPORACIÓN'),
             'empresa_subtitulo': app.config.get('EMPRESA_SUBTITULO', ''),
             'categorias_lista': CATEGORIAS_CONSTRUCTORA,

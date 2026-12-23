@@ -48,13 +48,13 @@
                 <span>Bienes</span><span id="contador" class="fw-normal">0</span>
             </div>
             <div class="card-body">
-                <label class="form-label small fw-semibold mb-1" for="codigo">Agregar por código o serie</label>
+                <label class="form-label small fw-semibold mb-1" for="codigo">Agregar por código, serie o nombre</label>
                 <div class="input-group">
                     <button type="button" class="btn btn-outline-dark d-none" id="abrirCamara" title="Escanear con la cámara"><i class="bi bi-camera"></i><span class="visually-hidden">Escanear con la cámara</span></button>
-                    <input type="text" id="codigo" class="form-control" maxlength="300" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Ej: PAT-COM-0001" aria-describedby="avisoCodigo">
+                    <input type="text" id="codigo" class="form-control" maxlength="300" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Ej: PAT-COM-0001 o laptop lenovo" aria-describedby="avisoCodigo">
                     <button type="button" class="btn btn-dark" id="agregar">Agregar</button>
                 </div>
-                <div class="form-text" id="avisoCodigo">Con el lector USB, cada código se agrega solo.</div>
+                <div class="form-text" id="avisoCodigo">Escribe parte del nombre y elige de la lista. Con el lector USB, cada código se agrega solo.</div>
                 <div class="text-danger small mt-1 d-none" id="errorCodigo" role="alert"></div>
             </div>
             <ul class="list-group list-group-flush" id="lista">
@@ -83,6 +83,7 @@
 
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/escaner.js', v=version_escaner) }}"></script>
+<script src="{{ url_for('static', filename='js/buscador_bienes.js', v=version_buscador) }}"></script>
 <script>
 (function () {
     const MAX = {{ max_bienes }};
@@ -139,6 +140,8 @@
         }
     }
 
+    // Antes que el Enter de abajo: si hay una sugerencia marcada, Enter la agrega
+    BuscadorBienes.conectar(campo, {{ url_for('patrimonio.buscar_para_entrega')|tojson }}, b => { mostrarError(''); agregarFila(b); });
     document.getElementById('agregar').addEventListener('click', () => { buscar(campo.value); campo.focus(); });
     campo.addEventListener('keydown', ev => {
         if (ev.key === 'Enter') { ev.preventDefault(); buscar(campo.value); }
